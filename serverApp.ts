@@ -1,13 +1,14 @@
 import express from "express";
-import path from "path";
-import fs from "fs";
 import { AccessToken } from "livekit-server-sdk";
 import { createClient } from "@supabase/supabase-js";
-import crypto from "crypto";
-import dotenv from "dotenv";
+import crypto from "node:crypto";
 import { handleStreamVideoRequest } from "./streamVideoProxy.js";
+import { createLocalMemoryTvCastStore, type TvCastStore } from "./src/tvCastStore.js";
 
-dotenv.config();
+export interface ApiAppOptions {
+  tvCastStore?: TvCastStore;
+  getEnv?: (key: string) => string | undefined;
+}
 
 function escapeHtmlServer(val: unknown): string {
   return String(val ?? "")
@@ -26,12 +27,27 @@ function safeHttpUrlServer(rawUrl: unknown, fallback: string): string {
     if (parsed.protocol === "http:" || parsed.protocol === "https:") {
       return parsed.href;
     }
-  } catch (_) {}
+  } catch {}
   return fallback;
 }
 
-export function createApiApp(): express.Express {
+function isMissingDbFunctionOrColumn(err: any): boolean {
+  const msg = String(err?.message || err?.details || err?.hint || "").toLowerCase();
+  return (
+    msg.includes("could not find the function") ||
+    msg.includes("does not exist") ||
+    msg.includes("schema cache")
+  );
+}
+
+export function createApiApp(options: ApiAppOptions = {}): express.Express {
   const app = express();
+  const tvCastStore = options.tvCastStore || createLocalMemoryTvCastStore();
+
+  const readEnv = (key: string): string => {
+    const val = options.getEnv?.(key) ?? (typeof process !== "undefined" ? process.env?.[key] : undefined);
+    return String(val || "").trim();
+  };
 
   app.use(express.json({ limit: "1mb" }));
   app.use((_req, res, next) => {
@@ -42,18 +58,32 @@ export function createApiApp(): express.Express {
 
   const getSupabasePublicConfig = () => {
     const supabaseUrl =
-      process.env.SUPABASE_URL ||
-      process.env.VITE_SUPABASE_URL ||
+      readEnv("SUPABASE_URL") ||
+      readEnv("VITE_SUPABASE_URL") ||
       "https://dtqwnzdjugqsqwmfntfr.supabase.co";
     const anonKey =
-      process.env.SUPABASE_ANON_KEY ||
-      process.env.VITE_SUPABASE_ANON_KEY ||
+      readEnv("SUPABASE_ANON_KEY") ||
+      readEnv("VITE_SUPABASE_ANON_KEY") ||
       "sb_publishable_pBlKyjThU1fzTsHw0MxI1w_bgSYBlE3";
     return { supabaseUrl, anonKey };
   };
 
-  // Intercept rave.html cleanly on Node servers
-  app.get("/rave.html", (req, res) => {
+  const getServiceRoleClient = () => {
+    const serviceRoleKey = readEnv("SUPABASE_SERVICE_ROLE_KEY");
+    if (!serviceRoleKey) return null;
+    const { supabaseUrl } = getSupabasePublicConfig();
+    return createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+  };
+
+  // Preserved blocked route
+  app.all(["/canais", "/canais.html"], (_req, res) => {
+    res.status(410).send("Gone");
+  });
+
+  // Dynamic Rave meta/LD+JSON page
+  app.get(["/rave", "/rave.html"], (req, res) => {
     const rawNome = String(req.query.nome || req.query.name || "Todo Mundo em Pânico 4").slice(0, 140);
     const defaultCapa = "https://image.tmdb.org/t/p/w1280/kGUO0Kef6DWfYrxt5Z2X4jYqaXS.jpg";
     const defaultMp4 = "https://redetoons.fun/todo-mundo-em-panico-4-2006/YjmGKCbQXh.mp4";
@@ -68,25 +98,29 @@ export function createApiApp(): express.Express {
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "pkfilmes.app";
     const backUrl = `${protocol}://${safeHost}/detalhes.html?id=${encodeURIComponent(safeBaseId)}`;
 
-    const ldJson = JSON.stringify({
-      "@context": "https://schema.org",
-      "@type": "VideoObject",
-      name: `${rawNome} - PK FILMES`,
-      description: `Assista ${rawNome}`,
-      thumbnailUrl: [safeCapa],
-      uploadDate: "2006-04-12T00:00:00+00:00",
-      inLanguage: "pt",
-      interactionStatistic: {
-        "@type": "InteractionCounter",
-        interactionType: {
-          "@type": "WatchAction"
+    const ldJson = JSON.stringify(
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoObject",
+        name: `${rawNome} - PK FILMES`,
+        description: `Assista ${rawNome}`,
+        thumbnailUrl: [safeCapa],
+        uploadDate: "2006-04-12T00:00:00+00:00",
+        inLanguage: "pt",
+        interactionStatistic: {
+          "@type": "InteractionCounter",
+          interactionType: {
+            "@type": "WatchAction"
+          },
+          userInteractionCount: 5237
         },
-        userInteractionCount: 5237
+        duration: "PT1H23M",
+        contentUrl: safeMp4,
+        embedUrl: safeMp4
       },
-      duration: "PT1H23M",
-      contentUrl: safeMp4,
-      embedUrl: safeMp4
-    }, null, 2).replace(/</g, "\\u003c");
+      null,
+      2
+    ).replace(/</g, "\\u003c");
 
     const escapedNome = escapeHtmlServer(rawNome);
     const escapedCapa = escapeHtmlServer(safeCapa);
@@ -147,7 +181,7 @@ ${ldJson}
     res.json({ status: "ok", timestamp: new Date().toISOString() });
   });
 
-  // Video Streaming Proxy (delegated to zero-dependency streamVideoProxy.ts)
+  // Video Streaming Proxy (Express/Node path for local dev; Worker handles /api/stream-video natively via handleStreamVideoFetch)
   app.options("/api/stream-video", (req, res) => {
     void handleStreamVideoRequest(req, res);
   });
@@ -156,99 +190,6 @@ ${ldJson}
   });
   app.get("/api/stream-video", (req, res) => {
     void handleStreamVideoRequest(req, res);
-  });
-
-  // Authorized Test Pages for Scraper Demo
-  app.get("/api/scrape/test-page", (req, res) => {
-    const rawHost = String(req.headers.host || "localhost:3000");
-    const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "localhost:3000";
-    const protocol = req.secure || req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
-    const baseUrl = `${protocol}://${safeHost}`;
-
-    const html = `<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <title>Catálogo Autorizado de Demonstração - MP4 Scraper Test</title>
-  <meta name="description" content="Página de teste autorizada para validação de scrapers de mídia.">
-</head>
-<body style="font-family: sans-serif; background: #0f172a; color: #f8fafc; padding: 2rem;">
-  <h1>🎬 Catálogo Autorizado de Mídias para Teste</h1>
-  <p>Esta página é mantida para testes de análise de mídia em ambiente de teste.</p>
-
-  <div class="catalog-grid" style="display: grid; gap: 1.5rem; margin-top: 2rem;">
-    <article class="movie-card" data-title="Todo Mundo em Pânico 4 (2006)">
-      <h2>Todo Mundo em Pânico 4 (2006)</h2>
-      <p>Categoria: Comédia | Qualidade: 1080p</p>
-      <video controls width="400" src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" poster="https://image.tmdb.org/t/p/w500/kGUO0Kef6DWfYrxt5Z2X4jYqaXS.jpg"></video>
-      <br>
-      <a href="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" class="download-link" title="Download Todo Mundo em Pânico 4 MP4">Download Direto MP4</a>
-    </article>
-
-    <article class="movie-card" data-title="Sintel - O Filme (2010)">
-      <h2>Sintel - O Filme (2010)</h2>
-      <p>Categoria: Animação / Fantasia</p>
-      <video controls width="400">
-        <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4" type="video/mp4" title="Sintel HD MP4 Link">
-      </video>
-    </article>
-
-    <article class="movie-card" data-title="Canal de Notícias - Stream HLS M3U8">
-      <h2>Canal de Notícias 24h (Stream HLS M3U8)</h2>
-      <p>Categoria: Ao Vivo / HLS</p>
-      <a href="https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" class="stream-link" title="Canal de Notícias M3U8 Stream">Assistir Stream M3U8</a>
-    </article>
-
-    <article class="movie-card" data-title="Tears of Steel - Animação Sci-Fi">
-      <h2>Tears of Steel - Animação Sci-Fi</h2>
-      <p>Player embutido via JavaScript</p>
-      <div id="player-container"></div>
-      <script>
-        window.playerConfig = {
-          file: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
-          hls: "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8",
-          title: "Tears of Steel Sci-Fi Movie"
-        };
-      </script>
-    </article>
-
-    <article class="movie-card" data-title="Página Secundária do Catálogo">
-      <h2>Mais Conteúdos no Catálogo (Página 2)</h2>
-      <p>Siga este link para testar a busca em profundidade (Deep Crawling)</p>
-      <a href="${escapeHtmlServer(baseUrl)}/api/scrape/test-page-2" class="catalog-next">Ir para Página 2 do Catálogo</a>
-    </article>
-  </div>
-</body>
-</html>`;
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.send(html);
-  });
-
-  app.get("/api/scrape/test-page-2", (_req, res) => {
-    const html = `<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <title>Catálogo Autorizado - Página 2</title>
-</head>
-<body style="font-family: sans-serif; background: #0f172a; color: #f8fafc; padding: 2rem;">
-  <h1>🎬 Catálogo Autorizado - Subpágina 2</h1>
-  <div class="catalog-grid">
-    <article class="movie-card" data-title="Elephants Dream (2006)">
-      <h2>Elephants Dream (2006)</h2>
-      <video controls width="400" src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"></video>
-      <a href="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4">Elephants Dream Direct Link MP4</a>
-    </article>
-
-    <article class="movie-card" data-title="Stream HLS - Big Buck Bunny M3U8">
-      <h2>Stream HLS - Big Buck Bunny M3U8</h2>
-      <a href="https://multiplatform-f.akamaihd.net/i/multi/will/bbb/big_buck_bunny_,640x360_400,640x360_700,640x360_1000,.f4v.csmil/master.m3u8">Assistir Master Stream M3U8</a>
-    </article>
-  </div>
-</body>
-</html>`;
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.send(html);
   });
 
   const TOKEN_VERIFY_CACHE_TTL_MS = 30_000;
@@ -267,7 +208,7 @@ ${ldJson}
       const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
       const payload = JSON.parse(Buffer.from(b64, "base64").toString("utf8"));
       return typeof payload?.exp === "number" ? payload.exp * 1000 : 0;
-    } catch (_) {
+    } catch {
       return 0;
     }
   };
@@ -316,7 +257,7 @@ ${ldJson}
     const { supabaseUrl, anonKey } = getSupabasePublicConfig();
     const callerClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: `Bearer ${accessToken}` } },
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: { persistSession: false, autoRefreshToken: false }
     });
 
     const { user, error: userErr } = await verifySupabaseAccessTokenCached(callerClient, accessToken);
@@ -349,93 +290,7 @@ ${ldJson}
     return { user, profile, callerClient } as const;
   };
 
-  // Protected Standard Scrape Endpoint (POST /api/scrape)
-  app.post("/api/scrape", async (req, res) => {
-    try {
-      const auth = await verifyAuthenticatedUser(req);
-      if ("errorStatus" in auth) {
-        return res.status(auth.errorStatus).json({ success: false, error: auth.error });
-      }
-
-      const { url, deepCrawl = false, maxPages = 10, maxDepth = 2 } = req.body || {};
-      if (!url || typeof url !== 'string') {
-        return res.status(400).json({ success: false, error: "URL inválida ou não fornecida." });
-      }
-
-      const { runScraper } = await import("./src/scraper.js");
-      const result = await runScraper({
-        url,
-        deepCrawl: Boolean(deepCrawl),
-        maxPages: Number(maxPages) || 10,
-        maxDepth: Number(maxDepth) || 2
-      });
-
-      return res.json(result);
-    } catch (error: any) {
-      console.error("[Scrape API Error]:", error);
-      return res.status(500).json({ success: false, error: "Falha na análise da página." });
-    }
-  });
-
-  // Protected Streaming Scrape Endpoint (POST /api/scrape/stream)
-  app.post("/api/scrape/stream", async (req, res) => {
-    try {
-      const auth = await verifyAuthenticatedUser(req);
-      if ("errorStatus" in auth) {
-        return res.status(auth.errorStatus).json({ success: false, error: auth.error });
-      }
-
-      const { url, deepCrawl = false, maxPages = 10, maxDepth = 2 } = req.body || {};
-      if (!url || typeof url !== 'string') {
-        return res.status(400).json({ success: false, error: "URL inválida ou não fornecida." });
-      }
-
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
-      res.flushHeaders?.();
-
-      const sendEvent = (data: any) => {
-        if (!res.writableEnded && !res.destroyed) {
-          res.write(`data: ${JSON.stringify(data)}\n\n`);
-        }
-      };
-
-      const abortController = new AbortController();
-      req.on('close', () => {
-        abortController.abort();
-      });
-
-      const { runScraper } = await import("./src/scraper.js");
-      sendEvent({ type: 'start', message: `Conectado. Iniciando análise...` });
-
-      await runScraper(
-        {
-          url,
-          deepCrawl: Boolean(deepCrawl),
-          maxPages: Number(maxPages) || 10,
-          maxDepth: Number(maxDepth) || 2
-        },
-        (update) => {
-          sendEvent(update);
-        },
-        abortController.signal
-      );
-
-      res.end();
-    } catch (error: any) {
-      console.error("[Scrape Stream Error]:", error);
-      if (!res.headersSent) {
-        return res.status(500).json({ success: false, error: "Erro no streaming do scraper." });
-      }
-      if (!res.writableEnded && !res.destroyed) {
-        res.write(`data: ${JSON.stringify({ type: 'error', error: "Erro no streaming do scraper." })}\n\n`);
-        res.end();
-      }
-    }
-  });
-
-  // LiveKit Token endpoint (Authenticated via Supabase JWT + Room/Auditor check)
+  // ==================== LIVEKIT TOKEN ENDPOINT ====================
   const handleLiveKitToken = async (req: express.Request, res: express.Response) => {
     try {
       const authHeader = req.headers.authorization || "";
@@ -445,9 +300,9 @@ ${ldJson}
         return res.status(401).json({ error: "Autenticação obrigatória para acessar o chat de voz." });
       }
 
-      const apiKey = process.env.LIVEKIT_API_KEY;
-      const apiSecret = process.env.LIVEKIT_API_SECRET;
-      const livekitUrl = process.env.LIVEKIT_URL;
+      const apiKey = readEnv("LIVEKIT_API_KEY");
+      const apiSecret = readEnv("LIVEKIT_API_SECRET");
+      const livekitUrl = readEnv("LIVEKIT_URL");
 
       if (!apiKey || !apiSecret || !livekitUrl) {
         console.error("[LiveKit Token] LIVEKIT_URL, LIVEKIT_API_KEY ou LIVEKIT_API_SECRET não configurados no servidor.");
@@ -455,18 +310,18 @@ ${ldJson}
       }
 
       const { supabaseUrl, anonKey } = getSupabasePublicConfig();
-      const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || anonKey;
+      const supabaseKey = readEnv("SUPABASE_SERVICE_ROLE_KEY") || anonKey;
 
       const supabaseClient = createClient(supabaseUrl, supabaseKey, {
         global: {
           headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
+            Authorization: `Bearer ${accessToken}`
+          }
         },
         auth: {
           persistSession: false,
-          autoRefreshToken: false,
-        },
+          autoRefreshToken: false
+        }
       });
 
       const { user, error: userErr } = await verifySupabaseAccessTokenCached(supabaseClient, accessToken);
@@ -515,26 +370,28 @@ ${ldJson}
       const isHost = roomRow.host_id === user.id;
       const isApprovedMember = memberRow?.status === "approved";
 
-      if (!isApprovedMember && !(isHost && (!memberRow || !["banned", "rejected", "pending"].includes(memberRow.status)))) {
+      if (
+        !isApprovedMember &&
+        !(isHost && (!memberRow || !["banned", "rejected", "pending"].includes(memberRow.status)))
+      ) {
         return res.status(403).json({ error: "Você não tem autorização aprovada para entrar no áudio desta sala." });
       }
 
       const isAuditor = Boolean(
-        memberRow?.is_auditor === true &&
-        (profile.role === "auditor" || profile.role === "admin")
+        memberRow?.is_auditor === true && (profile.role === "auditor" || profile.role === "admin")
       );
 
       const roomName = `voice-${cleanCode}`;
       const finalIdentity = isAuditor ? `auditor_${user.id}` : `user_${user.id}`;
       const displayName = isAuditor
         ? "Auditor"
-        : (profile.display_name || user.email?.split("@")[0] || "Usuário PK");
+        : profile.display_name || user.email?.split("@")[0] || "Usuário PK";
 
       const at = new AccessToken(apiKey, apiSecret, {
         identity: finalIdentity,
         name: displayName,
         metadata: JSON.stringify({ isAuditor, stealth: isAuditor, userId: user.id }),
-        ttl: "2h",
+        ttl: "2h"
       });
 
       at.addGrant({
@@ -542,7 +399,7 @@ ${ldJson}
         room: roomName,
         canPublish: !isAuditor,
         canSubscribe: true,
-        canPublishData: !isAuditor,
+        canPublishData: !isAuditor
       });
 
       const token = await at.toJwt();
@@ -556,36 +413,7 @@ ${ldJson}
   app.get("/api/livekit/token", handleLiveKitToken);
   app.post("/api/livekit/token", handleLiveKitToken);
 
-  // ==================== REAL-TIME TV CAST RELAY ====================
-  type TvCastSession = {
-    pairCode: string;
-    ownerUserId: string;
-    roomId: string;
-    roomCode: string;
-    roomName: string;
-    mediaState: any;
-    messages: any[];
-    pollVotesByMsg: Record<string, any[]>;
-    createdAt: number;
-    updatedAt: number;
-    tvClients: Set<express.Response>;
-  };
-
-  const tvSessions = new Map<string, TvCastSession>();
-  const TV_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-  const generateTvPairCode = (): string => {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const bytes = crypto.randomBytes(6);
-      let code = "";
-      for (let i = 0; i < 6; i++) {
-        code += TV_CODE_CHARS[bytes[i] % TV_CODE_CHARS.length];
-      }
-      if (!tvSessions.has(code)) return code;
-    }
-    return `TV${crypto.randomBytes(3).toString("hex").toUpperCase()}`.slice(0, 6);
-  };
-
+  // ==================== REAL-TIME TV CAST RELAY (Durable Objects on Cloudflare Workers) ====================
   const sanitizeTvMessages = (msgs: unknown): any[] => {
     if (!Array.isArray(msgs)) return [];
     return msgs.slice(-45).map((m: any) => {
@@ -603,10 +431,10 @@ ${ldJson}
                           label: String(opt?.label || opt?.text || "").slice(0, 120),
                           category: String(opt?.category || "").slice(0, 60),
                           cover: safeHttpUrlServer(opt?.cover || opt?.capa, ""),
-                          capa: safeHttpUrlServer(opt?.capa || opt?.cover, ""),
+                          capa: safeHttpUrlServer(opt?.capa || opt?.cover, "")
                         }
                   )
-                : [],
+                : []
             }
           : null;
 
@@ -616,7 +444,7 @@ ${ldJson}
           ? {
               id: String(rawReply.id || "").slice(0, 120),
               senderName: String(rawReply.senderName || rawReply.sender_name || "Usuário").slice(0, 80),
-              text: String(rawReply.text || rawReply.content || "").slice(0, 300),
+              text: String(rawReply.text || rawReply.content || "").slice(0, 300)
             }
           : null;
 
@@ -630,7 +458,7 @@ ${ldJson}
         content: String(m?.content ?? m?.text ?? "").slice(0, 600),
         poll_data: pollData,
         reply_snapshot: replySnapshot,
-        created_at: m?.created_at || m?.timestamp || Date.now(),
+        created_at: m?.created_at || m?.timestamp || Date.now()
       };
     });
   };
@@ -644,7 +472,7 @@ ${ldJson}
       if (!msgId || msgId.length > 120 || !Array.isArray(votes)) continue;
       out[msgId] = votes.slice(0, 200).map((v: any) => ({
         user_id: String(v?.user_id || v?.userId || "").slice(0, 80),
-        option_index: Math.max(0, Math.min(20, Math.floor(Number(v?.option_index ?? v?.optionIndex) || 0))),
+        option_index: Math.max(0, Math.min(20, Math.floor(Number(v?.option_index ?? v?.optionIndex) || 0)))
       }));
     }
     return out;
@@ -665,21 +493,8 @@ ${ldJson}
       is_playing: Boolean(s.is_playing),
       playback_position: Math.max(0, Number(s.playback_position) || 0),
       playback_rate: Math.max(0.25, Math.min(4, Number(s.playback_rate) || 1)),
-      updated_at: Date.now(),
+      updated_at: Date.now()
     };
-  };
-
-  const broadcastTvEvent = (session: TvCastSession, eventName: string, data: any) => {
-    const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
-    session.tvClients.forEach((clientRes) => {
-      try {
-        if (!clientRes.writableEnded && !clientRes.destroyed) {
-          clientRes.write(payload);
-        }
-      } catch (_) {
-        session.tvClients.delete(clientRes);
-      }
-    });
   };
 
   const verifyTvCallerRoom = async (req: express.Request, roomId: string) => {
@@ -690,11 +505,11 @@ ${ldJson}
     }
 
     const { supabaseUrl, anonKey } = getSupabasePublicConfig();
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || anonKey;
+    const supabaseKey = readEnv("SUPABASE_SERVICE_ROLE_KEY") || anonKey;
 
     const supabaseClient = createClient(supabaseUrl, supabaseKey, {
       global: { headers: { Authorization: `Bearer ${accessToken}` } },
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: { persistSession: false, autoRefreshToken: false }
     });
 
     const { user, error: userErr } = await verifySupabaseAccessTokenCached(supabaseClient, accessToken);
@@ -719,8 +534,8 @@ ${ldJson}
           code: "SOLO",
           name: `${profile.display_name || "Player"} • PK FILMES`,
           host_id: user.id,
-          is_active: true,
-        },
+          is_active: true
+        }
       };
     }
 
@@ -750,16 +565,6 @@ ${ldJson}
     return { user, roomRow };
   };
 
-  setInterval(() => {
-    const now = Date.now();
-    const maxIdleMs = 4 * 60 * 60 * 1000;
-    for (const [code, s] of tvSessions.entries()) {
-      if (now - s.updatedAt > maxIdleMs && s.tvClients.size === 0) {
-        tvSessions.delete(code);
-      }
-    }
-  }, 15 * 60 * 1000).unref?.();
-
   app.post("/api/tv/session", async (req, res) => {
     try {
       const roomId = String(req.body?.roomId || "").trim();
@@ -772,62 +577,18 @@ ${ldJson}
       }
       const { user, roomRow } = authResult;
 
-      let existing: TvCastSession | null = null;
-      for (const s of tvSessions.values()) {
-        if (s.ownerUserId === user.id && s.roomId === roomRow.id) {
-          existing = s;
-          break;
-        }
-      }
-
-      const mediaState = sanitizeTvMediaState(req.body?.mediaState);
-      const messages = sanitizeTvMessages(req.body?.messages);
-      const pollVotesByMsg = sanitizePollVotesByMsg(req.body?.pollVotesByMsg);
-
-      if (existing) {
-        existing.roomName = String(req.body?.roomName || roomRow.name || `Sala ${roomRow.code}`).slice(0, 120);
-        if (mediaState) existing.mediaState = mediaState;
-        if (Array.isArray(req.body?.messages)) existing.messages = messages;
-        existing.pollVotesByMsg = pollVotesByMsg;
-        existing.updatedAt = Date.now();
-        broadcastTvEvent(existing, "sync", {
-          roomCode: existing.roomCode,
-          roomName: existing.roomName,
-          mediaState: existing.mediaState,
-          messages: existing.messages,
-          pollVotesByMsg: existing.pollVotesByMsg,
-        });
-        return res.json({
-          pairCode: existing.pairCode,
-          tvConnected: existing.tvClients.size,
-        });
-      }
-
-      if (tvSessions.size >= 300) {
-        const oldestKey = tvSessions.keys().next().value;
-        if (oldestKey) tvSessions.delete(oldestKey);
-      }
-
-      const pairCode = generateTvPairCode();
-      const session: TvCastSession = {
-        pairCode,
+      const result = await tvCastStore.upsertSession({
         ownerUserId: user.id,
         roomId: roomRow.id,
         roomCode: String(roomRow.code || "").toUpperCase(),
         roomName: String(req.body?.roomName || roomRow.name || `Sala ${roomRow.code}`).slice(0, 120),
-        mediaState,
-        messages,
-        pollVotesByMsg,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        tvClients: new Set(),
-      };
-      tvSessions.set(pairCode, session);
-
-      return res.json({
-        pairCode,
-        tvConnected: 0,
+        mediaState: sanitizeTvMediaState(req.body?.mediaState),
+        messages: sanitizeTvMessages(req.body?.messages),
+        pollVotesByMsg: sanitizePollVotesByMsg(req.body?.pollVotesByMsg),
+        hasMessagesArray: Array.isArray(req.body?.messages)
       });
+
+      return res.json(result);
     } catch (err: any) {
       console.error("[TV Session Error]:", err);
       return res.status(500).json({ error: "Não foi possível iniciar a sessão da TV." });
@@ -842,45 +603,40 @@ ${ldJson}
         return res.status(401).json({ error: "Não autenticado." });
       }
       const pairCode = String(req.body?.pairCode || "").trim().toUpperCase();
-      const session = tvSessions.get(pairCode);
-      if (!session) {
+      if (!pairCode) {
         return res.status(404).json({ error: "Sessão da TV expirada ou encerrada." });
       }
 
       const { supabaseUrl, anonKey } = getSupabasePublicConfig();
-      const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || anonKey;
+      const supabaseKey = readEnv("SUPABASE_SERVICE_ROLE_KEY") || anonKey;
       const supabaseClient = createClient(supabaseUrl, supabaseKey, {
         global: { headers: { Authorization: `Bearer ${accessToken}` } },
-        auth: { persistSession: false, autoRefreshToken: false },
+        auth: { persistSession: false, autoRefreshToken: false }
       });
       const { user: tvUser } = await verifySupabaseAccessTokenCached(supabaseClient, accessToken);
-      if (!tvUser || tvUser.id !== session.ownerUserId) {
+      if (!tvUser) {
         return res.status(403).json({ error: "Sem permissão para atualizar esta sessão de TV." });
       }
 
-      if (req.body?.roomName) {
-        session.roomName = String(req.body.roomName).slice(0, 120);
-      }
-      if (req.body?.mediaState !== undefined) {
-        session.mediaState = sanitizeTvMediaState(req.body.mediaState);
-      }
-      if (Array.isArray(req.body?.messages)) {
-        session.messages = sanitizeTvMessages(req.body.messages);
-      }
-      if (req.body?.pollVotesByMsg && typeof req.body.pollVotesByMsg === "object") {
-        session.pollVotesByMsg = sanitizePollVotesByMsg(req.body.pollVotesByMsg);
-      }
-      session.updatedAt = Date.now();
-
-      broadcastTvEvent(session, "sync", {
-        roomCode: session.roomCode,
-        roomName: session.roomName,
-        mediaState: session.mediaState,
-        messages: session.messages,
-        pollVotesByMsg: session.pollVotesByMsg,
+      const result = await tvCastStore.syncSession({
+        pairCode,
+        callerUserId: tvUser.id,
+        roomName: req.body?.roomName ? String(req.body.roomName).slice(0, 120) : undefined,
+        hasMediaState: req.body?.mediaState !== undefined,
+        mediaState: req.body?.mediaState !== undefined ? sanitizeTvMediaState(req.body.mediaState) : undefined,
+        hasMessages: Array.isArray(req.body?.messages),
+        messages: Array.isArray(req.body?.messages) ? sanitizeTvMessages(req.body.messages) : undefined,
+        hasPollVotes: Boolean(req.body?.pollVotesByMsg && typeof req.body.pollVotesByMsg === "object"),
+        pollVotesByMsg:
+          req.body?.pollVotesByMsg && typeof req.body.pollVotesByMsg === "object"
+            ? sanitizePollVotesByMsg(req.body.pollVotesByMsg)
+            : undefined
       });
 
-      return res.json({ ok: true, tvConnected: session.tvClients.size });
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
+      return res.json({ ok: true, tvConnected: result.tvConnected ?? 0 });
     } catch (err: any) {
       console.error("[TV Sync Error]:", err);
       return res.status(500).json({ error: "Falha ao sincronizar com a TV." });
@@ -892,76 +648,40 @@ ${ldJson}
       const authHeader = req.headers.authorization || "";
       const accessToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
       const pairCode = String(req.params.code || "").trim().toUpperCase();
-      const session = tvSessions.get(pairCode);
-      if (!session) return res.json({ ok: true });
-      if (!accessToken) return res.status(401).json({ error: "Não autenticado." });
 
-      const { supabaseUrl, anonKey } = getSupabasePublicConfig();
-      const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || anonKey;
-      const supabaseClient = createClient(supabaseUrl, supabaseKey, {
-        global: { headers: { Authorization: `Bearer ${accessToken}` } },
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      const { user: tvUser } = await verifySupabaseAccessTokenCached(supabaseClient, accessToken);
-      if (!tvUser || tvUser.id !== session.ownerUserId) {
-        return res.status(403).json({ error: "Sem permissão." });
+      let callerUserId = "";
+      if (accessToken) {
+        const { supabaseUrl, anonKey } = getSupabasePublicConfig();
+        const supabaseKey = readEnv("SUPABASE_SERVICE_ROLE_KEY") || anonKey;
+        const supabaseClient = createClient(supabaseUrl, supabaseKey, {
+          global: { headers: { Authorization: `Bearer ${accessToken}` } },
+          auth: { persistSession: false, autoRefreshToken: false }
+        });
+        const { user: tvUser } = await verifySupabaseAccessTokenCached(supabaseClient, accessToken);
+        callerUserId = tvUser?.id || "";
       }
 
-      broadcastTvEvent(session, "closed", { reason: "Transmissão encerrada pelo celular." });
-      session.tvClients.forEach((c) => {
-        try { c.end(); } catch (_) {}
-      });
-      tvSessions.delete(pairCode);
+      const result = await tvCastStore.deleteSession(pairCode, callerUserId, Boolean(accessToken));
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
       return res.json({ ok: true });
-    } catch (_) {
+    } catch {
       return res.status(500).json({ error: "Erro ao encerrar sessão da TV." });
     }
   });
 
+  // Express SSE fallback for local Node dev (`server.ts`); in Cloudflare Worker, `src/worker/index.ts` routes directly to Durable Object.
   app.get("/api/tv/stream/:code", (req, res) => {
     const pairCode = String(req.params.code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const session = tvSessions.get(pairCode);
-    if (!session) {
-      return res.status(404).json({ error: "Código da TV não encontrado ou sessão expirada." });
+    if (tvCastStore.openStreamForNode) {
+      tvCastStore.openStreamForNode(pairCode, req, res);
+      return;
     }
-
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-
-    session.tvClients.add(res);
-    session.updatedAt = Date.now();
-
-    const initPayload = {
-      pairCode: session.pairCode,
-      roomCode: session.roomCode,
-      roomName: session.roomName,
-      mediaState: session.mediaState,
-      messages: session.messages,
-      pollVotesByMsg: session.pollVotesByMsg,
-    };
-    res.write(`event: init\ndata: ${JSON.stringify(initPayload)}\n\n`);
-
-    const pingId = setInterval(() => {
-      try {
-        if (!res.writableEnded && !res.destroyed) {
-          res.write(": ping\n\n");
-        }
-      } catch (_) {}
-    }, 20000);
-
-    res.on("close", () => {
-      clearInterval(pingId);
-      session.tvClients.delete(res);
-    });
+    res.status(404).json({ error: "Código da TV não encontrado ou sessão expirada." });
   });
 
-  // ==================== PROFILE WATCH ACTIVITY & STATS API ====================
-  const ACTIVITY_STORE_PATH = process.env.VERCEL
-    ? path.join("/tmp", ".pk_user_activity.json")
-    : path.join(process.cwd(), ".pk_user_activity.json");
+  // ==================== PROFILE WATCH ACTIVITY & STATS API (Supabase-persisted) ====================
   const ACTIVITY_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
   interface WatchedActivityEntry {
@@ -982,42 +702,13 @@ ${ldJson}
     addedAt: number;
   }
 
-  interface UserActivityRecord {
-    watched_history: WatchedActivityEntry[];
-    favorites?: FavoriteActivityEntry[];
-    watch_time_seconds: number;
-    movies_count: number;
-    level: number;
-    category_counts: Record<string, number>;
-    updated_at: number;
-  }
-
-  const readActivityStore = (): Record<string, UserActivityRecord> => {
-    try {
-      if (!fs.existsSync(ACTIVITY_STORE_PATH)) return {};
-      const raw = fs.readFileSync(ACTIVITY_STORE_PATH, "utf8");
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch (_) {
-      return {};
-    }
-  };
-
-  let activityStoreCache: Record<string, UserActivityRecord> = readActivityStore();
-
-  const writeActivityStore = () => {
-    try {
-      fs.writeFileSync(ACTIVITY_STORE_PATH, JSON.stringify(activityStoreCache, null, 2), "utf8");
-    } catch (e) {
-      console.warn("Falha ao persistir atividade de perfil:", e);
-    }
-  };
-
-  const getFavoriteCategoryFromRecord = (rec?: UserActivityRecord | null): string => {
-    if (!rec) return "";
-    const counts: Record<string, number> = { ...(rec.category_counts || {}) };
-    if (Object.keys(counts).length === 0 && Array.isArray(rec.watched_history)) {
-      for (const item of rec.watched_history) {
+  const computeFavoriteCategory = (
+    categoryCounts?: Record<string, number> | null,
+    watchedHistory?: WatchedActivityEntry[] | null
+  ): string => {
+    const counts: Record<string, number> = { ...(categoryCounts || {}) };
+    if (Object.keys(counts).length === 0 && Array.isArray(watchedHistory)) {
+      for (const item of watchedHistory) {
         const cat = String(item?.categoria || "").trim();
         if (cat && !/geral|filme|série/i.test(cat)) {
           counts[cat] = (counts[cat] || 0) + 1;
@@ -1046,94 +737,111 @@ ${ldJson}
       const rawItem = body.item && typeof body.item === "object" ? body.item : null;
       const deltaSeconds = Math.max(0, Math.min(120, Math.round(Number(body.deltaSeconds) || 0)));
 
-      if (!activityStoreCache[uid]) {
-        activityStoreCache[uid] = {
-          watched_history: [],
-          watch_time_seconds: 0,
-          movies_count: Number(auth.profile.movies_count) || 0,
-          level: Number(auth.profile.level) || 1,
-          category_counts: {},
-          updated_at: Date.now(),
-        };
+      // Primary path: Migration 015 SECURITY DEFINER RPC
+      const rpc015 = await auth.callerClient.rpc("record_profile_watch_activity", {
+        p_item: rawItem,
+        p_delta_seconds: deltaSeconds
+      });
+
+      if (!rpc015.error && rpc015.data) {
+        verifiedUserProfileCache.delete(uid);
+        return res.json({
+          ok: true,
+          watched_history: Array.isArray(rpc015.data.watched_history) ? rpc015.data.watched_history : [],
+          watch_time_seconds: Number(rpc015.data.watch_time_seconds) || 0,
+          movies_count: Number(rpc015.data.movies_count) || 0,
+          level: Number(rpc015.data.level) || 1,
+          favorite_category: String(rpc015.data.favorite_category || "")
+        });
       }
 
-      const rec = activityStoreCache[uid];
-      if (!Array.isArray(rec.watched_history)) rec.watched_history = [];
-      if (!rec.category_counts || typeof rec.category_counts !== "object") rec.category_counts = {};
+      // Fallback path when Migration 015 has not been applied yet:
+      // 1) Try service_role direct update if available, or 2) Migration 009's record_watch_progress RPC.
+      const svcClient = getServiceRoleClient();
+      if (svcClient) {
+        const { data: profRow } = await svcClient
+          .from("profiles")
+          .select("watched_history, watch_time_seconds, movies_count, level")
+          .eq("id", uid)
+          .maybeSingle();
 
-      if (rawItem && rawItem.id) {
-        const itemId = String(rawItem.id).trim().slice(0, 120);
-        if (itemId) {
-          const prevExisting = rec.watched_history.find((x) => x.id === itemId);
-          const itemName = String(rawItem.nome || prevExisting?.nome || "Título").trim().slice(0, 160);
-          const itemCapa = safeHttpUrlServer(rawItem.capa, "") || prevExisting?.capa || "";
-          const itemCat = String(rawItem.categoria || prevExisting?.categoria || "").trim().slice(0, 60);
-          const isSerie = Boolean(rawItem.isSerie || itemId.includes("_S"));
+        let watchedHistory: WatchedActivityEntry[] = Array.isArray(profRow?.watched_history)
+          ? [...profRow.watched_history]
+          : [];
 
-          const entry: WatchedActivityEntry = {
-            id: itemId,
-            nome: itemName,
-            capa: itemCapa,
-            categoria: itemCat,
-            isSerie,
-            watchedAt: Date.now(),
-          };
-
-          const isNewTitle = !prevExisting;
-          rec.watched_history = [
-            entry,
-            ...rec.watched_history.filter((x) => x.id !== itemId),
-          ].slice(0, 50);
-
-          if (isNewTitle && itemCat && !/^(geral|filme|série|ao vivo)$/i.test(itemCat)) {
-            rec.category_counts[itemCat] = (rec.category_counts[itemCat] || 0) + 1;
+        if (rawItem && rawItem.id) {
+          const itemId = String(rawItem.id).trim().slice(0, 120);
+          if (itemId) {
+            const prevExisting = watchedHistory.find((x) => x.id === itemId);
+            const entry: WatchedActivityEntry = {
+              id: itemId,
+              nome: String(rawItem.nome || prevExisting?.nome || "Título").trim().slice(0, 160),
+              capa: safeHttpUrlServer(rawItem.capa, "") || prevExisting?.capa || "",
+              categoria: String(rawItem.categoria || prevExisting?.categoria || "").trim().slice(0, 60),
+              isSerie: Boolean(rawItem.isSerie || itemId.includes("_S")),
+              watchedAt: Date.now()
+            };
+            watchedHistory = [entry, ...watchedHistory.filter((x) => x.id !== itemId)].slice(0, 50);
           }
+        }
+
+        const watchTimeSeconds = Math.max(0, Number(profRow?.watch_time_seconds) || 0) + deltaSeconds;
+        const moviesCount = Math.max(
+          Number(auth.profile.movies_count) || 0,
+          Number(profRow?.movies_count) || 0,
+          watchedHistory.length
+        );
+        const level = Math.max(
+          Number(auth.profile.level) || 1,
+          Number(profRow?.level) || 1,
+          1 + Math.floor(watchTimeSeconds / 3600)
+        );
+
+        await svcClient
+          .from("profiles")
+          .update({
+            watched_history: watchedHistory,
+            watch_time_seconds: watchTimeSeconds,
+            movies_count: moviesCount,
+            level
+          })
+          .eq("id", uid);
+
+        verifiedUserProfileCache.delete(uid);
+        return res.json({
+          ok: true,
+          watched_history: watchedHistory,
+          watch_time_seconds: watchTimeSeconds,
+          movies_count: moviesCount,
+          level,
+          favorite_category: computeFavoriteCategory(null, watchedHistory)
+        });
+      }
+
+      if (rpc015.error && isMissingDbFunctionOrColumn(rpc015.error)) {
+        const rpc009 = await auth.callerClient.rpc("record_watch_progress", {
+          p_item: rawItem,
+          p_delta_seconds: deltaSeconds
+        });
+        if (!rpc009.error && rpc009.data) {
+          verifiedUserProfileCache.delete(uid);
+          const hist = Array.isArray(rpc009.data.watched_history) ? rpc009.data.watched_history : [];
+          return res.json({
+            ok: true,
+            watched_history: hist,
+            watch_time_seconds: Number(rpc009.data.watch_time_seconds) || 0,
+            movies_count: Number(rpc009.data.movies_count) || 0,
+            level: Number(rpc009.data.level) || 1,
+            favorite_category: computeFavoriteCategory(null, hist)
+          });
         }
       }
 
-      rec.watch_time_seconds = Math.max(0, Number(rec.watch_time_seconds) || 0) + deltaSeconds;
-      rec.movies_count = Math.max(
-        Number(auth.profile.movies_count) || 0,
-        Number(rec.movies_count) || 0,
-        rec.watched_history.length
-      );
-      rec.level = Math.max(
-        Number(auth.profile.level) || 1,
-        Number(rec.level) || 1,
-        1 + Math.floor(rec.watch_time_seconds / 3600)
-      );
-      rec.updated_at = Date.now();
-      writeActivityStore();
-
-      const prevMoviesCount = Number(auth.profile.movies_count) || 0;
-      const prevLevel = Number(auth.profile.level) || 1;
-      if (rec.movies_count !== prevMoviesCount || rec.level !== prevLevel) {
-        try {
-          await auth.callerClient
-            .from("profiles")
-            .update({
-              movies_count: rec.movies_count,
-              level: rec.level,
-            })
-            .eq("id", uid);
-          verifiedUserProfileCache.set(uid, {
-            profile: { ...auth.profile, movies_count: rec.movies_count, level: rec.level },
-            expiresAt: Date.now() + TOKEN_VERIFY_CACHE_TTL_MS,
-          });
-        } catch (_) {}
-      }
-
-      res.json({
-        ok: true,
-        watched_history: rec.watched_history,
-        watch_time_seconds: rec.watch_time_seconds,
-        movies_count: rec.movies_count,
-        level: rec.level,
-        favorite_category: getFavoriteCategoryFromRecord(rec),
-      });
+      console.error("[Profile Activity Watch Error]:", rpc015.error);
+      return res.status(500).json({ error: "Erro ao registrar atividade no Supabase." });
     } catch (err: any) {
       console.error("[Profile Activity Watch Error]:", err);
-      res.status(500).json({ error: "Erro ao registrar atividade." });
+      return res.status(500).json({ error: "Erro ao registrar atividade." });
     }
   });
 
@@ -1146,18 +854,6 @@ ${ldJson}
       const uid = auth.user.id;
       const body = req.body && typeof req.body === "object" ? req.body : {};
       const rawFavorites = Array.isArray(body.favorites) ? body.favorites : [];
-
-      if (!activityStoreCache[uid]) {
-        activityStoreCache[uid] = {
-          watched_history: [],
-          favorites: [],
-          watch_time_seconds: 0,
-          movies_count: Number(auth.profile.movies_count) || 0,
-          level: Number(auth.profile.level) || 1,
-          category_counts: {},
-          updated_at: Date.now(),
-        };
-      }
 
       const seen = new Set<string>();
       const cleaned: FavoriteActivityEntry[] = [];
@@ -1172,17 +868,42 @@ ${ldJson}
           capa: safeHttpUrlServer((item as any).capa, ""),
           categoria: String((item as any).categoria || "").trim().slice(0, 60),
           isSerie: Boolean((item as any).isSerie || itemId.includes("_S")),
-          addedAt: Number((item as any).addedAt) || Date.now(),
+          addedAt: Number((item as any).addedAt) || Date.now()
         });
         if (cleaned.length >= 60) break;
       }
 
-      const rec = activityStoreCache[uid];
-      rec.favorites = cleaned;
-      rec.updated_at = Date.now();
-      writeActivityStore();
+      const rpc015 = await auth.callerClient.rpc("set_profile_favorites", {
+        p_favorites: cleaned
+      });
 
-      return res.json({ ok: true, favorites: rec.favorites });
+      if (!rpc015.error && rpc015.data) {
+        return res.json({
+          ok: true,
+          favorites: Array.isArray(rpc015.data.favorites) ? rpc015.data.favorites : cleaned
+        });
+      }
+
+      const svcClient = getServiceRoleClient();
+      if (svcClient) {
+        const { error: svcErr } = await svcClient
+          .from("profiles")
+          .update({ favorites: cleaned })
+          .eq("id", uid);
+        if (!svcErr) {
+          return res.json({ ok: true, favorites: cleaned });
+        }
+      }
+
+      if (rpc015.error && isMissingDbFunctionOrColumn(rpc015.error)) {
+        return res.status(503).json({
+          error: "Coluna/função de favoritos ainda não criada no Supabase. Execute a migration 015_cloudflare_profile_activity.sql.",
+          needsMigration: true
+        });
+      }
+
+      console.error("[Profile Activity Favorites Error]:", rpc015.error);
+      return res.status(500).json({ error: "Erro ao salvar favoritos." });
     } catch (err: any) {
       console.error("[Profile Activity Favorites Error]:", err);
       return res.status(500).json({ error: "Erro ao salvar favoritos." });
@@ -1201,11 +922,8 @@ ${ldJson}
         return res.json({ live_users: rpcRes.data });
       }
 
-      const { supabaseUrl } = getSupabasePublicConfig();
-      const svcKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-      const dbClient = svcKey
-        ? createClient(supabaseUrl, svcKey, { auth: { persistSession: false, autoRefreshToken: false } })
-        : auth.callerClient;
+      const svcClient = getServiceRoleClient();
+      const dbClient = svcClient || auth.callerClient;
       const cutoff = new Date(Date.now() - 90 * 1000).toISOString();
       const { data: members } = await dbClient
         .from("room_members")
@@ -1230,7 +948,7 @@ ${ldJson}
           room_id: room.id || (m as any).room_id,
           room_code: room.is_private ? null : room.code || null,
           room_name: room.is_private ? "Sala Privada" : room.name || "PK Party",
-          is_private: Boolean(room.is_private),
+          is_private: Boolean(room.is_private)
         });
       }
 
@@ -1252,80 +970,106 @@ ${ldJson}
         return res.status(400).json({ error: "UID de usuário inválido." });
       }
 
-      const rec = activityStoreCache[targetUid] || null;
-      const watchedHistory = Array.isArray(rec?.watched_history) ? rec.watched_history : [];
-      const favorites = Array.isArray(rec?.favorites) ? rec.favorites : [];
-      const watchTimeSeconds = Number(rec?.watch_time_seconds) || 0;
+      // Primary path: Migration 015 SECURITY DEFINER RPC
+      const rpc015 = await auth.callerClient.rpc("get_profile_activity", {
+        p_target_uid: targetUid
+      });
+      if (!rpc015.error && rpc015.data) {
+        return res.json(rpc015.data);
+      }
 
+      // Fallback path using existing 009 RPCs + public rooms query
+      let watchedHistory: WatchedActivityEntry[] = [];
+      let favorites: FavoriteActivityEntry[] = [];
+      let watchTimeSeconds = 0;
       let pubProfile: any = null;
-      try {
-        const { data } = await auth.callerClient.rpc("get_public_profiles", {
-          p_ids: [targetUid],
-          p_limit: 1,
-          p_offset: 0,
-        });
-        if (Array.isArray(data) && data.length > 0) pubProfile = data[0];
-      } catch (_) {}
-
       let publicRooms: any[] = [];
-      try {
-        const { data: roomsData } = await auth.callerClient
-          .from("rooms")
-          .select("id, code, name, is_private, created_at")
-          .eq("host_id", targetUid)
-          .eq("is_active", true)
-          .eq("is_private", false)
-          .order("created_at", { ascending: false })
-          .limit(6);
-        if (Array.isArray(roomsData)) publicRooms = roomsData;
-      } catch (_) {}
 
-      const moviesCount = Math.max(
-        Number(pubProfile?.movies_count) || 0,
-        Number(rec?.movies_count) || 0,
-        watchedHistory.length
-      );
+      const svcClient = getServiceRoleClient();
+      if (svcClient) {
+        const [{ data: pData }, { data: rData }] = await Promise.all([
+          svcClient
+            .from("profiles")
+            .select("id, movies_count, level, watch_time_seconds, watched_history, banned")
+            .eq("id", targetUid)
+            .maybeSingle(),
+          svcClient
+            .from("rooms")
+            .select("id, code, name, is_private, created_at")
+            .eq("host_id", targetUid)
+            .eq("is_active", true)
+            .eq("is_private", false)
+            .order("created_at", { ascending: false })
+            .limit(6)
+        ]);
+        if (pData && !pData.banned) {
+          pubProfile = pData;
+          watchedHistory = Array.isArray(pData.watched_history) ? pData.watched_history : [];
+          watchTimeSeconds = Number(pData.watch_time_seconds) || 0;
+        }
+        if (Array.isArray(rData)) publicRooms = rData;
+      } else {
+        const [socialRes, pubRes, roomsRes] = await Promise.all([
+          auth.callerClient.rpc("get_social_profile", { p_target_uid: targetUid }),
+          auth.callerClient.rpc("get_public_profiles", { p_ids: [targetUid], p_limit: 1, p_offset: 0 }),
+          auth.callerClient
+            .from("rooms")
+            .select("id, code, name, is_private, created_at")
+            .eq("host_id", targetUid)
+            .eq("is_active", true)
+            .eq("is_private", false)
+            .order("created_at", { ascending: false })
+            .limit(6)
+        ]);
+
+        if (!socialRes.error && socialRes.data) {
+          pubProfile = socialRes.data;
+          watchedHistory = Array.isArray(socialRes.data.watched_history) ? socialRes.data.watched_history : [];
+          watchTimeSeconds = Number(socialRes.data.watch_time_seconds) || 0;
+        } else if (Array.isArray(pubRes.data) && pubRes.data.length > 0) {
+          pubProfile = pubRes.data[0];
+        }
+        if (Array.isArray(roomsRes.data)) publicRooms = roomsRes.data;
+      }
+
+      const moviesCount = Math.max(Number(pubProfile?.movies_count) || 0, watchedHistory.length);
       const level = Math.max(
         Number(pubProfile?.level) || 1,
-        Number(rec?.level) || 1,
         1 + Math.floor(watchTimeSeconds / 3600)
       );
 
-      res.json({
+      return res.json({
         uid: targetUid,
         watched_history: watchedHistory,
         favorites,
         watch_time_seconds: watchTimeSeconds,
         movies_count: moviesCount,
         level,
-        favorite_category: getFavoriteCategoryFromRecord(rec),
-        public_rooms: publicRooms,
+        favorite_category: computeFavoriteCategory(null, watchedHistory),
+        public_rooms: publicRooms
       });
     } catch (err: any) {
       console.error("[Profile Activity Query Error]:", err);
-      res.status(500).json({ error: "Erro ao consultar atividade do perfil." });
+      return res.status(500).json({ error: "Erro ao consultar atividade do perfil." });
     }
   });
 
   // ==================== PROTECTED ADMIN API (/api/admin/*) ====================
-  const ADMIN_ALLOWED_EMAILS = new Set([
-    "grudentt@gmail.com",
-    "nz.pett@gmail.com",
-  ]);
+  const ADMIN_ALLOWED_EMAILS = new Set(["grudentt@gmail.com", "nz.pett@gmail.com"]);
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
   const getAdminSupabaseClients = (accessToken: string) => {
     const { supabaseUrl, anonKey } = getSupabasePublicConfig();
-    const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    const serviceRoleKey = readEnv("SUPABASE_SERVICE_ROLE_KEY");
 
     const callerClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: `Bearer ${accessToken}` } },
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: { persistSession: false, autoRefreshToken: false }
     });
 
     const serviceClient = serviceRoleKey
       ? createClient(supabaseUrl, serviceRoleKey, {
-          auth: { persistSession: false, autoRefreshToken: false },
+          auth: { persistSession: false, autoRefreshToken: false }
         })
       : null;
 
@@ -1349,7 +1093,7 @@ ${ldJson}
     if (!email || !ADMIN_ALLOWED_EMAILS.has(email)) {
       return {
         status: 403,
-        error: "Acesso negado: apenas os e-mails administrativos autorizados podem acessar o painel.",
+        error: "Acesso negado: apenas os e-mails administrativos autorizados podem acessar o painel."
       } as const;
     }
 
@@ -1388,7 +1132,7 @@ ${ldJson}
       profile,
       callerClient,
       serviceClient,
-      hasServiceRole: Boolean(serviceClient),
+      hasServiceRole: Boolean(serviceClient)
     } as const;
   };
 
@@ -1407,7 +1151,7 @@ ${ldJson}
         status: 503,
         error:
           "Permissões ou funções administrativas ainda não sincronizadas no Supabase. Execute a migration 013_fix_admin_list_users_types.sql (além da 008 e 010) no SQL Editor do Supabase.",
-        needsMigration: true,
+        needsMigration: true
       };
     }
     return { status: 400, error: msg, needsMigration: false };
@@ -1424,7 +1168,7 @@ ${ldJson}
         userId: auth.user.id,
         email: auth.email,
         displayName: auth.profile?.display_name || auth.email.split("@")[0] || "Admin",
-        hasServiceRole: auth.hasServiceRole,
+        hasServiceRole: auth.hasServiceRole
       });
     } catch (err: any) {
       console.error("[Admin Session Error]:", err);
@@ -1450,7 +1194,9 @@ ${ldJson}
           const to = from + PAGE_SIZE - 1;
           const { data: batch, error: profErr } = await auth.serviceClient
             .from("profiles")
-            .select("id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at")
+            .select(
+              "id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at"
+            )
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
             .range(from, to);
@@ -1475,14 +1221,14 @@ ${ldJson}
             }
             if (batch.length < PAGE_SIZE) break;
           }
-        } catch (_) {}
+        } catch {}
 
         const merged = allProfiles.map((p: any) => {
           const au = authUsersById.get(p.id);
           return {
             ...p,
             email: au?.email || p.email || null,
-            last_sign_in_at: au?.last_sign_in_at || null,
+            last_sign_in_at: au?.last_sign_in_at || null
           };
         });
         return res.json({ users: merged });
@@ -1522,7 +1268,9 @@ ${ldJson}
           const to = from + PAGE_SIZE - 1;
           const { data: batch, error: batchErr } = await auth.callerClient
             .from("profiles")
-            .select("id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at")
+            .select(
+              "id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at"
+            )
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
             .range(from, to);
@@ -1544,7 +1292,7 @@ ${ldJson}
 
       const [{ data: isAdminRpc }, { data: fallbackProfiles, error: fallbackErr }] = await Promise.all([
         auth.callerClient.rpc("is_app_admin", { p_uid: auth.user.id }),
-        fetchFallbackProfilesPaged(),
+        fetchFallbackProfilesPaged()
       ]);
 
       if (fallbackErr) {
@@ -1594,7 +1342,7 @@ ${ldJson}
 
       const { error } = await auth.callerClient.rpc("admin_set_vip_status", {
         p_target_uid: targetUid,
-        p_mode: mode,
+        p_mode: mode
       });
       if (error) {
         const mapped = formatAdminDbError(error);
@@ -1622,7 +1370,7 @@ ${ldJson}
 
       const { data: newTickets, error } = await auth.callerClient.rpc("admin_give_ticket", {
         p_target_uid: targetUid,
-        p_amount: amount,
+        p_amount: amount
       });
       if (error) {
         const mapped = formatAdminDbError(error);
@@ -1669,7 +1417,7 @@ ${ldJson}
 
       const { error } = await auth.callerClient.rpc("admin_set_ban", {
         p_target_uid: targetUid,
-        p_banned: banned,
+        p_banned: banned
       });
       if (error) {
         const mapped = formatAdminDbError(error);
@@ -1709,7 +1457,7 @@ ${ldJson}
       }
 
       const { error: rpcErr } = await auth.callerClient.rpc("admin_remove_user", {
-        p_target_uid: targetUid,
+        p_target_uid: targetUid
       });
 
       if (!rpcErr) {
@@ -1762,12 +1510,12 @@ ${ldJson}
           .select(MSG_COLS)
           .eq("room_id", roomId)
           .order("created_at", { ascending: false })
-          .limit(500),
+          .limit(500)
       ]);
       if (msgErr) throw msgErr;
       return {
         room: room || { id: roomId },
-        messages: sortMessagesChronological(Array.isArray(messages) ? messages : []),
+        messages: sortMessagesChronological(Array.isArray(messages) ? messages : [])
       };
     }
 
@@ -1780,11 +1528,10 @@ ${ldJson}
         .maybeSingle();
       return {
         room: roomMeta || { id: roomId },
-        messages: sortMessagesChronological(rpcRes.data),
+        messages: sortMessagesChronological(rpcRes.data)
       };
     }
 
-    // Fallback 1: direct RLS query (works if RLS policy updated or admin is host/member)
     const directRes = await auth.callerClient
       .from("messages")
       .select(MSG_COLS)
@@ -1800,11 +1547,10 @@ ${ldJson}
         .maybeSingle();
       return {
         room: roomMeta || { id: roomId },
-        messages: sortMessagesChronological(directRes.data),
+        messages: sortMessagesChronological(directRes.data)
       };
     }
 
-    // Fallback 2: temporary stealth auditor grant (uses existing 005_rpcs.sql RPC if admin has role admin/auditor)
     let grantedTemporaryAuditor = false;
     try {
       const { data: existingMembership } = await auth.callerClient
@@ -1817,7 +1563,7 @@ ${ldJson}
       if (!existingMembership) {
         const { error: grantErr } = await auth.callerClient.rpc("grant_room_auditor_access", {
           p_room_id: roomId,
-          p_auditor_uid: auth.user.id,
+          p_auditor_uid: auth.user.id
         });
         if (!grantErr) {
           grantedTemporaryAuditor = true;
@@ -1835,24 +1581,26 @@ ${ldJson}
               .maybeSingle();
             return {
               room: roomMeta || { id: roomId },
-              messages: sortMessagesChronological(auditorRes.data),
+              messages: sortMessagesChronological(auditorRes.data)
             };
           }
         }
       }
-    } catch (_) {
+    } catch {
     } finally {
       if (grantedTemporaryAuditor) {
         await auth.callerClient
           .rpc("revoke_room_auditor_access", {
             p_room_id: roomId,
-            p_auditor_uid: auth.user.id,
+            p_auditor_uid: auth.user.id
           })
-          .then(() => {}, () => {});
+          .then(
+            () => {},
+            () => {}
+          );
       }
     }
 
-    // Fallback 3: if directRes succeeded with 0 rows (and room is accessible or exists), return [] instead of failing
     if (!directRes.error && Array.isArray(directRes.data)) {
       const { data: roomMeta } = await auth.callerClient
         .from("rooms")
@@ -1874,21 +1622,23 @@ ${ldJson}
         return res.status(auth.status).json({ error: auth.error });
       }
 
-      const attachTvStats = (rooms: any[]) =>
-        rooms.map((room) => {
-          let tvViewers = 0;
-          for (const s of tvSessions.values()) {
-            if (s.roomId === room.id) {
-              tvViewers += s.tvClients.size;
-            }
-          }
-          return { ...room, tv_viewers: tvViewers };
-        });
+      const attachTvStats = async (rooms: any[]) => {
+        let viewerCounts: Record<string, number> = {};
+        try {
+          viewerCounts = await tvCastStore.getRoomViewerCounts();
+        } catch {}
+        return rooms.map((room) => ({
+          ...room,
+          tv_viewers: viewerCounts[room.id] || 0
+        }));
+      };
 
       const rpcRes = await auth.callerClient.rpc("admin_get_rooms_overview");
       if (!rpcRes.error && Array.isArray(rpcRes.data)) {
         let roomsList = rpcRes.data;
-        const needsMessageCount = roomsList.some((r: any) => r.message_count === undefined || r.message_count === null);
+        const needsMessageCount = roomsList.some(
+          (r: any) => r.message_count === undefined || r.message_count === null
+        );
         if (needsMessageCount && roomsList.length > 0) {
           const countClient = auth.serviceClient || auth.callerClient;
           try {
@@ -1905,32 +1655,33 @@ ${ldJson}
               }
               roomsList = roomsList.map((r: any) => ({
                 ...r,
-                message_count: r.message_count ?? msgCountMap.get(r.id) ?? 0,
+                message_count: r.message_count ?? msgCountMap.get(r.id) ?? 0
               }));
             }
-          } catch (_) {}
+          } catch {}
         }
-        return res.json({ rooms: attachTvStats(roomsList) });
+        return res.json({ rooms: await attachTvStats(roomsList) });
       }
 
       const fallbackClient = auth.serviceClient || auth.callerClient;
-      const [{ data: rooms }, { data: states }, { data: members }, { data: profiles }, { data: msgRows }] = await Promise.all([
-        fallbackClient
-          .from("rooms")
-          .select("id, code, name, is_private, host_id, admin_id, is_active, created_with_ticket, created_at")
-          .order("created_at", { ascending: false })
-          .limit(200),
-        fallbackClient.from("room_state").select("room_id, media_title, media_cover, player_type, is_playing").limit(200),
-        fallbackClient
-          .from("room_members")
-          .select("room_id, status, is_auditor, is_present, last_seen")
-          .eq("status", "approved")
-          .eq("is_auditor", false)
-          .eq("is_present", true)
-          .limit(1000),
-        fallbackClient.from("profiles").select("id, display_name").limit(1000),
-        fallbackClient.from("messages").select("room_id").limit(5000),
-      ]);
+      const [{ data: rooms }, { data: states }, { data: members }, { data: profiles }, { data: msgRows }] =
+        await Promise.all([
+          fallbackClient
+            .from("rooms")
+            .select("id, code, name, is_private, host_id, admin_id, is_active, created_with_ticket, created_at")
+            .order("created_at", { ascending: false })
+            .limit(200),
+          fallbackClient.from("room_state").select("room_id, media_title, media_cover, player_type, is_playing").limit(200),
+          fallbackClient
+            .from("room_members")
+            .select("room_id, status, is_auditor, is_present, last_seen")
+            .eq("status", "approved")
+            .eq("is_auditor", false)
+            .eq("is_present", true)
+            .limit(1000),
+          fallbackClient.from("profiles").select("id, display_name").limit(1000),
+          fallbackClient.from("messages").select("room_id").limit(5000)
+        ]);
 
       if (Array.isArray(rooms)) {
         const stateMap = new Map((states || []).map((s: any) => [s.room_id, s]));
@@ -1960,10 +1711,10 @@ ${ldJson}
             player_type: st.player_type || "auto",
             is_playing: Boolean(st.is_playing),
             present_count: countMap.get(r.id) || 0,
-            message_count: msgCountMap.get(r.id) || 0,
+            message_count: msgCountMap.get(r.id) || 0
           };
         });
-        return res.json({ rooms: attachTvStats(merged) });
+        return res.json({ rooms: await attachTvStats(merged) });
       }
 
       const mapped = formatAdminDbError(rpcRes.error);
@@ -1992,7 +1743,7 @@ ${ldJson}
           ...m,
           room_code: result.room?.code || null,
           room_name: result.room?.name || null,
-          room_is_private: Boolean(result.room?.is_private),
+          room_is_private: Boolean(result.room?.is_private)
         }));
         return res.json({ messages: [...enriched].reverse().slice(0, limit) });
       }
@@ -2003,7 +1754,7 @@ ${ldJson}
       if (auth.serviceClient) {
         const [{ data: msgRows, error: msgErr }, { data: roomRows }] = await Promise.all([
           auth.serviceClient.from("messages").select(MSG_COLS).order("created_at", { ascending: false }).limit(limit),
-          auth.serviceClient.from("rooms").select("id, code, name, is_private"),
+          auth.serviceClient.from("rooms").select("id, code, name, is_private")
         ]);
         if (msgErr) throw msgErr;
         const roomMap = new Map((roomRows || []).map((r: any) => [r.id, r]));
@@ -2013,7 +1764,7 @@ ${ldJson}
             ...m,
             room_code: r.code || null,
             room_name: r.name || null,
-            room_is_private: Boolean(r.is_private),
+            room_is_private: Boolean(r.is_private)
           };
         });
         return res.json({ messages: merged });
@@ -2039,13 +1790,12 @@ ${ldJson}
             ...m,
             room_code: r.code || null,
             room_name: r.name || null,
-            room_is_private: Boolean(r.is_private),
+            room_is_private: Boolean(r.is_private)
           };
         });
         return res.json({ messages: merged });
       }
 
-      // Fallback: collect messages per room via admin_get_rooms_overview + fetchRoomMessagesWithFallbacks
       const roomsOverview = await auth.callerClient.rpc("admin_get_rooms_overview");
       const roomsList = !roomsOverview.error && Array.isArray(roomsOverview.data) ? roomsOverview.data : [];
       if (roomsList.length === 0) {
@@ -2062,10 +1812,10 @@ ${ldJson}
               ...m,
               room_code: room.code || resRoom.room?.code || null,
               room_name: room.name || resRoom.room?.name || null,
-              room_is_private: Boolean(room.is_private ?? resRoom.room?.is_private),
+              room_is_private: Boolean(room.is_private ?? resRoom.room?.is_private)
             });
           }
-        } catch (_) {
+        } catch {
           hadPermissionFailure = true;
         }
       }
@@ -2118,15 +1868,7 @@ ${ldJson}
       if (auth.serviceClient) {
         const { error } = await auth.serviceClient.from("rooms").delete().eq("id", roomId);
         if (!error) {
-          for (const [code, s] of tvSessions.entries()) {
-            if (s.roomId === roomId) {
-              broadcastTvEvent(s, "closed", { reason: "Sala encerrada pela administração." });
-              s.tvClients.forEach((c) => {
-                try { c.end(); } catch (_) {}
-              });
-              tvSessions.delete(code);
-            }
-          }
+          await tvCastStore.closeSessionsForRoom(roomId, "Sala encerrada pela administração.");
           return res.json({ ok: true });
         }
       }
@@ -2137,16 +1879,7 @@ ${ldJson}
         return res.status(mapped.status).json({ error: mapped.error, needsMigration: mapped.needsMigration });
       }
 
-      for (const [code, s] of tvSessions.entries()) {
-        if (s.roomId === roomId) {
-          broadcastTvEvent(s, "closed", { reason: "Sala encerrada pela administração." });
-          s.tvClients.forEach((c) => {
-            try { c.end(); } catch (_) {}
-          });
-          tvSessions.delete(code);
-        }
-      }
-
+      await tvCastStore.closeSessionsForRoom(roomId, "Sala encerrada pela administração.");
       return res.json({ ok: true });
     } catch (err: any) {
       const mapped = formatAdminDbError(err);

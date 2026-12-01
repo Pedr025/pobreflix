@@ -27,8 +27,7 @@ const ALLOWED_RETURN_PAGES = new Set([
   'vip.html',
   'perfil.html',
   'pkparty.html',
-  'player.html',
-  'scraper.html'
+  'player.html'
 ]);
 
 const CLEAN_URL_MAP = {
@@ -48,7 +47,6 @@ const CLEAN_URL_MAP = {
   'onboarding': 'onboarding.html',
   'rave': 'rave.html',
   'admin': 'admin.html',
-  'scraper': 'scraper.html',
   'login': 'login.html',
   'sitegrazy': 'sitegrazy.html'
 };

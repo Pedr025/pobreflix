@@ -1,9 +1,20 @@
-import type { IncomingMessage, ServerResponse } from "http";
-import http from "http";
-import https from "https";
-import dns from "dns/promises";
-import net from "net";
-import { Readable } from "stream";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import http from "node:http";
+import https from "node:https";
+import dns from "node:dns/promises";
+import net from "node:net";
+import { Readable } from "node:stream";
+
+function isCloudflareWorkersRuntime(): boolean {
+  try {
+    return (
+      typeof (globalThis as any).WebSocketPair !== "undefined" ||
+      (typeof navigator !== "undefined" && /Cloudflare-Workers/i.test(String(navigator.userAgent || "")))
+    );
+  } catch {
+    return false;
+  }
+}
 
 function isPrivateOrBlockedIp(ipRaw: string): boolean {
   const ip = ipRaw.replace(/^\[|\]$/g, "").toLowerCase().trim();
@@ -44,6 +55,50 @@ function isPrivateOrBlockedIp(ipRaw: string): boolean {
   return true;
 }
 
+async function resolveHostAddresses(host: string): Promise<string[]> {
+  try {
+    const records = await dns.lookup(host, { all: true, verbatim: true });
+    if (Array.isArray(records) && records.length > 0) {
+      return records.map((r) => r.address).filter(Boolean);
+    }
+  } catch (err: any) {
+    const code = String(err?.code || "");
+    const msg = String(err?.message || "");
+    const shouldFallbackDoh =
+      code === "ERR_NOT_IMPLEMENTED" ||
+      /not implemented|unsupported/i.test(msg);
+    if (!shouldFallbackDoh) {
+      throw err;
+    }
+  }
+
+  // Fallback via DNS-over-HTTPS (Cloudflare Workers compatible)
+  const [aRes, aaaaRes] = await Promise.allSettled([
+    fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, {
+      headers: { Accept: "application/dns-json" }
+    }),
+    fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=AAAA`, {
+      headers: { Accept: "application/dns-json" }
+    })
+  ]);
+
+  const addresses: string[] = [];
+  for (const settled of [aRes, aaaaRes]) {
+    if (settled.status !== "fulfilled" || !settled.value.ok) continue;
+    try {
+      const json: any = await settled.value.json();
+      for (const ans of json?.Answer || []) {
+        if ((ans?.type === 1 || ans?.type === 28) && typeof ans?.data === "string" && net.isIP(ans.data)) {
+          addresses.push(ans.data);
+        }
+      }
+    } catch {
+      // ignore malformed record
+    }
+  }
+  return addresses;
+}
+
 export async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
   let parsed: URL;
   try {
@@ -77,12 +132,12 @@ export async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
     return parsed;
   }
 
-  const records = await dns.lookup(host, { all: true, verbatim: true });
-  if (!records || records.length === 0) {
+  const addresses = await resolveHostAddresses(host);
+  if (!addresses || addresses.length === 0) {
     throw new Error("Não foi possível resolver o host.");
   }
-  for (const rec of records) {
-    if (isPrivateOrBlockedIp(rec.address)) {
+  for (const addr of addresses) {
+    if (isPrivateOrBlockedIp(addr)) {
       throw new Error("Destino aponta para rede privada bloqueada.");
     }
   }
@@ -99,6 +154,37 @@ function inferVideoMimeType(urlStr: string): string {
   return "video/mp4";
 }
 
+function buildCorsHeaders(): Record<string, string> {
+  return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+    "Access-Control-Allow-Headers": "Range, Origin, Content-Type, Accept",
+    "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Type"
+  };
+}
+
+function applyCorsHeaders(headers: Headers): void {
+  for (const [k, v] of Object.entries(buildCorsHeaders())) {
+    headers.set(k, v);
+  }
+}
+
+function setNodeCorsHeaders(res: ServerResponse): void {
+  for (const [k, v] of Object.entries(buildCorsHeaders())) {
+    res.setHeader(k, v);
+  }
+}
+
+function jsonFetchResponse(status: number, payload: unknown, extraHeaders?: Record<string, string>): Response {
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...buildCorsHeaders(),
+    ...(extraHeaders || {})
+  });
+  return new Response(JSON.stringify(payload), { status, headers });
+}
+
 function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
   if (res.writableEnded || res.destroyed) return;
   if (!res.headersSent) {
@@ -108,63 +194,38 @@ function sendJson(res: ServerResponse, statusCode: number, payload: unknown): vo
   res.end(JSON.stringify(payload));
 }
 
-function setCorsHeaders(res: ServerResponse): void {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Range, Origin, Content-Type, Accept");
-  res.setHeader(
-    "Access-Control-Expose-Headers",
-    "Content-Length, Content-Range, Accept-Ranges, Content-Type"
-  );
-}
-
-// Node 18/20/22 compatible linked AbortSignal (avoids AbortSignal.any which is missing on Node < 20.3)
 function createLinkedTimeoutSignal(
-  parentSignal: AbortSignal,
+  parentSignal: AbortSignal | undefined,
   timeoutMs: number
 ): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
   const onParentAbort = () => {
     try {
       controller.abort();
-    } catch (_) {}
+    } catch {}
   };
-  if (parentSignal.aborted) {
-    onParentAbort();
-  } else {
-    parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      onParentAbort();
+    } else {
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
   }
   const timer = setTimeout(() => {
     try {
       controller.abort();
-    } catch (_) {}
+    } catch {}
   }, timeoutMs);
 
   return {
     signal: controller.signal,
     cleanup: () => {
       clearTimeout(timer);
-      parentSignal.removeEventListener("abort", onParentAbort);
+      if (parentSignal) {
+        parentSignal.removeEventListener("abort", onParentAbort);
+      }
     }
   };
-}
-
-function extractRawUrlFromRequest(req: IncomingMessage): string {
-  const anyReq = req as IncomingMessage & {
-    query?: Record<string, string | string[] | undefined>;
-    originalUrl?: string;
-  };
-  const candidatePaths = [anyReq.originalUrl, req.url].filter(Boolean) as string[];
-  for (const rawPath of candidatePaths) {
-    try {
-      const parsed = new URL(rawPath, "http://localhost");
-      const val = parsed.searchParams.get("url") || parsed.searchParams.get("src");
-      if (val) return val;
-    } catch (_) {}
-  }
-  const qVal = anyReq.query?.url || anyReq.query?.src;
-  if (Array.isArray(qVal)) return String(qVal[0] || "");
-  return typeof qVal === "string" ? qVal : "";
 }
 
 function normalizeProxyTargetUrl(input: string): string {
@@ -177,7 +238,7 @@ function normalizeProxyTargetUrl(input: string): string {
   if (/^https?%3A%2F%2F/i.test(s)) {
     try {
       s = decodeURIComponent(s);
-    } catch (_) {}
+    } catch {}
   }
   s = s.replace(/%20(?=https?:\/\/)/gi, " ");
   const urlMatch = s.match(/https?:\/\/[^\s"'<>\\]+/i);
@@ -200,207 +261,204 @@ function normalizeProxyTargetUrl(input: string): string {
   return s;
 }
 
-const insecureHttpsAgent = new https.Agent({ rejectUnauthorized: false, keepAlive: true });
-
-export async function handleStreamVideoRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  setCorsHeaders(res);
-
-  if (req.method === "OPTIONS") {
-    res.statusCode = 204;
-    res.end();
-    return;
-  }
-
-  const rawUrl = extractRawUrlFromRequest(req);
-  if (!rawUrl || typeof rawUrl !== "string") {
-    sendJson(res, 400, { error: "Missing video url" });
-    return;
-  }
-
-  const isVercel = Boolean(
-    process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
-  );
-  const isHeadRequest = req.method === "HEAD";
-  const abortController = new AbortController();
-  let clientClosed = false;
-  let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-
-  const cleanup = () => {
-    clientClosed = true;
+function rewriteM3u8Manifest(manifestText: string, baseManifestUrl: string): string {
+  const toProxied = (rawUri: string): string => {
+    const cleaned = String(rawUri || "").trim();
+    if (!cleaned || cleaned.startsWith("data:") || cleaned.startsWith("blob:")) return cleaned;
+    if (cleaned.includes("/api/stream-video")) return cleaned;
     try {
-      abortController.abort();
-    } catch (_) {}
-    if (activeReader) {
-      activeReader.cancel().catch(() => {});
-      activeReader = null;
+      const abs = new URL(cleaned, baseManifestUrl).toString();
+      return `/api/stream-video?url=${encodeURIComponent(abs)}`;
+    } catch {
+      return cleaned;
     }
   };
-  const onResClose = () => {
-    if (!res.writableFinished) {
-      cleanup();
+
+  return manifestText
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+      if (trimmed.startsWith("#")) {
+        return line.replace(/URI="([^"]+)"/gi, (_m, uri) => `URI="${toProxied(uri)}"`);
+      }
+      return toProxied(trimmed);
+    })
+    .join("\n");
+}
+
+let cachedInsecureAgent: https.Agent | null = null;
+function getInsecureHttpsAgent(): https.Agent {
+  if (!cachedInsecureAgent) {
+    cachedInsecureAgent = new https.Agent({ rejectUnauthorized: false, keepAlive: true });
+  }
+  return cachedInsecureAgent;
+}
+
+function nodeFetchSingleHop(
+  target: URL,
+  method: string,
+  reqHeaders: Record<string, string>,
+  signal: AbortSignal,
+  timeoutMs: number
+): Promise<{ response: Response; finalUrl: string }> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      return reject(new DOMException("Aborted", "AbortError"));
     }
-  };
-  res.on("close", onResClose);
+    const isHttps = target.protocol === "https:";
+    const mod = isHttps ? https : http;
+    let settled = false;
+    let upstreamReq: http.ClientRequest | null = null;
+
+    const onAbort = () => {
+      if (!settled) {
+        settled = true;
+        try {
+          upstreamReq?.destroy();
+        } catch {}
+        reject(new DOMException("Aborted", "AbortError"));
+      }
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    upstreamReq = mod.request(
+      target,
+      {
+        method,
+        headers: reqHeaders,
+        insecureHTTPParser: true,
+        ...(isHttps ? { agent: getInsecureHttpsAgent(), rejectUnauthorized: false } : {})
+      },
+      (incoming) => {
+        signal.removeEventListener("abort", onAbort);
+        try {
+          upstreamReq?.setTimeout(0);
+        } catch {}
+        if (settled) {
+          incoming.destroy();
+          return;
+        }
+        settled = true;
+
+        const onStreamAbort = () => {
+          try {
+            incoming.destroy();
+          } catch {}
+        };
+        if (signal.aborted) {
+          onStreamAbort();
+        } else {
+          signal.addEventListener("abort", onStreamAbort, { once: true });
+          incoming.once("close", () => signal.removeEventListener("abort", onStreamAbort));
+        }
+
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(incoming.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            v.forEach((item) => headers.append(k, item));
+          } else {
+            headers.set(k, v);
+          }
+        }
+
+        const status = incoming.statusCode || 502;
+        if (method === "HEAD" || (status >= 300 && status < 400) || status === 204 || status === 304) {
+          incoming.resume();
+          resolve({
+            response: new Response(null, { status, headers }),
+            finalUrl: target.toString()
+          });
+          return;
+        }
+
+        const webStream = Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
+        resolve({
+          response: new Response(webStream, { status, headers }),
+          finalUrl: target.toString()
+        });
+      }
+    );
+
+    upstreamReq.setTimeout(timeoutMs, () => {
+      signal.removeEventListener("abort", onAbort);
+      if (!settled) {
+        settled = true;
+        const timeoutErr = new Error("Upstream socket timeout");
+        try {
+          upstreamReq?.destroy(timeoutErr);
+        } catch {}
+        reject(timeoutErr);
+      }
+    });
+
+    upstreamReq.on("error", (err) => {
+      signal.removeEventListener("abort", onAbort);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+
+    upstreamReq.end();
+  });
+}
+
+/**
+ * Native Web Fetch API handler for /api/stream-video.
+ * Streams video chunks directly via Web ReadableStream without buffering full media in memory.
+ */
+export async function handleStreamVideoFetch(request: Request): Promise<Response> {
+  const method = request.method.toUpperCase();
+
+  if (method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: buildCorsHeaders()
+    });
+  }
+
+  if (method !== "GET" && method !== "HEAD") {
+    return jsonFetchResponse(405, { error: "Method not allowed" });
+  }
+
+  const reqUrl = new URL(request.url, "http://localhost");
+  const rawUrl = reqUrl.searchParams.get("url") || reqUrl.searchParams.get("src") || "";
+  if (!rawUrl) {
+    return jsonFetchResponse(400, { error: "Missing video url" });
+  }
+
+  const inWorkers = isCloudflareWorkersRuntime();
+  const isHeadRequest = method === "HEAD";
+  const parentAbort = request.signal;
 
   try {
     const targetUrl = normalizeProxyTargetUrl(rawUrl);
     if (!/^https?:\/\//i.test(targetUrl)) {
-      res.setHeader("Cache-Control", "no-store");
-      sendJson(res, 400, { error: "URL de vídeo inválida." });
-      return;
+      return jsonFetchResponse(400, { error: "URL de vídeo inválida." });
     }
     await assertSafeExternalUrl(targetUrl);
 
     const isPlaylist = /\.m3u8(\?|#|$)/i.test(targetUrl);
-    // Keep chunks <= 2MB so Vercel's 4.5MB serverless response ceiling is never exceeded
-    const MAX_PROXY_CHUNK_BYTES = 2 * 1024 * 1024;
-    const MAX_VERCEL_BODY_BYTES = 3800 * 1024; // ~3.7MB hard safety cap
-    const UPSTREAM_TIMEOUT_MS = isVercel ? 5000 : 14000;
-    const proxyStartedAt = Date.now();
+    const UPSTREAM_TIMEOUT_MS = inWorkers ? 12000 : 14000;
     const BROWSER_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     const MEDIA_UA = "Lavf/60.16.100";
 
-    const rawRange = req.headers.range ? String(req.headers.range).trim() : "";
+    const rawRange = (request.headers.get("range") || "").trim();
     let requestedStartOffset = 0;
-    let cappedRange = "";
+    let forwardedRange = rawRange;
 
-    if (!isHeadRequest && !isPlaylist) {
-      if (rawRange) {
-        const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
-        if (rangeMatch) {
-          const start = Number(rangeMatch[1]);
-          const parsedEnd = rangeMatch[2] ? Number(rangeMatch[2]) : null;
-          if (Number.isFinite(start) && start >= 0) {
-            requestedStartOffset = start;
-            const maxAllowedEnd = start + MAX_PROXY_CHUNK_BYTES - 1;
-            const cappedEnd =
-              parsedEnd !== null && Number.isFinite(parsedEnd) && parsedEnd >= start
-                ? Math.min(parsedEnd, maxAllowedEnd)
-                : maxAllowedEnd;
-            cappedRange = `bytes=${start}-${cappedEnd}`;
-          } else {
-            cappedRange = rawRange;
-          }
-        } else {
-          cappedRange = rawRange;
+    if (!isHeadRequest && !isPlaylist && rawRange) {
+      const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
+      if (rangeMatch) {
+        const start = Number(rangeMatch[1]);
+        if (Number.isFinite(start) && start >= 0) {
+          requestedStartOffset = start;
         }
-      } else if (isVercel) {
-        // When browser omits Range on Vercel, proactively request first 2MB chunk so upstream returns 206 + Accept-Ranges
-        cappedRange = `bytes=0-${MAX_PROXY_CHUNK_BYTES - 1}`;
       }
-    } else if (rawRange) {
-      cappedRange = rawRange;
     }
-
-    const nodeFetchSingleHop = (
-      target: URL,
-      method: string,
-      reqHeaders: Record<string, string>,
-      signal: AbortSignal
-    ): Promise<{ response: Response; finalUrl: string }> => {
-      return new Promise((resolve, reject) => {
-        if (signal.aborted) {
-          return reject(new DOMException("Aborted", "AbortError"));
-        }
-        const isHttps = target.protocol === "https:";
-        const mod = isHttps ? https : http;
-        let settled = false;
-        let upstreamReq: http.ClientRequest | null = null;
-
-        const onAbort = () => {
-          if (!settled) {
-            settled = true;
-            try {
-              upstreamReq?.destroy();
-            } catch (_) {}
-            reject(new DOMException("Aborted", "AbortError"));
-          }
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-
-        upstreamReq = mod.request(
-          target,
-          {
-            method,
-            headers: reqHeaders,
-            insecureHTTPParser: true,
-            ...(isHttps ? { agent: insecureHttpsAgent, rejectUnauthorized: false } : {})
-          },
-          (incoming) => {
-            signal.removeEventListener("abort", onAbort);
-            try {
-              upstreamReq?.setTimeout(0);
-            } catch (_) {}
-            if (settled) {
-              incoming.destroy();
-              return;
-            }
-            settled = true;
-
-            const onStreamAbort = () => {
-              try {
-                incoming.destroy();
-              } catch (_) {}
-            };
-            if (signal.aborted) {
-              onStreamAbort();
-            } else {
-              signal.addEventListener("abort", onStreamAbort, { once: true });
-              incoming.once("close", () => signal.removeEventListener("abort", onStreamAbort));
-            }
-
-            const headers = new Headers();
-            for (const [k, v] of Object.entries(incoming.headers)) {
-              if (v === undefined) continue;
-              if (Array.isArray(v)) {
-                v.forEach((item) => headers.append(k, item));
-              } else {
-                headers.set(k, v);
-              }
-            }
-
-            const status = incoming.statusCode || 502;
-            if (method === "HEAD" || (status >= 300 && status < 400) || status === 204 || status === 304) {
-              incoming.resume();
-              resolve({
-                response: new Response(null, { status, headers }),
-                finalUrl: target.toString()
-              });
-              return;
-            }
-
-            const webStream = Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
-            resolve({
-              response: new Response(webStream, { status, headers }),
-              finalUrl: target.toString()
-            });
-          }
-        );
-
-        upstreamReq.setTimeout(UPSTREAM_TIMEOUT_MS, () => {
-          signal.removeEventListener("abort", onAbort);
-          if (!settled) {
-            settled = true;
-            const timeoutErr = new Error("Upstream socket timeout");
-            try {
-              upstreamReq?.destroy(timeoutErr);
-            } catch (_) {}
-            reject(timeoutErr);
-          }
-        });
-
-        upstreamReq.on("error", (err) => {
-          signal.removeEventListener("abort", onAbort);
-          if (!settled) {
-            settled = true;
-            reject(err);
-          }
-        });
-
-        upstreamReq.end();
-      });
-    };
 
     const fetchWithRedirects = async (
       startUrl: string,
@@ -426,7 +484,7 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
           reqHeaders["Range"] = opts.range;
         }
 
-        const linked = createLinkedTimeoutSignal(abortController.signal, UPSTREAM_TIMEOUT_MS);
+        const linked = createLinkedTimeoutSignal(parentAbort, UPSTREAM_TIMEOUT_MS);
 
         try {
           resp = await fetch(currentUrl.toString(), {
@@ -437,36 +495,52 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
           });
           resolvedUrl = currentUrl.toString();
         } catch (fetchErr: any) {
-          if (abortController.signal.aborted) {
+          if (parentAbort?.aborted) {
             throw fetchErr;
           }
-          const errCode = String(fetchErr?.cause?.code || fetchErr?.code || "");
-          const causeMsg = String(fetchErr?.cause?.message || "");
-          const errMsg = String(fetchErr?.message || "");
-          const combinedErr = `${errCode} ${causeMsg} ${errMsg}`;
-          const canRetryNodeHttp =
-            currentUrl.protocol === "https:" ||
-            /(HPE_|UND_ERR|EPROTO|ECONNRESET|ETIMEDOUT|CERT_|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|DEPTH_ZERO|HOSTNAME_MISMATCH|ALPN|EPIPE|socket hang up|fetch failed)/i.test(
-              combinedErr
-            );
-          if (canRetryNodeHttp) {
-            try {
-              const nodeRes = await nodeFetchSingleHop(currentUrl, reqMethod, reqHeaders, linked.signal);
-              resp = nodeRes.response;
-              resolvedUrl = nodeRes.finalUrl;
-            } catch (nodeErr) {
-              if (currentUrl.protocol === "https:" && !/awnagk\.gviudclrb\.com/i.test(currentUrl.hostname)) {
-                const httpFallback = currentUrl
-                  .toString()
-                  .replace(/^https:\/\//i, "http://")
-                  .replace(/^(http:\/\/[^/:]+):443(?=\/|$)/i, "$1");
-                currentUrl = await assertSafeExternalUrl(httpFallback);
-                const nodeHttpRes = await nodeFetchSingleHop(currentUrl, reqMethod, reqHeaders, linked.signal);
-                resp = nodeHttpRes.response;
-                resolvedUrl = nodeHttpRes.finalUrl;
-              } else {
-                throw nodeErr;
+          if (!inWorkers) {
+            const errCode = String(fetchErr?.cause?.code || fetchErr?.code || "");
+            const causeMsg = String(fetchErr?.cause?.message || "");
+            const errMsg = String(fetchErr?.message || "");
+            const combinedErr = `${errCode} ${causeMsg} ${errMsg}`;
+            const canRetryNodeHttp =
+              currentUrl.protocol === "https:" ||
+              /(HPE_|UND_ERR|EPROTO|ECONNRESET|ETIMEDOUT|CERT_|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|DEPTH_ZERO|HOSTNAME_MISMATCH|ALPN|EPIPE|socket hang up|fetch failed)/i.test(
+                combinedErr
+              );
+            if (canRetryNodeHttp) {
+              try {
+                const nodeRes = await nodeFetchSingleHop(
+                  currentUrl,
+                  reqMethod,
+                  reqHeaders,
+                  linked.signal,
+                  UPSTREAM_TIMEOUT_MS
+                );
+                resp = nodeRes.response;
+                resolvedUrl = nodeRes.finalUrl;
+              } catch (nodeErr) {
+                if (currentUrl.protocol === "https:" && !/awnagk\.gviudclrb\.com/i.test(currentUrl.hostname)) {
+                  const httpFallback = currentUrl
+                    .toString()
+                    .replace(/^https:\/\//i, "http://")
+                    .replace(/^(http:\/\/[^/:]+):443(?=\/|$)/i, "$1");
+                  currentUrl = await assertSafeExternalUrl(httpFallback);
+                  const nodeHttpRes = await nodeFetchSingleHop(
+                    currentUrl,
+                    reqMethod,
+                    reqHeaders,
+                    linked.signal,
+                    UPSTREAM_TIMEOUT_MS
+                  );
+                  resp = nodeHttpRes.response;
+                  resolvedUrl = nodeHttpRes.finalUrl;
+                } else {
+                  throw nodeErr;
+                }
               }
+            } else {
+              throw fetchErr;
             }
           } else {
             throw fetchErr;
@@ -478,8 +552,8 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
         if (resp.status >= 300 && resp.status < 400) {
           const location = resp.headers.get("location");
           try {
-            resp.body?.cancel?.();
-          } catch (_) {}
+            await resp.body?.cancel?.();
+          } catch {}
           if (!location || hop === maxRedirects) {
             throw new Error("Too many or invalid redirects");
           }
@@ -502,9 +576,13 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       if (!r || r.status >= 400) return false;
       const ct = (r.headers.get("content-type") || "").toLowerCase();
       if (ct.includes("text/html") && !isPlaylist) return false;
-      // When client explicitly requested a mid-file Range offset (>0), reject un-ranged 200 OK
-      // so fallback attempts (e.g. different UA/Referer) can obtain a proper 206 Partial Content.
-      if (requestedStartOffset > 0 && !isHeadRequest && !isPlaylist && r.status === 200 && !r.headers.get("content-range")) {
+      if (
+        requestedStartOffset > 0 &&
+        !isHeadRequest &&
+        !isPlaylist &&
+        r.status === 200 &&
+        !r.headers.get("content-range")
+      ) {
         return false;
       }
       return true;
@@ -515,7 +593,7 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
     let targetOrigin = "";
     try {
       targetOrigin = new URL(targetUrl).origin;
-    } catch (_) {}
+    } catch {}
 
     const altSchemeUrl = (() => {
       if (isAwnagk) return "";
@@ -539,7 +617,7 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
         url: targetUrl,
         referer: isRedetoons ? "https://redetoons.fun/" : null,
         method: isHeadRequest ? "HEAD" : "GET",
-        range: cappedRange || null,
+        range: forwardedRange || null,
         userAgent: BROWSER_UA
       }
     ];
@@ -554,10 +632,8 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       });
     }
 
-    // Never allow un-ranged full-file fallback on Vercel for mid-stream seeks or non-playlists
-    const allowNullRangeFallback = !isVercel && requestedStartOffset === 0;
-
-    if (cappedRange && allowNullRangeFallback) {
+    const allowNullRangeFallback = requestedStartOffset === 0;
+    if (forwardedRange && allowNullRangeFallback) {
       rawAttempts.push({
         url: targetUrl,
         referer: isRedetoons ? "https://redetoons.fun/" : null,
@@ -571,7 +647,7 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       url: targetUrl,
       referer: isRedetoons ? "https://redetoons.cards/" : targetOrigin ? `${targetOrigin}/` : null,
       method: "GET",
-      range: cappedRange || null,
+      range: forwardedRange || null,
       userAgent: BROWSER_UA
     });
 
@@ -580,7 +656,7 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
         url: targetUrl,
         referer: null,
         method: "GET",
-        range: cappedRange || null,
+        range: forwardedRange || null,
         userAgent: BROWSER_UA
       });
     }
@@ -589,7 +665,7 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       url: targetUrl,
       referer: null,
       method: "GET",
-      range: cappedRange || null,
+      range: forwardedRange || null,
       userAgent: MEDIA_UA
     });
 
@@ -598,10 +674,10 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
         url: altSchemeUrl,
         referer: null,
         method: "GET",
-        range: cappedRange || null,
+        range: forwardedRange || null,
         userAgent: BROWSER_UA
       });
-      if (cappedRange && allowNullRangeFallback) {
+      if (forwardedRange && allowNullRangeFallback) {
         rawAttempts.push({
           url: altSchemeUrl,
           referer: null,
@@ -612,7 +688,6 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       }
     }
 
-    // Deduplicate attempts so Vercel executes quickly
     const seenKeys = new Set<string>();
     const attempts = rawAttempts.filter((a) => {
       const k = `${a.url}|${a.referer || ""}|${a.method || "GET"}|${a.range || ""}|${a.userAgent || ""}`;
@@ -626,8 +701,7 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
     let lastHtmlResponse = false;
 
     for (const attempt of attempts) {
-      if (clientClosed) break;
-      if (isVercel && Date.now() - proxyStartedAt > 20000) break;
+      if (parentAbort?.aborted) break;
       try {
         const { response: candidate, finalUrl } = await fetchWithRedirects(attempt.url, attempt);
         if (isAcceptableResponse(candidate)) {
@@ -640,21 +714,29 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
           const ct = (candidate.headers.get("content-type") || "").toLowerCase();
           lastHtmlResponse = ct.includes("text/html") && !isPlaylist;
           const isUnranged200ForSeek =
-            requestedStartOffset > 0 && !isHeadRequest && !isPlaylist && candidate.status === 200 && !candidate.headers.get("content-range");
-          if (!response || (response.status >= 500 && candidate.status < 500) || (isUnranged200ForSeek && !lastHtmlResponse)) {
+            requestedStartOffset > 0 &&
+            !isHeadRequest &&
+            !isPlaylist &&
+            candidate.status === 200 &&
+            !candidate.headers.get("content-range");
+          if (
+            !response ||
+            (response.status >= 500 && candidate.status < 500) ||
+            (isUnranged200ForSeek && !lastHtmlResponse)
+          ) {
             try {
-              response?.body?.cancel?.();
-            } catch (_) {}
+              await response?.body?.cancel?.();
+            } catch {}
             response = candidate;
             resolvedFinalUrl = finalUrl || attempt.url;
           } else {
             try {
-              candidate.body?.cancel?.();
-            } catch (_) {}
+              await candidate.body?.cancel?.();
+            } catch {}
           }
         }
       } catch (attemptErr: any) {
-        if (clientClosed) break;
+        if (parentAbort?.aborted) break;
         const errMsg = String(attemptErr?.message || "");
         if (/inválida|bloquead|não permitid|resolver/i.test(errMsg)) {
           throw attemptErr;
@@ -662,35 +744,29 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       }
     }
 
-    if (clientClosed) {
+    if (parentAbort?.aborted) {
       try {
-        response?.body?.cancel?.();
-      } catch (_) {}
-      return;
+        await response?.body?.cancel?.();
+      } catch {}
+      return new Response(null, { status: 499, headers: buildCorsHeaders() });
     }
 
     if (!response) {
-      res.setHeader("Cache-Control", "no-store");
-      sendJson(res, 502, { error: "Upstream unavailable" });
-      return;
+      return jsonFetchResponse(502, { error: "Upstream unavailable" });
     }
 
     if (lastHtmlResponse) {
       try {
-        response.body?.cancel?.();
-      } catch (_) {}
-      res.setHeader("Cache-Control", "no-store");
-      sendJson(res, 502, { error: "Origem retornou página HTML em vez de vídeo." });
-      return;
+        await response.body?.cancel?.();
+      } catch {}
+      return jsonFetchResponse(502, { error: "Origem retornou página HTML em vez de vídeo." });
     }
 
     if (response.status >= 400) {
       try {
-        response.body?.cancel?.();
-      } catch (_) {}
-      res.setHeader("Cache-Control", "no-store");
-      sendJson(res, response.status, { error: `Upstream HTTP ${response.status}` });
-      return;
+        await response.body?.cancel?.();
+      } catch {}
+      return jsonFetchResponse(response.status, { error: `Upstream HTTP ${response.status}` });
     }
 
     const upstreamType = (response.headers.get("content-type") || "").toLowerCase();
@@ -700,35 +776,9 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       upstreamType.includes("mpegurl") ||
       upstreamType.includes("m3u8");
 
-    const rewriteM3u8Manifest = (manifestText: string, baseManifestUrl: string): string => {
-      const toProxied = (rawUri: string): string => {
-        const cleaned = String(rawUri || "").trim();
-        if (!cleaned || cleaned.startsWith("data:") || cleaned.startsWith("blob:")) return cleaned;
-        if (cleaned.includes("/api/stream-video")) return cleaned;
-        try {
-          const abs = new URL(cleaned, baseManifestUrl).toString();
-          return `/api/stream-video?url=${encodeURIComponent(abs)}`;
-        } catch {
-          return cleaned;
-        }
-      };
-
-      return manifestText
-        .split(/\r?\n/)
-        .map((line) => {
-          const trimmed = line.trim();
-          if (!trimmed) return line;
-          if (trimmed.startsWith("#")) {
-            return line.replace(/URI="([^"]+)"/gi, (_m, uri) => `URI="${toProxied(uri)}"`);
-          }
-          return toProxied(trimmed);
-        })
-        .join("\n");
-    };
-
     const upstreamContentLength = Number(response.headers.get("content-length") || 0);
 
-    // Prevent corrupt byte-0 200 OK responses when browser explicitly asked for a mid-stream Range offset
+    // Reject un-ranged 200 OK when browser explicitly requested a mid-stream byte range (>0)
     if (
       requestedStartOffset > 0 &&
       !isHeadRequest &&
@@ -737,29 +787,19 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       !response.headers.get("content-range")
     ) {
       try {
-        response.body?.cancel?.();
-      } catch (_) {}
-      res.statusCode = 416;
-      if (upstreamContentLength > 0) {
-        res.setHeader("Content-Range", `bytes */${upstreamContentLength}`);
-      } else {
-        res.setHeader("Content-Range", "bytes */*");
-      }
-      res.setHeader("Accept-Ranges", "none");
-      res.setHeader("Cache-Control", "private, no-store, no-transform");
-      setCorsHeaders(res);
-      res.end();
-      return;
+        await response.body?.cancel?.();
+      } catch {}
+      const h416 = new Headers({
+        "Content-Range": upstreamContentLength > 0 ? `bytes */${upstreamContentLength}` : "bytes */*",
+        "Accept-Ranges": "none",
+        "Cache-Control": "private, no-store, no-transform"
+      });
+      applyCorsHeaders(h416);
+      return new Response(null, { status: 416, headers: h416 });
     }
 
-    const shouldTruncateLarge200OnVercel =
-      isVercel &&
-      !isHeadRequest &&
-      !responseLooksLikePlaylist &&
-      response.status === 200 &&
-      (upstreamContentLength === 0 || upstreamContentLength > MAX_VERCEL_BODY_BYTES);
-
-    res.statusCode = isHeadRequest && response.status === 206 ? 200 : response.status;
+    const outStatus = isHeadRequest && response.status === 206 ? 200 : response.status;
+    const outHeaders = new Headers();
 
     const forwardHeaders = [
       "content-type",
@@ -773,16 +813,12 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       const lowerKey = key.toLowerCase();
       if (!forwardHeaders.includes(lowerKey)) return;
       if (isHeadRequest && lowerKey === "content-range") return;
-      if (shouldTruncateLarge200OnVercel && lowerKey === "accept-ranges") return;
       if (responseLooksLikePlaylist && (lowerKey === "content-length" || lowerKey === "content-range")) return;
-      if (!isHeadRequest && lowerKey === "content-length") {
-        if (Number(val) > 24 * 1024 * 1024 || shouldTruncateLarge200OnVercel) return;
-      }
-      res.setHeader(key, val);
+      outHeaders.set(key, val);
     });
 
     if (responseLooksLikePlaylist) {
-      res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+      outHeaders.set("Content-Type", "application/vnd.apple.mpegurl");
     } else if (
       !upstreamType ||
       upstreamType.includes("application/octet-stream") ||
@@ -792,64 +828,154 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       upstreamType.includes("force-download") ||
       !upstreamType.includes("/")
     ) {
-      res.setHeader("Content-Type", inferVideoMimeType(resolvedFinalUrl || targetUrl));
+      outHeaders.set("Content-Type", inferVideoMimeType(resolvedFinalUrl || targetUrl));
     }
 
     if (isHeadRequest) {
       const contentRange = response.headers.get("content-range");
       const totalMatch = contentRange?.match(/\/(\d+)$/);
       if (totalMatch?.[1]) {
-        res.setHeader("Content-Length", totalMatch[1]);
+        outHeaders.set("Content-Length", totalMatch[1]);
       }
     }
 
-    if (shouldTruncateLarge200OnVercel) {
-      res.setHeader("Accept-Ranges", "none");
-    } else if (!response.headers.get("accept-ranges")) {
-      res.setHeader("Accept-Ranges", "bytes");
+    if (!response.headers.get("accept-ranges")) {
+      outHeaders.set("Accept-Ranges", "bytes");
     }
-    // Prevent Vercel Edge CDN caching/compressing partial byte ranges
-    res.setHeader("Cache-Control", "private, no-store, no-transform");
-    setCorsHeaders(res);
+    outHeaders.set("Cache-Control", "private, no-store, no-transform");
+    applyCorsHeaders(outHeaders);
 
     if (isHeadRequest || !response.body) {
       try {
-        response.body?.cancel?.();
-      } catch (_) {}
-      res.end();
-      return;
+        await response.body?.cancel?.();
+      } catch {}
+      return new Response(null, { status: outStatus, headers: outHeaders });
     }
 
     if (responseLooksLikePlaylist && !rawRange) {
       const rawText = await response.text();
-      if (clientClosed || res.destroyed || res.writableEnded) return;
       const outText = rawText.trimStart().startsWith("#EXTM3U")
         ? rewriteM3u8Manifest(rawText, resolvedFinalUrl)
         : rawText;
-      res.end(outText);
+      return new Response(outText, { status: outStatus, headers: outHeaders });
+    }
+
+    // Zero-buffer streaming passthrough
+    return new Response(response.body, { status: outStatus, headers: outHeaders });
+  } catch (err: any) {
+    if (parentAbort?.aborted || err?.name === "AbortError") {
+      return new Response(null, { status: 499, headers: buildCorsHeaders() });
+    }
+    const msg = err?.message || "Streaming proxy failed";
+    const isBlocked = /inválida|bloquead|não permitid|resolver|redirects/i.test(msg);
+    console.error("Video proxy error:", msg);
+    return jsonFetchResponse(isBlocked ? 403 : 500, {
+      error: isBlocked ? msg : "Falha ao transmitir mídia."
+    });
+  }
+}
+
+function extractRawUrlFromRequest(req: IncomingMessage): string {
+  const anyReq = req as IncomingMessage & {
+    query?: Record<string, string | string[] | undefined>;
+    originalUrl?: string;
+  };
+  const candidatePaths = [anyReq.originalUrl, req.url].filter(Boolean) as string[];
+  for (const rawPath of candidatePaths) {
+    try {
+      const parsed = new URL(rawPath, "http://localhost");
+      const val = parsed.searchParams.get("url") || parsed.searchParams.get("src");
+      if (val) return val;
+    } catch {}
+  }
+  const qVal = anyReq.query?.url || anyReq.query?.src;
+  if (Array.isArray(qVal)) return String(qVal[0] || "");
+  return typeof qVal === "string" ? qVal : "";
+}
+
+/**
+ * Express / Node IncomingMessage adapter for local development (`server.ts`).
+ */
+export async function handleStreamVideoRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  setNodeCorsHeaders(res);
+
+  if (req.method === "OPTIONS") {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  const abortController = new AbortController();
+  let clientClosed = false;
+  let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+
+  const cleanup = () => {
+    clientClosed = true;
+    try {
+      abortController.abort();
+    } catch {}
+    if (activeReader) {
+      activeReader.cancel().catch(() => {});
+      activeReader = null;
+    }
+  };
+  const onResClose = () => {
+    if (!res.writableFinished) {
+      cleanup();
+    }
+  };
+  res.on("close", onResClose);
+
+  try {
+    const rawUrl = extractRawUrlFromRequest(req);
+    const fullPath =
+      (req as any).originalUrl ||
+      req.url ||
+      (rawUrl ? `/api/stream-video?url=${encodeURIComponent(rawUrl)}` : "/api/stream-video");
+    const reqHeaders = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (v === undefined) continue;
+      if (Array.isArray(v)) {
+        v.forEach((item) => reqHeaders.append(k, item));
+      } else {
+        reqHeaders.set(k, v);
+      }
+    }
+
+    const webRequest = new Request(`http://localhost${fullPath.startsWith("/") ? fullPath : `/${fullPath}`}`, {
+      method: req.method || "GET",
+      headers: reqHeaders,
+      signal: abortController.signal
+    });
+
+    const webResponse = await handleStreamVideoFetch(webRequest);
+    if (clientClosed || res.destroyed || res.writableEnded) {
+      try {
+        await webResponse.body?.cancel?.();
+      } catch {}
       return;
     }
 
-    activeReader = response.body.getReader();
-    let pumpedBytes = 0;
+    res.statusCode = webResponse.status;
+    webResponse.headers.forEach((val, key) => {
+      res.setHeader(key, val);
+    });
+
+    if (req.method === "HEAD" || !webResponse.body) {
+      try {
+        await webResponse.body?.cancel?.();
+      } catch {}
+      res.end();
+      return;
+    }
+
+    activeReader = webResponse.body.getReader();
     try {
       while (!clientClosed && !res.destroyed && !res.writableEnded) {
         const { done, value } = await activeReader.read();
         if (done || clientClosed || res.destroyed || res.writableEnded) break;
         if (value && value.byteLength > 0) {
-          let chunk: Uint8Array = value;
-          if (isVercel && !responseLooksLikePlaylist) {
-            const remaining = MAX_VERCEL_BODY_BYTES - pumpedBytes;
-            if (remaining <= 0) break;
-            if (chunk.byteLength > remaining) {
-              chunk = chunk.subarray(0, remaining);
-            }
-          }
-          pumpedBytes += chunk.byteLength;
-          const ok = res.write(Buffer.from(chunk));
-          if (isVercel && !responseLooksLikePlaylist && pumpedBytes >= MAX_VERCEL_BODY_BYTES) {
-            break;
-          }
+          const ok = res.write(Buffer.from(value));
           if (!ok && !clientClosed && !res.destroyed) {
             await new Promise<void>((resolve) => {
               const onDone = () => {
@@ -863,8 +989,8 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
           }
         }
       }
-    } catch (_pumpErr) {
-      // Ignore abort errors on client seek/close
+    } catch {
+      // Ignore abort errors on client close/seek
     } finally {
       if (activeReader) {
         activeReader.cancel().catch(() => {});
@@ -879,14 +1005,9 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       if (!res.writableEnded && !res.destroyed) res.end();
       return;
     }
-    const msg = err?.message || "Streaming proxy failed";
-    const isBlocked = /inválida|bloquead|não permitid|resolver|redirects/i.test(msg);
-    console.error("Video proxy error:", msg);
     if (!res.headersSent) {
       res.setHeader("Cache-Control", "no-store");
-      sendJson(res, isBlocked ? 403 : 500, {
-        error: isBlocked ? msg : "Falha ao transmitir mídia."
-      });
+      sendJson(res, 500, { error: "Falha ao transmitir mídia." });
     } else if (!res.writableEnded && !res.destroyed) {
       res.end();
     }
