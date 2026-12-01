@@ -1,0 +1,37 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "framework": "vite",
+  "cleanUrls": true,
+  "functions": {
+    "api/[...path].ts": {
+      "maxDuration": 30,
+      "excludeFiles": "{node_modules/chromium/**,node_modules/puppeteer-core/**}"
+    },
+    "api/stream-video.ts": {
+      "maxDuration": 30,
+      "excludeFiles": "{node_modules/chromium/**,node_modules/puppeteer-core/**}"
+    }
+  },
+  "rewrites": [
+    { "source": "/pkparty", "destination": "/pkparty.html" },
+    { "source": "/amigos", "destination": "/amigos.html" },
+    { "source": "/vip", "destination": "/vip.html" },
+    { "source": "/perfil", "destination": "/perfil.html" },
+    { "source": "/infantil", "destination": "/infantil.html" },
+    { "source": "/canais", "destination": "/canais.html" },
+    { "source": "/tv", "destination": "/tv.html" },
+    { "source": "/rave", "destination": "/rave.html" },
+    { "source": "/catalogo", "destination": "/catalogo.html" },
+    { "source": "/player", "destination": "/player.html" },
+    { "source": "/pesquisar", "destination": "/pesquisar.html" },
+    { "source": "/search", "destination": "/pesquisar.html" },
+    { "source": "/detalhes", "destination": "/detalhes.html" },
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/onboarding", "destination": "/onboarding.html" },
+    { "source": "/voice", "destination": "/voice.html" },
+    { "source": "/sitegrazy", "destination": "/sitegrazy.html" },
+    { "source": "/admin", "destination": "/admin.html" },
+    { "source": "/scraper", "destination": "/scraper.html" }
+  ]
+}

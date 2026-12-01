@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PK FILMES - Entrar ou Criar Conta</title>
+    <meta name="description" content="Entre ou crie sua conta no PK FILMES para assistir filmes, séries e Watch Party com amigos.">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Antonio:wght@700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --bg-black: #000000;
+            --surface: #121214;
+            --surface-elevated: #1a1a1f;
+            --accent: #e50914;
+            --accent-hover: #f6121d;
+            --border-subtle: rgba(255, 255, 255, 0.1);
+            --text-primary: #ffffff;
+            --text-muted: #a1a1aa;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            background-color: #000000;
+            color: #ffffff;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+
+        a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible {
+            outline: 2px solid #ffffff;
+            outline-offset: 2px;
+        }
+
+        .pk-brand {
+            font-family: 'Antonio', 'Plus Jakarta Sans', sans-serif;
+            font-weight: 700;
+            font-size: 24px;
+            letter-spacing: 0.8px;
+            color: #ffffff;
+            border: 1px solid rgba(161, 161, 170, 0.45);
+            padding: 5px 11px;
+            border-radius: 6px;
+            text-decoration: none;
+            text-transform: uppercase;
+            white-space: nowrap;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        /* Hero backdrop mosaic */
+        .hero-backdrop-grid {
+            position: absolute;
+            inset: -24px;
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 10px;
+            opacity: 0.28;
+            transform: rotate(-3deg) scale(1.06);
+            pointer-events: none;
+        }
+
+        @media (max-width: 768px) {
+            .hero-backdrop-grid {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                opacity: 0.22;
+            }
+        }
+
+        .hero-backdrop-tile {
+            aspect-ratio: 2 / 3;
+            border-radius: 8px;
+            overflow: hidden;
+            background: #141414;
+        }
+
+        .hero-backdrop-tile img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .hero-scrim {
+            position: absolute;
+            inset: 0;
+            background:
+                radial-gradient(ellipse at 25% 35%, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.92) 70%),
+                linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.45) 45%, #000000 100%);
+            pointer-events: none;
+        }
+
+        /* Clean scrollbar hiding for horizontal avatar & catalog rows */
+        .no-scrollbar {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .pk-input {
+            width: 100%;
+            background: rgba(24, 24, 27, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 8px;
+            padding: 12px 14px;
+            color: #ffffff;
+            font-size: 14px;
+            transition: border-color 0.18s ease, background-color 0.18s ease;
+        }
+
+        .pk-input::placeholder {
+            color: #71717a;
+        }
+
+        .pk-input:focus {
+            outline: none;
+            border-color: rgba(255, 255, 255, 0.55);
+            background: rgba(32, 32, 37, 0.96);
+        }
+
+        .pk-btn-primary {
+            width: 100%;
+            background: #e50914;
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 15px;
+            padding: 12px 20px;
+            min-height: 46px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: background-color 0.18s ease, transform 0.16s ease, opacity 0.18s ease;
+        }
+
+        .pk-btn-primary:hover:not(:disabled) {
+            background: #f6121d;
+        }
+
+        .pk-btn-primary:active:not(:disabled) {
+            transform: scale(0.99);
+        }
+
+        .pk-btn-primary:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .pk-btn-secondary {
+            background: rgba(255, 255, 255, 0.07);
+            color: #e4e4e7;
+            font-weight: 600;
+            font-size: 14px;
+            padding: 11px 18px;
+            min-height: 44px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: background-color 0.18s ease, border-color 0.18s ease;
+        }
+
+        .pk-btn-secondary:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.13);
+            border-color: rgba(255, 255, 255, 0.25);
+        }
+
+        .avatar-circle-btn {
+            position: relative;
+            width: 84px;
+            height: 84px;
+            border-radius: 9999px;
+            overflow: hidden;
+            flex-shrink: 0;
+            background: #141414;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            padding: 0;
+            cursor: pointer;
+            transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+
+        @media (min-width: 640px) {
+            .avatar-circle-btn {
+                width: 96px;
+                height: 96px;
+            }
+        }
+
+        .avatar-circle-btn:hover {
+            transform: scale(1.06);
+            border-color: rgba(255, 255, 255, 0.75);
+        }
+
+        .avatar-circle-btn.selected {
+            border-color: #ffffff;
+            box-shadow: 0 0 0 3px #e50914;
+            transform: scale(1.06);
+        }
+
+        .avatar-circle-btn img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .row-arrow-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 36px;
+            height: 36px;
+            border-radius: 9999px;
+            background: rgba(0, 0, 0, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            color: #ffffff;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 10;
+            transition: background-color 0.18s ease, transform 0.18s ease;
+        }
+
+        @media (min-width: 768px) {
+            .avatar-row-stage:hover .row-arrow-btn {
+                display: inline-flex;
+            }
+        }
+
+        .row-arrow-btn:hover {
+            background: #ffffff;
+            color: #000000;
+        }
+
+        .catalog-preview-card {
+            width: 150px;
+            flex-shrink: 0;
+            border-radius: 8px;
+            overflow: hidden;
+            background: #141414;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            cursor: pointer;
+            transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+        }
+
+        @media (min-width: 640px) {
+            .catalog-preview-card {
+                width: 185px;
+            }
+        }
+
+        .catalog-preview-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(255, 255, 255, 0.32);
+        }
+
+        .profile-gate-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: clamp(10px, 1.4vw, 18px);
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            padding: 12px;
+            border-radius: 16px;
+            color: #a1a1aa;
+            transition: color 0.18s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .profile-gate-card:hover,
+        .profile-gate-card:focus-visible {
+            color: #ffffff;
+            transform: translateY(-3px) scale(1.04);
+        }
+
+        .profile-gate-avatar-wrap {
+            position: relative;
+            width: clamp(96px, 24vw, 148px);
+            height: clamp(96px, 24vw, 148px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .profile-gate-avatar {
+            width: 100%;
+            height: 100%;
+            border-radius: 9999px;
+            overflow: hidden;
+            border: 3px solid rgba(255, 255, 255, 0.18);
+            background: #141414;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+        }
+
+        .pk-avatar-border-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 122%;
+            height: 122%;
+            max-width: none;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            object-fit: contain;
+            z-index: 4;
+        }
+
+        .border-choice-btn {
+            position: relative;
+            width: 78px;
+            height: 78px;
+            border-radius: 14px;
+            background: #141418;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            cursor: pointer;
+            padding: 6px;
+            transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+        }
+
+        @media (min-width: 640px) {
+            .border-choice-btn {
+                width: 88px;
+                height: 88px;
+            }
+        }
+
+        .border-choice-btn:hover {
+            transform: translateY(-2px);
+            border-color: rgba(255, 255, 255, 0.5);
+            background: #1c1c22;
+        }
+
+        .border-choice-btn.selected {
+            border-color: #ffffff;
+            box-shadow: 0 0 0 2px #e50914;
+            background: rgba(229, 9, 20, 0.12);
+        }
+
+        .profile-gate-card:hover .profile-gate-avatar,
+        .profile-gate-card:focus-visible .profile-gate-avatar {
+            border-color: #ffffff;
+            box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.7);
+        }
+
+        .profile-gate-title {
+            font-size: clamp(1.5rem, 4.5vw, 2.75rem);
+            line-height: 1.15;
+        }
+
+        .profile-gate-name {
+            font-size: clamp(0.95rem, 1.5vw, 1.25rem);
+        }
+
+        /* Short mobile landscape adjustments */
+        @media (max-height: 540px) and (orientation: landscape) {
+            #profileGateView header {
+                height: 56px;
+            }
+            #profileGateView main {
+                padding-bottom: 16px;
+            }
+            .profile-gate-avatar-wrap {
+                width: 84px;
+                height: 84px;
+            }
+            .profile-gate-title {
+                margin-bottom: 16px !important;
+                font-size: 1.4rem;
+            }
+        }
+
+        /* Smart TV & Large Desktop (10-foot UI & 4K scaling) */
+        @media (min-width: 1536px) {
+            .pk-brand {
+                font-size: 30px;
+                padding: 7px 14px;
+            }
+            .profile-gate-avatar-wrap {
+                width: clamp(160px, 11vw, 220px);
+                height: clamp(160px, 11vw, 220px);
+            }
+            .profile-gate-avatar {
+                border-width: 4px;
+            }
+            .profile-gate-title {
+                font-size: clamp(2.5rem, 3vw, 3.5rem);
+            }
+            .profile-gate-name {
+                font-size: clamp(1.15rem, 1.3vw, 1.65rem);
+            }
+            .pk-btn-secondary,
+            .pk-btn-primary {
+                min-height: 50px;
+                font-size: 16px;
+                padding: 13px 24px;
+            }
+        }
+
+        /* ================================================================== */
+        /* PROPOSTA / ANÚNCIO DE BOAS-VINDAS (ANTES DE "QUEM ESTÁ ASSISTINDO?") */
+        /* ================================================================== */
+        .pk-offer-stage {
+            position: relative;
+            background: #050508;
+            overflow-x: hidden;
+        }
+        .pk-offer-glow {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            background:
+                radial-gradient(900px circle at 12% 10%, rgba(229, 9, 20, 0.16), transparent 55%),
+                radial-gradient(760px circle at 88% 18%, rgba(37, 99, 235, 0.14), transparent 55%),
+                radial-gradient(700px circle at 50% 95%, rgba(16, 185, 129, 0.08), transparent 60%);
+        }
+        .pk-offer-card {
+            background: linear-gradient(165deg, rgba(20, 20, 27, 0.96) 0%, rgba(11, 11, 16, 0.98) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(229, 9, 20, 0.08);
+        }
+        .pk-offer-pillar {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+        }
+        .pk-offer-pillar:hover {
+            border-color: rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.05);
+            transform: translateY(-1px);
+        }
+        .pk-offer-cta {
+            background: linear-gradient(135deg, #e50914 0%, #c80711 100%);
+            box-shadow: 0 14px 34px rgba(229, 9, 20, 0.38);
+            transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+        }
+        .pk-offer-cta:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 18px 42px rgba(229, 9, 20, 0.54);
+            filter: brightness(1.06);
+        }
+        .pk-offer-cta:active {
+            transform: translateY(0);
+        }
+        .pk-offer-decline {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+        }
+        .pk-offer-decline:hover {
+            background: rgba(255, 255, 255, 0.11);
+            border-color: rgba(255, 255, 255, 0.3);
+            color: #ffffff;
+        }
+    </style>
+  <script type="module" crossorigin src="/assets/login-BxVB8kW9.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-v8NJzY7G.js">
+  <link rel="modulepreload" crossorigin href="/assets/auth-B7ejHV9X.js">
+  <link rel="modulepreload" crossorigin href="/assets/authGuard-Cu5zjCdK.js">
+  <link rel="modulepreload" crossorigin href="/assets/avatarsData-C4dZQcCY.js">
+</head>
+
+<body class="bg-black text-white">
+
+    <!-- LOADING OVERLAY (Prevents UI flicker while resolving active Supabase session) -->
+    <div id="bootLoadingView" class="min-h-screen flex flex-col items-center justify-center bg-black px-6">
+        <span class="pk-brand mb-6">PK FILMES</span>
+        <div class="w-7 h-7 border-2 border-white/20 border-t-[#e50914] rounded-full animate-spin" aria-label="Carregando"></div>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- VIEW 1: NETFLIX-STYLE AUTH (CADASTRO / LOGIN) + CATALOG PREVIEW        -->
+    <!-- ====================================================================== -->
+    <div id="authLandingView" class="hidden min-h-screen bg-black flex flex-col">
+        <!-- Minimal 2-zone Header -->
+        <header class="w-full relative z-20 border-b border-white/10 bg-black/75 backdrop-blur-md">
+            <div class="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
+                <a href="login.html" class="pk-brand whitespace-nowrap shrink-0">PK FILMES</a>
+                <div class="flex items-center gap-3 shrink-0">
+                    <button type="button" id="headerModeToggleBtn" class="px-4 py-2 rounded-md bg-[#e50914] hover:bg-[#f6121d] text-white text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap shrink-0">
+                        Entrar
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Hero + Auth Panel -->
+        <section class="relative overflow-hidden border-b border-white/10">
+            <div id="heroMosaicGrid" class="hero-backdrop-grid" aria-hidden="true"></div>
+            <div class="hero-scrim" aria-hidden="true"></div>
+
+            <div class="relative z-10 max-w-6xl mx-auto px-4 sm:px-8 py-12 sm:py-16 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+                <!-- Left Editorial Headline -->
+                <div class="lg:col-span-6 space-y-5 text-center lg:text-left">
+                    <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.08] text-white" style="text-wrap: balance;">
+                        Filmes, séries e Watch Party em um só lugar.
+                    </h1>
+                    <p class="text-sm sm:text-base text-zinc-300 leading-relaxed max-w-xl mx-auto lg:mx-0">
+                        Crie seu perfil em poucos passos, escolha seu ícone e assista ao catálogo completo sozinho ou sincronizado com amigos.
+                    </p>
+                    <div class="pt-1 flex items-center justify-center lg:justify-start gap-6 text-xs text-zinc-400">
+                        <span>Catálogo atualizado</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Salas ao vivo com voz</span>
+                        <span aria-hidden="true">·</span>
+                        <span>100% gratuito</span>
+                    </div>
+                    <div class="hidden lg:block pt-2">
+                        <a href="#catalogPreviewSection" class="inline-flex items-center gap-2 text-xs font-semibold text-zinc-400 hover:text-white transition">
+                            <span>Explorar parte do catálogo</span>
+                            <i class="fas fa-arrow-down text-[11px]"></i>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Right Minimal Auth Card -->
+                <div class="lg:col-span-6 w-full max-w-md mx-auto lg:ml-auto lg:mr-0">
+                    <div class="bg-[#0b0b0d]/95 border border-white/10 rounded-xl p-6 sm:p-8 shadow-2xl">
+                        <!-- Mode Tabs -->
+                        <div class="flex items-center gap-1 p-1 bg-zinc-900/90 rounded-lg mb-6" role="tablist" aria-label="Modo de acesso">
+                            <button type="button" id="tabRegisterBtn" role="tab" aria-selected="true" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-bold transition cursor-pointer bg-[#e50914] text-white whitespace-nowrap">
+                                Criar Conta
+                            </button>
+                            <button type="button" id="tabLoginBtn" role="tab" aria-selected="false" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-bold transition cursor-pointer text-zinc-400 hover:text-white whitespace-nowrap">
+                                Entrar
+                            </button>
+                        </div>
+
+                        <!-- ==================== REGISTER MULTI-STEP ==================== -->
+                        <div id="registerFlowContainer">
+                            <!-- Step Progress Text -->
+                            <div class="flex items-center justify-between text-xs text-zinc-400 mb-5">
+                                <span id="registerStepLabel" class="font-semibold text-zinc-200">Passo 1 de 3 · Sobre você</span>
+                                <span id="registerStepPct" class="tabular-nums text-zinc-500">1/3</span>
+                            </div>
+
+                            <!-- STEP 1: Nome, Biografia (opcional), Idade -->
+                            <form id="registerStep1Form" class="space-y-4">
+                                <div>
+                                    <label for="regNameInput" class="block text-xs font-semibold text-zinc-300 mb-1.5">Nome</label>
+                                    <input id="regNameInput" type="text" required minlength="2" maxlength="80" autocomplete="name" placeholder="Como quer ser chamado" class="pk-input">
+                                </div>
+
+                                <div>
+                                    <div class="flex items-center justify-between mb-1.5">
+                                        <label for="regBioInput" class="block text-xs font-semibold text-zinc-300">Biografia</label>
+                                        <span class="text-[11px] text-zinc-500">Opcional</span>
+                                    </div>
+                                    <textarea id="regBioInput" rows="2" maxlength="300" placeholder="Conte um pouco sobre seus gostos de filmes e séries" class="pk-input resize-none"></textarea>
+                                </div>
+
+                                <div>
+                                    <label for="regAgeInput" class="block text-xs font-semibold text-zinc-300 mb-1.5">Idade</label>
+                                    <input id="regAgeInput" type="number" required min="1" max="120" inputmode="numeric" placeholder="Sua idade" class="pk-input">
+                                </div>
+
+                                <div id="step1ErrorBox" class="hidden text-xs font-medium text-red-400 bg-red-950/40 border border-red-500/30 rounded-lg px-3 py-2.5"></div>
+
+                                <button type="submit" class="pk-btn-primary">
+                                    <span>Próximo</span>
+                                    <i class="fas fa-arrow-right text-xs"></i>
+                                </button>
+                            </form>
+
+                            <!-- STEP 2: E-mail e Senha -->
+                            <form id="registerStep2Form" class="hidden space-y-4">
+                                <div>
+                                    <label for="regEmailInput" class="block text-xs font-semibold text-zinc-300 mb-1.5">E-mail</label>
+                                    <input id="regEmailInput" type="email" required autocomplete="email" placeholder="seuemail@exemplo.com" class="pk-input">
+                                </div>
+
+                                <div>
+                                    <label for="regPassInput" class="block text-xs font-semibold text-zinc-300 mb-1.5">Senha</label>
+                                    <div class="relative">
+                                        <input id="regPassInput" type="password" required minlength="6" autocomplete="new-password" placeholder="Mínimo de 6 caracteres" class="pk-input pr-11">
+                                        <button type="button" id="toggleRegPassBtn" aria-label="Mostrar ou ocultar senha" class="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1 cursor-pointer">
+                                            <i class="fas fa-eye text-xs"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div id="step2ErrorBox" class="hidden text-xs font-medium text-red-400 bg-red-950/40 border border-red-500/30 rounded-lg px-3 py-2.5"></div>
+
+                                <div class="flex items-center gap-3 pt-1">
+                                    <button type="button" id="step2BackBtn" class="pk-btn-secondary shrink-0">
+                                        Voltar
+                                    </button>
+                                    <button type="submit" id="step2SubmitBtn" class="pk-btn-primary flex-1">
+                                        <span>Continuar</span>
+                                        <i class="fas fa-arrow-right text-xs"></i>
+                                    </button>
+                                </div>
+                            </form>
+
+                            <!-- STEP 3: Confirmação de E-mail -->
+                            <div id="registerStep3Verify" class="hidden space-y-4">
+                                <div class="p-4 rounded-lg bg-zinc-900/90 border border-white/10 space-y-2.5">
+                                    <div class="flex items-center gap-2.5 text-white font-bold text-sm">
+                                        <i class="fas fa-envelope-open-text text-[#e50914]"></i>
+                                        <span>Confirme seu e-mail, verifique a caixa de spam também</span>
+                                    </div>
+                                    <p class="text-xs text-zinc-300 leading-relaxed">
+                                        Enviamos um link de confirmação para <strong id="verifyEmailTarget" class="text-white"></strong>. Abra seu e-mail, clique no link recebido (lembre de conferir a caixa de spam ou lixo eletrônico) e depois avance para escolher a foto do seu perfil.
+                                    </p>
+                                </div>
+
+                                <div id="step3FeedbackBox" class="hidden text-xs font-medium rounded-lg px-3 py-2.5 border"></div>
+
+                                <button type="button" id="verifyConfirmedBtn" class="pk-btn-primary">
+                                    <span>Já confirmei meu e-mail</span>
+                                    <i class="fas fa-check text-xs"></i>
+                                </button>
+
+                                <div class="flex items-center justify-between gap-3 pt-1">
+                                    <button type="button" id="resendConfirmEmailBtn" class="text-xs font-semibold text-zinc-300 hover:text-white transition cursor-pointer">
+                                        Reenviar e-mail
+                                    </button>
+                                    <button type="button" id="changeConfirmEmailBtn" class="text-xs font-semibold text-zinc-500 hover:text-zinc-200 transition cursor-pointer">
+                                        Alterar e-mail
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- ==================== LOGIN FORM ==================== -->
+                        <div id="loginFlowContainer" class="hidden">
+                            <form id="loginForm" class="space-y-4">
+                                <div>
+                                    <label for="loginEmailInput" class="block text-xs font-semibold text-zinc-300 mb-1.5">E-mail</label>
+                                    <input id="loginEmailInput" type="email" required autocomplete="email" placeholder="seuemail@exemplo.com" class="pk-input">
+                                </div>
+
+                                <div>
+                                    <label for="loginPassInput" class="block text-xs font-semibold text-zinc-300 mb-1.5">Senha</label>
+                                    <div class="relative">
+                                        <input id="loginPassInput" type="password" required autocomplete="current-password" placeholder="Sua senha" class="pk-input pr-11">
+                                        <button type="button" id="toggleLoginPassBtn" aria-label="Mostrar ou ocultar senha" class="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1 cursor-pointer">
+                                            <i class="fas fa-eye text-xs"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div id="loginErrorBox" class="hidden text-xs font-medium text-red-400 bg-red-950/40 border border-red-500/30 rounded-lg px-3 py-2.5"></div>
+
+                                <button type="submit" id="loginSubmitBtn" class="pk-btn-primary">
+                                    Entrar
+                                </button>
+
+                                <div class="flex items-center justify-between pt-1">
+                                    <button type="button" id="openForgotBtn" class="text-xs font-medium text-zinc-400 hover:text-white transition cursor-pointer">
+                                        Esqueci minha senha
+                                    </button>
+                                    <button type="button" id="switchToRegLink" class="text-xs font-semibold text-white hover:underline cursor-pointer">
+                                        Criar uma conta
+                                    </button>
+                                </div>
+                            </form>
+
+                            <!-- Forgot Password Form -->
+                            <form id="forgotForm" class="hidden space-y-4">
+                                <p class="text-xs text-zinc-300 leading-relaxed">
+                                    Informe seu e-mail para receber o link de redefinição de senha.
+                                </p>
+                                <div>
+                                    <label for="forgotEmailInput" class="block text-xs font-semibold text-zinc-300 mb-1.5">E-mail</label>
+                                    <input id="forgotEmailInput" type="email" required autocomplete="email" placeholder="seuemail@exemplo.com" class="pk-input">
+                                </div>
+                                <div id="forgotFeedbackBox" class="hidden text-xs font-medium rounded-lg px-3 py-2.5 border"></div>
+                                <div class="flex items-center gap-3">
+                                    <button type="button" id="backToLoginBtn" class="pk-btn-secondary shrink-0">Voltar</button>
+                                    <button type="submit" id="forgotSubmitBtn" class="pk-btn-primary flex-1">Enviar link</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Catalog Preview Section (visible when scrolling down) -->
+        <section id="catalogPreviewSection" class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-12 sm:py-16 space-y-12">
+            <div class="space-y-4">
+                <div class="flex items-end justify-between gap-4">
+                    <div>
+                        <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">Em alta no catálogo</h2>
+                        <p class="text-xs sm:text-sm text-zinc-400 mt-1">Uma amostra dos filmes e séries disponíveis após entrar.</p>
+                    </div>
+                </div>
+                <div id="catalogPreviewStrip" class="flex items-stretch gap-3.5 overflow-x-auto no-scrollbar pb-2">
+                    <!-- Populated from filmes.json -->
+                </div>
+            </div>
+
+            <!-- Minimalist 3-column value proposition -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-5 border-t border-white/10 pt-10">
+                <div class="bg-[#0d0d10] border border-white/10 rounded-xl p-6 space-y-2">
+                    <h3 class="text-base font-bold text-white">Catálogo sempre atualizado</h3>
+                    <p class="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                        Filmes, séries e conteúdo infantil organizados por gênero, com histórico para continuar de onde parou.
+                    </p>
+                </div>
+                <div class="bg-[#0d0d10] border border-white/10 rounded-xl p-6 space-y-2">
+                    <h3 class="text-base font-bold text-white">PK Party em tempo real</h3>
+                    <p class="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                        Crie salas para assistir sincronizado com amigos, conversar no chat e falar por áudio ao vivo.
+                    </p>
+                </div>
+                <div class="bg-[#0d0d10] border border-white/10 rounded-xl p-6 space-y-2">
+                    <h3 class="text-base font-bold text-white">Perfil personalizado</h3>
+                    <p class="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                        Escolha seu ícone favorito entre dezenas de coleções e personalize sua conta em segundos.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <footer class="mt-auto border-t border-white/10 py-6 px-4 sm:px-8 text-center text-xs text-zinc-500">
+            PK FILMES · Experiência de cinema e Watch Party
+        </footer>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- VIEW 1.5: PROPOSTA EXCLUSIVA (APÓS CADASTRO / LOGIN, ANTES DO PERFIL)  -->
+    <!-- ====================================================================== -->
+    <div id="courseOfferView" class="hidden min-h-screen pk-offer-stage flex flex-col">
+        <div class="pk-offer-glow" aria-hidden="true"></div>
+
+        <header class="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between gap-4 border-b border-white/10">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="pk-brand shrink-0">PK FILMES</span>
+                <span class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300 bg-amber-500/10 border border-amber-400/25 px-2.5 py-1 rounded-md">
+                    <i class="fas fa-bolt text-[10px]" aria-hidden="true"></i>
+                    Proposta Exclusiva
+                </span>
+            </div>
+            <button type="button" id="offerHeaderSkipBtn" class="text-xs sm:text-sm font-semibold text-zinc-400 hover:text-white transition px-3 py-2 rounded-lg hover:bg-white/5 cursor-pointer whitespace-nowrap">
+                Ir para perfis <i class="fas fa-chevron-right text-[10px] ml-1" aria-hidden="true"></i>
+            </button>
+        </header>
+
+        <main class="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 flex items-center">
+            <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">
+
+                <!-- Left: Executive Proposal & Value Pillars -->
+                <div class="lg:col-span-7 space-y-5 sm:space-y-6">
+                    <div class="space-y-3">
+                        <p class="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-300">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true"></span>
+                            <span>Olá, <strong id="offerUserFirstName" class="text-white">bem-vindo(a)</strong>! Antes de entrar para assistir...</span>
+                        </p>
+
+                        <h1 class="text-2xl sm:text-4xl lg:text-[42px] font-extrabold text-white tracking-tight leading-[1.12] text-balance">
+                            Tenha uma plataforma <span class="text-[#ff3b47]">igual ao PK FILMES</span> criada pelo seu Celular ou PC com IA Grátis
+                        </h1>
+
+                        <p class="text-sm sm:text-base text-zinc-300 leading-relaxed max-w-2xl">
+                            Em vez de ser apenas espectador, você pode colocar no ar o <strong class="text-white">seu próprio streaming completo</strong> — com Watch Party ao vivo, sistema VIP, perfis personalizados e catálogo pronto, mesmo sem saber programar.
+                        </p>
+                    </div>
+
+                    <!-- 4 Value Pillars -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="pk-offer-pillar rounded-xl p-3.5 sm:p-4 flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-red-500/15 border border-red-500/30 text-red-400 flex items-center justify-center shrink-0">
+                                <i class="fas fa-mobile-alt text-sm" aria-hidden="true"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h2 class="text-xs sm:text-sm font-bold text-white">Celular ou PC com IA Grátis</h2>
+                                <p class="text-[11px] sm:text-xs text-zinc-400 leading-relaxed mt-0.5">
+                                    Passo a passo direto ao ponto usando ferramentas de IA gratuitas, sem código complexo.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="pk-offer-pillar rounded-xl p-3.5 sm:p-4 flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-400 flex items-center justify-center shrink-0">
+                                <i class="fas fa-film text-sm" aria-hidden="true"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h2 class="text-xs sm:text-sm font-bold text-white">+1.000 Filmes e Séries</h2>
+                                <p class="text-[11px] sm:text-xs text-zinc-400 leading-relaxed mt-0.5">
+                                    Banco de dados estruturado pronto para usar com capas, categorias e player PC/Mobile/TV.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="pk-offer-pillar rounded-xl p-3.5 sm:p-4 flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-purple-500/15 border border-purple-500/30 text-purple-400 flex items-center justify-center shrink-0">
+                                <i class="fas fa-users text-sm" aria-hidden="true"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h2 class="text-xs sm:text-sm font-bold text-white">Watch Party + Sistema VIP</h2>
+                                <p class="text-[11px] sm:text-xs text-zinc-400 leading-relaxed mt-0.5">
+                                    Salas ao vivo sincronizadas, chat, amizades, painel admin e monetização integrada.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="pk-offer-pillar rounded-xl p-3.5 sm:p-4 flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                                <i class="fas fa-shield-alt text-sm" aria-hidden="true"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h2 class="text-xs sm:text-sm font-bold text-white">Suporte 24h + 7 Dias Risco Zero</h2>
+                                <p class="text-[11px] sm:text-xs text-zinc-400 leading-relaxed mt-0.5">
+                                    Suporte 24 horas para tirar dúvidas e 7 dias de garantia total para reembolso na Kiwify.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Trust Row -->
+                    <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] sm:text-xs text-zinc-400 pt-1">
+                        <span class="inline-flex items-center gap-1.5"><i class="fas fa-check text-emerald-400" aria-hidden="true"></i> Acesso imediato e vitalício</span>
+                        <span class="inline-flex items-center gap-1.5"><i class="fas fa-check text-emerald-400" aria-hidden="true"></i> Pagamento único (sem mensalidade)</span>
+                        <span class="inline-flex items-center gap-1.5"><i class="fas fa-lock text-zinc-300" aria-hidden="true"></i> Checkout 100% seguro Kiwify</span>
+                    </div>
+                </div>
+
+                <!-- Right: Conversion Decision Card -->
+                <div class="lg:col-span-5">
+                    <div class="pk-offer-card rounded-2xl overflow-hidden">
+                        <div class="relative h-36 sm:h-40 overflow-hidden bg-zinc-950">
+                            <img src="/assets/course_cinema_banner.jpg" alt="PK FILMES Academy" class="w-full h-full object-cover opacity-80" referrerpolicy="no-referrer">
+                            <div class="absolute inset-0 bg-gradient-to-t from-[#0d0d13] via-[#0d0d13]/55 to-transparent"></div>
+                            <div class="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                                <span class="px-2.5 py-1 rounded-md bg-black/75 border border-white/15 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                                    PK Academy · Oficial
+                                </span>
+                                <span class="px-2.5 py-1 rounded-md bg-[#e50914] text-[10px] font-extrabold uppercase tracking-wider text-white shadow">
+                                    61% OFF Hoje
+                                </span>
+                            </div>
+                            <div class="absolute bottom-3 left-4 right-4">
+                                <p class="text-xs font-bold text-zinc-200">Condição especial para membros recém-chegados</p>
+                            </div>
+                        </div>
+
+                        <div class="p-5 sm:p-6 space-y-5">
+                            <!-- Pricing + Countdown -->
+                            <div class="flex items-end justify-between gap-3 pb-4 border-b border-white/10">
+                                <div>
+                                    <span class="text-[11px] font-semibold text-zinc-400 block">Investimento único</span>
+                                    <div class="flex items-baseline gap-2.5 mt-0.5 tabular-nums">
+                                        <span class="text-sm text-zinc-500 line-through">R$ 130</span>
+                                        <span class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">R$ 50</span>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-[10px] uppercase tracking-wider font-bold text-amber-300 block">Oferta expira em</span>
+                                    <span id="offerPromoCountdown" class="text-sm sm:text-base font-extrabold text-amber-400 font-mono tabular-nums">23:59:59</span>
+                                </div>
+                            </div>
+
+                            <!-- Concise Included Checklist -->
+                            <ul class="space-y-2 text-xs sm:text-sm text-zinc-200">
+                                <li class="flex items-center gap-2.5">
+                                    <i class="fas fa-check-circle text-emerald-400 text-xs shrink-0" aria-hidden="true"></i>
+                                    <span>Projeto completo igual ao PK FILMES pronto para publicar</span>
+                                </li>
+                                <li class="flex items-center gap-2.5">
+                                    <i class="fas fa-check-circle text-emerald-400 text-xs shrink-0" aria-hidden="true"></i>
+                                    <span>Banco com +1.000 filmes e séries + Watch Party</span>
+                                </li>
+                                <li class="flex items-center gap-2.5">
+                                    <i class="fas fa-check-circle text-emerald-400 text-xs shrink-0" aria-hidden="true"></i>
+                                    <span>Suporte 24 horas + Garantia incondicional de 7 dias</span>
+                                </li>
+                            </ul>
+
+                            <!-- Checkout Opened Confirmation (hidden until primary CTA clicked) -->
+                            <div id="offerCheckoutOpenedBanner" class="hidden rounded-xl bg-emerald-950/50 border border-emerald-500/35 px-3.5 py-2.5 text-xs text-emerald-200 leading-relaxed">
+                                <i class="fas fa-external-link-alt text-emerald-400 mr-1.5" aria-hidden="true"></i>
+                                Página oficial da Kiwify aberta em uma nova aba! Quando quiser continuar assistindo, clique no botão abaixo.
+                            </div>
+
+                            <!-- Decision Buttons -->
+                            <div class="space-y-2.5 pt-1">
+                                <a href="https://pay.kiwify.com.br/6IRFz4L" target="_blank" rel="noopener noreferrer" id="offerCheckoutCta" class="pk-offer-cta w-full min-h-[50px] px-5 py-3 rounded-xl text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2.5 text-center">
+                                    <span>Quero Criar Meu Site por R$ 50</span>
+                                    <i class="fas fa-arrow-right text-xs" aria-hidden="true"></i>
+                                </a>
+
+                                <button type="button" id="offerDeclineBtn" class="pk-offer-decline w-full min-h-[44px] px-4 py-2.5 rounded-xl text-zinc-300 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer">
+                                    <span>Não tenho interesse</span>
+                                </button>
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2 pt-1 text-[11px] text-zinc-500">
+                                <a href="curso.html?src=login_proposal" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-300 underline underline-offset-4 transition">
+                                    Ver detalhes completos do curso
+                                </a>
+                                <span>Kiwify · Acesso imediato</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- VIEW 2: PROFILE GATE FOR RETURNING USERS ("Quem está assistindo?")     -->
+    <!-- ====================================================================== -->
+    <div id="profileGateView" class="hidden min-h-screen bg-black flex flex-col">
+        <header class="w-full max-w-[1800px] mx-auto px-4 sm:px-10 h-16 sm:h-20 flex items-center justify-between">
+            <span class="pk-brand">PK FILMES</span>
+        </header>
+
+        <main class="flex-1 w-full max-w-[1600px] mx-auto flex flex-col items-center justify-center px-4 sm:px-8 pb-10 sm:pb-16">
+            <h1 class="profile-gate-title font-bold text-white tracking-tight mb-6 sm:mb-10 text-center text-balance">
+                Quem está assistindo?
+            </h1>
+
+            <div class="flex flex-wrap items-center justify-center gap-6 sm:gap-10">
+                <button type="button" id="enterProfileCardBtn" class="profile-gate-card group">
+                    <div class="profile-gate-avatar-wrap">
+                        <div class="profile-gate-avatar">
+                            <img id="gateProfileAvatarImg" src="" alt="Foto do perfil" referrerpolicy="no-referrer" class="w-full h-full object-cover block">
+                        </div>
+                        <img id="gateProfileBorderImg" src="" alt="" referrerpolicy="no-referrer" class="pk-avatar-border-overlay hidden">
+                    </div>
+                    <span id="gateProfileName" class="profile-gate-name font-semibold text-zinc-300 group-hover:text-white transition max-w-[220px] truncate">
+                        Usuário PK
+                    </span>
+                </button>
+            </div>
+
+            <div class="mt-8 sm:mt-12 flex flex-wrap items-center justify-center gap-3 sm:gap-5">
+                <button type="button" id="gateChangeIconBtn" class="pk-btn-secondary text-xs sm:text-sm min-h-[44px]">
+                    Trocar ícone do perfil
+                </button>
+                <button type="button" id="gateLogoutBtn" class="text-xs sm:text-sm font-medium text-zinc-400 hover:text-white px-4 py-2.5 min-h-[44px] rounded-lg transition cursor-pointer">
+                    Trocar de conta / Sair
+                </button>
+            </div>
+        </main>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- VIEW 3: AVATAR ICON PICKER (Black Netflix Layout, Round Icons by Row)  -->
+    <!-- ====================================================================== -->
+    <div id="avatarPickerView" class="hidden min-h-screen bg-black text-white flex flex-col">
+        <header class="w-full border-b border-white/10 bg-black sticky top-0 z-30">
+            <div class="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between">
+                <span class="pk-brand">PK FILMES</span>
+            </div>
+        </header>
+
+        <main class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 sm:py-10 pb-28 space-y-8">
+            <div>
+                <button type="button" id="avatarPickerBackBtn" aria-label="Voltar" class="inline-flex items-center justify-center w-10 h-10 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition cursor-pointer mb-4">
+                    <i class="fas fa-arrow-left text-base"></i>
+                </button>
+
+                <h1 class="text-2xl sm:text-4xl font-bold text-white tracking-tight">
+                    Personalize seu perfil
+                </h1>
+
+                <div class="mt-4 flex flex-wrap items-center justify-between gap-4 bg-[#121216] border border-white/10 rounded-xl p-4">
+                    <div class="flex items-center gap-4">
+                        <div class="relative w-16 h-16 shrink-0 flex items-center justify-center">
+                            <div class="w-full h-full rounded-full overflow-hidden border border-white/25 bg-zinc-900">
+                                <img id="avatarPickerMiniPreview" src="" alt="Prévia do ícone" referrerpolicy="no-referrer" class="w-full h-full object-cover">
+                            </div>
+                            <img id="avatarPickerMiniBorder" src="" alt="" referrerpolicy="no-referrer" class="pk-avatar-border-overlay hidden">
+                        </div>
+                        <div>
+                            <div class="text-sm sm:text-base text-zinc-300">
+                                Perfil de <strong id="avatarPickerForName" class="text-white font-bold">você</strong>
+                            </div>
+                            <p id="avatarPickerBorderStatus" class="text-xs text-zinc-400 mt-0.5">
+                                Escolha sua foto e uma borda animada (10 grátis disponíveis)
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" id="avatarPickerContinueBtn" class="pk-btn-primary text-xs sm:text-sm min-h-[42px] px-5">
+                        Continuar com este visual
+                    </button>
+                </div>
+            </div>
+
+            <!-- Animated Borders Selection (10 Free + Remaining VIP) -->
+            <section class="space-y-3" aria-label="Bordas animadas do perfil">
+                <div class="flex items-center justify-between gap-3 flex-wrap">
+                    <h2 class="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2.5 flex-wrap">
+                        <span>Borda Animada do Perfil</span>
+                        <span class="text-xs font-medium text-zinc-400">10 Grátis · Restante VIP</span>
+                    </h2>
+                </div>
+                <div id="borderPickerContainer" class="relative avatar-row-stage">
+                    <!-- Populated dynamically from AVATAR_BORDERS -->
+                </div>
+            </section>
+
+            <!-- Categorized Rows (Round icons side by side) -->
+            <div id="avatarSectionsContainer" class="space-y-9">
+                <!-- Populated dynamically from avatarsData.js -->
+            </div>
+        </main>
+    </div>
+
+    <!-- Confirmation Modal when picking an avatar icon -->
+    <div id="avatarConfirmModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-[#121214] border border-white/15 rounded-2xl p-6 text-center space-y-5 shadow-2xl">
+            <div class="relative w-28 h-28 mx-auto flex items-center justify-center">
+                <div class="w-full h-full rounded-full overflow-hidden border-2 border-white shadow-lg bg-zinc-900">
+                    <img id="confirmModalAvatarImg" src="" alt="Ícone escolhido" referrerpolicy="no-referrer" class="w-full h-full object-cover">
+                </div>
+                <img id="confirmModalBorderImg" src="" alt="" referrerpolicy="no-referrer" class="pk-avatar-border-overlay hidden">
+            </div>
+            <div class="space-y-1">
+                <h2 class="text-lg font-bold text-white">Usar este ícone no seu perfil?</h2>
+                <p id="confirmModalCharacterName" class="text-xs text-zinc-400"></p>
+            </div>
+            <div id="confirmModalError" class="hidden text-xs font-medium text-red-400 bg-red-950/40 border border-red-500/30 rounded-lg px-3 py-2"></div>
+            <div class="flex items-center gap-3">
+                <button type="button" id="cancelAvatarConfirmBtn" class="pk-btn-secondary flex-1">
+                    Escolher outro
+                </button>
+                <button type="button" id="confirmAvatarSaveBtn" class="pk-btn-primary flex-1">
+                    Confirmar e Entrar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- VIP Locked Avatar Modal -->
+    <div id="avatarVipLockedModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-[#121214] border border-amber-500/30 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+            <div class="relative w-24 h-24 mx-auto flex items-center justify-center">
+                <div class="w-full h-full rounded-full overflow-hidden border-2 border-amber-400/70 shadow-lg bg-zinc-900 relative">
+                    <img id="vipLockedAvatarImg" src="" alt="Item VIP" referrerpolicy="no-referrer" class="w-full h-full object-cover opacity-80">
+                    <div class="absolute inset-0 flex items-center justify-center bg-black/35 text-amber-300 text-xl">
+                        <i class="fas fa-lock"></i>
+                    </div>
+                </div>
+                <img id="vipLockedBorderImg" src="" alt="" referrerpolicy="no-referrer" class="pk-avatar-border-overlay hidden">
+            </div>
+            <div class="space-y-1.5">
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+                    <i class="fas fa-crown text-[10px]"></i> Exclusivo VIP
+                </div>
+                <h2 id="vipLockedCharacterName" class="text-lg font-bold text-white">Avatar VIP</h2>
+                <p id="vipLockedDescription" class="text-xs text-zinc-400 leading-relaxed">Esta coleção de fotos de perfil está disponível apenas para assinantes VIP.</p>
+            </div>
+            <div class="flex items-center gap-3 pt-1">
+                <button type="button" id="closeVipLockedModalBtn" class="pk-btn-secondary flex-1">
+                    Fechar
+                </button>
+                <a href="vip.html" class="pk-btn-primary flex-1 text-center" style="background:#f59e0b;color:#111;text-decoration:none;">
+                    <i class="fas fa-crown text-xs"></i> Seja VIP
+                </a>
+            </div>
+        </div>
+    </div>
+
+</body>
+
+</html>

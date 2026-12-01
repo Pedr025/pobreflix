@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Análise de Voz - Monitoramento de Canais</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #07090e;
+            color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .glass-card {
+            background: rgba(30, 41, 59, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .vu-bar {
+            transition: width 0.08s ease-out;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.2);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(124, 58, 237, 0.4);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(124, 58, 237, 0.7);
+        }
+    </style>
+  <script type="module" crossorigin src="/assets/voice-Dvaf0zGt.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="/assets/preload-helper-ckwbz45p.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-v8NJzY7G.js">
+  <link rel="modulepreload" crossorigin href="/assets/auth-B7ejHV9X.js">
+  <link rel="modulepreload" crossorigin href="/assets/mascoteService-DELP9egl.js">
+  <link rel="modulepreload" crossorigin href="/assets/pkpartyUi-ClA7sxvH.js">
+</head>
+<body class="min-h-screen flex flex-col bg-[#07090e] text-slate-100">
+
+    <!-- Voice Audit Auth Overlay -->
+    <div id="voiceAuthOverlay" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-xl p-4">
+        <div class="glass-panel p-6 sm:p-8 rounded-3xl shadow-2xl max-w-sm w-full text-center border border-purple-500/20">
+            <div class="w-14 h-14 bg-purple-600/20 border border-purple-500/30 rounded-2xl flex items-center justify-center mx-auto mb-4 text-purple-400">
+                <i class="fas fa-shield-alt text-2xl"></i>
+            </div>
+            <h2 class="text-lg font-extrabold text-white mb-1">Acesso de Auditoria</h2>
+            <p class="text-xs text-slate-400 mb-5">Entre com sua conta de Administrador ou Auditor para monitorar canais.</p>
+            <form id="voiceAuthForm" class="space-y-3 text-left">
+                <div>
+                    <label for="voiceAuthEmail" class="text-[10px] font-bold uppercase tracking-wider text-slate-400">E-mail</label>
+                    <input id="voiceAuthEmail" type="email" required autocomplete="email" placeholder="admin@exemplo.com" class="mt-1 w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-purple-500">
+                </div>
+                <div>
+                    <label for="voiceAuthPassword" class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Senha</label>
+                    <input id="voiceAuthPassword" type="password" required autocomplete="current-password" placeholder="••••••••" class="mt-1 w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-purple-500">
+                </div>
+                <p id="voiceAuthError" class="hidden text-red-400 text-xs font-semibold bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2"></p>
+                <button id="voiceAuthSubmit" type="submit" class="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-wider transition cursor-pointer">
+                    Entrar no Painel
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Top Header Navigation -->
+    <header class="glass-panel sticky top-0 z-40 px-4 py-3 border-b border-white/10 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-500 flex items-center justify-center text-white shadow-lg shadow-purple-500/20">
+                <i class="fas fa-microphone-alt text-base"></i>
+            </div>
+            <div>
+                <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white flex items-center gap-2">
+                    Painel de Análise de Voz
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold uppercase tracking-wider">
+                        <i class="fas fa-shield-alt mr-1"></i> Modo Auditoria
+                    </span>
+                </h1>
+                <p class="text-[11px] text-slate-400">Monitoramento e análise técnica em tempo real de canais LiveKit</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <span id="voiceSessionBadge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900/80 border border-white/10 text-[11px] text-slate-300 font-semibold"></span>
+            <button id="voiceLogoutBtn" type="button" onclick="voiceSignOut()" class="hidden px-3 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-300 text-xs font-semibold border border-red-500/30 transition flex items-center gap-1.5 cursor-pointer">
+                <i class="fas fa-sign-out-alt text-[10px]"></i> Sair
+            </button>
+            <a href="pkparty.html" class="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-white/10 transition flex items-center gap-1.5">
+                <i class="fas fa-arrow-left text-[10px]"></i> Watch Party
+            </a>
+            <a href="admin.html" class="px-3 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 text-xs font-semibold border border-purple-500/30 transition flex items-center gap-1.5">
+                <i class="fas fa-cog text-[10px]"></i> Admin
+            </a>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+        <!-- Left Column: Room Selector & Control Panel (4 cols) -->
+        <div class="lg:col-span-4 flex flex-col gap-5">
+            <!-- Room Selection Box -->
+            <div class="glass-panel p-4 sm:p-5 rounded-2xl shadow-xl flex flex-col gap-4">
+                <div class="flex items-center justify-between border-b border-white/10 pb-3">
+                    <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-purple-400 flex items-center gap-2">
+                        <i class="fas fa-satellite-dish"></i> Selecionar Canal
+                    </h2>
+                    <span id="roomStatusBadge" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[10px] font-bold border border-white/5">
+                        Off-line
+                    </span>
+                </div>
+
+                <!-- Manual Room Input -->
+                <div class="flex flex-col gap-1.5">
+                    <label class="text-[11px] font-medium text-slate-400">Código da Sala / ID</label>
+                    <div class="flex gap-2">
+                        <input id="roomInput" type="text" placeholder="Ex: TEST_ROOM ou SALA123" value="TEST_ROOM" class="flex-1 px-3 py-2 rounded-xl bg-slate-900/90 border border-white/10 text-xs font-bold text-white focus:outline-none focus:border-purple-500 transition">
+                        <button id="connectBtn" onclick="toggleConnect()" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 active:scale-95 text-white text-xs font-bold transition shadow-lg shadow-purple-600/30 flex items-center gap-1.5 cursor-pointer">
+                            <i class="fas fa-plug text-[10px]"></i> Conectar
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Active Firebase Rooms List -->
+                <div class="flex flex-col gap-2 mt-1">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-semibold text-slate-400">Salas Ativas Detectadas</span>
+                        <button onclick="loadActiveRooms()" class="text-[10px] text-purple-400 hover:text-purple-300 flex items-center gap-1 cursor-pointer">
+                            <i class="fas fa-sync-alt text-[9px]"></i> Atualizar
+                        </button>
+                    </div>
+                    <div id="activeRoomsContainer" class="max-h-40 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                        <div class="text-center py-4 text-xs text-slate-500 italic">Carregando salas...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Monitor Audio Settings -->
+            <div class="glass-panel p-4 sm:p-5 rounded-2xl shadow-xl flex flex-col gap-4">
+                <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-purple-400 border-b border-white/10 pb-3 flex items-center gap-2">
+                    <i class="fas fa-sliders-h"></i> Controles de Saída de Áudio
+                </h2>
+
+                <div class="flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-300 font-medium flex items-center gap-2">
+                            <i id="volumeIcon" class="fas fa-volume-up text-purple-400"></i> Volume do Monitor
+                        </span>
+                        <span id="volumeVal" class="text-xs font-mono text-purple-300 font-bold">100%</span>
+                    </div>
+                    <input id="volumeSlider" type="range" min="0" max="100" value="100" oninput="setMasterVolume(this.value)" class="w-full accent-purple-500 cursor-pointer bg-slate-800 rounded-lg h-2">
+
+                    <div class="flex gap-2 mt-2">
+                        <button id="muteToggleBtn" onclick="toggleMuteMonitor()" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-semibold transition flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fas fa-volume-up text-purple-400"></i> <span>Mute Som</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Voice Activity Log -->
+            <div class="glass-panel p-4 sm:p-5 rounded-2xl shadow-xl flex-1 flex flex-col gap-3 min-h-[220px]">
+                <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                        <i class="fas fa-list-alt"></i> Registro de Eventos
+                    </h2>
+                    <button onclick="clearLogs()" class="text-[10px] text-slate-500 hover:text-slate-300 cursor-pointer">Limpar</button>
+                </div>
+                <div id="eventLogsContainer" class="flex-1 max-h-52 overflow-y-auto font-mono text-[11px] text-slate-300 flex flex-col gap-1 pr-1">
+                    <div class="text-slate-500 italic text-[10px]">Aguardando conexão...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Live Audio Analytics & Speaker Grid (8 cols) -->
+        <div class="lg:col-span-8 flex flex-col gap-5">
+
+            <!-- Audio Spectrum / Oscilloscope Card -->
+            <div class="glass-panel p-4 sm:p-5 rounded-2xl shadow-xl flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                    <div class="flex items-center gap-2">
+                        <div class="w-2.5 h-2.5 rounded-full bg-purple-500 animate-ping"></div>
+                        <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-200">
+                            Osciloscópio & Espectro de Frequência de Áudio
+                        </h2>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] text-slate-400 font-mono">
+                        <span>FPS: <strong id="fpsVal" class="text-emerald-400">60</strong></span>
+                        <span>Frequência: <strong id="freqVal" class="text-purple-400">44.1 kHz</strong></span>
+                    </div>
+                </div>
+
+                <div class="relative w-full h-36 bg-slate-950/80 rounded-xl overflow-hidden border border-white/10 flex items-center justify-center">
+                    <canvas id="audioCanvas" class="w-full h-full block"></canvas>
+                    <div id="canvasOverlay" class="absolute inset-0 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm transition-opacity duration-300">
+                        <p class="text-xs text-slate-400 font-medium flex items-center gap-2">
+                            <i class="fas fa-headphones text-purple-400"></i> Conecte a um canal para iniciar a visualização do espectro
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Speakers Grid -->
+            <div class="glass-panel p-4 sm:p-5 rounded-2xl shadow-xl flex-1 flex flex-col gap-4">
+                <div class="flex items-center justify-between border-b border-white/10 pb-3">
+                    <div class="flex items-center gap-2">
+                        <i class="fas fa-users text-purple-400 text-sm"></i>
+                        <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-200">
+                            Participantes na Call
+                        </h2>
+                        <span id="participantCountBadge" class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-extrabold border border-purple-500/30">
+                            0
+                        </span>
+                    </div>
+                    <div class="text-[11px] text-slate-400">
+                        Indicadores VU em tempo real
+                    </div>
+                </div>
+
+                <div id="speakersGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1 align-content-start">
+                    <div class="col-span-full text-center py-12 text-slate-500 text-xs flex flex-col items-center gap-2">
+                        <i class="fas fa-microphone-slash text-2xl text-slate-600"></i>
+                        <span>Nenhum participante ativo no canal no momento.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Room Chat Messages Monitor (Stealth/Auditor Standard) -->
+            <div class="glass-panel p-4 sm:p-5 rounded-2xl shadow-xl flex flex-col gap-3 min-h-[220px]">
+                <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                    <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-purple-400 flex items-center gap-2">
+                        <i class="fas fa-comments"></i> Chat da Sala em Tempo Real
+                    </h2>
+                    <span id="chatMessageCount" class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-bold border border-purple-500/30">
+                        0 msgs
+                    </span>
+                </div>
+                <div id="roomChatContainer" class="flex-1 max-h-56 overflow-y-auto flex flex-col gap-2 pr-1 text-xs">
+                    <div class="text-center py-8 text-slate-500 italic text-xs">Conecte-se a um canal para monitorar as mensagens do chat...</div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Hidden audio container for remote streams -->
+    <div id="remoteAudioContainer" style="position: fixed; bottom: -9999px; right: -9999px; opacity: 0.01; pointer-events: none;"></div>
+
+    <!-- LiveKit Client Library & Supabase Module -->
+</body>
+</html>

@@ -1,0 +1,57 @@
+import express from "express";
+import path from "path";
+import fs from "fs";
+import dotenv from "dotenv";
+import { createApiApp } from "./serverApp.js";
+
+dotenv.config();
+
+async function startServer() {
+  const app = createApiApp();
+  const PORT = Number(process.env.PORT) || 3000;
+
+  if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use((req, _res, next) => {
+      if (req.method === "GET" && req.path && !req.path.startsWith("/api/") && !req.path.includes(".")) {
+        const seg = req.path === "/" ? "index" : req.path.replace(/^\/+|\/+$/g, "");
+        if (seg && !seg.includes("/")) {
+          const candidate = path.join(process.cwd(), `${seg}.html`);
+          if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            const qIdx = req.url.indexOf("?");
+            const qs = qIdx >= 0 ? req.url.slice(qIdx) : "";
+            req.url = `/${seg}.html${qs}`;
+          }
+        }
+      }
+      next();
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath));
+    app.get("*", (req, res) => {
+      const url = req.path;
+      const cleanUrl = url === "/" ? "index.html" : url.replace(/^\/+/, "");
+      const filePath = path.join(distPath, cleanUrl);
+      const htmlPath = filePath.endsWith(".html") ? filePath : `${filePath}.html`;
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        res.sendFile(filePath);
+      } else if (fs.existsSync(htmlPath) && fs.statSync(htmlPath).isFile()) {
+        res.sendFile(htmlPath);
+      } else {
+        res.sendFile(path.join(distPath, "index.html"));
+      }
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PK FILMES - Faísca</title>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- LOTTIE WEB COMPONENT -->
+    <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@0.9.14/dist/dotlottie-wc.js" type="module"></script>
+    
+    <style>
+        :root {
+            --bg-color: #050505;
+            --sidebar-bg: #0a0a0a;
+            --text-color: #ffffff;
+            --accent-color: #6A5ACD;
+            --gray-text: #b3b3b3;
+            --sidebar-width: 70px;
+            --sidebar-expanded-width: 240px;
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            overflow-x: hidden;
+        }
+
+        /* SIDEBAR */
+        .sidebar {
+            width: var(--sidebar-width);
+            height: 100vh;
+            max-height: 100vh;
+            background-color: var(--sidebar-bg);
+            position: fixed;
+            left: 0;
+            top: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            padding: 20px 0;
+            z-index: 1000;
+            border-right: 1px solid rgba(255, 255, 255, 0.05);
+            transition: var(--transition);
+            overflow-y: auto;
+            overflow-x: hidden;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+        }
+        .sidebar::-webkit-scrollbar, .nav-icons::-webkit-scrollbar { width: 4px; }
+        .sidebar::-webkit-scrollbar-thumb, .nav-icons::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
+
+        .sidebar:hover, .sidebar.mobile-active { width: var(--sidebar-expanded-width); }
+        .sidebar:hover ~ .page-overlay { opacity: 1; pointer-events: auto; }
+
+        .sidebar-header { width: 100%; padding: 0 17px; margin-bottom: 30px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+        .sidebar-logo { width: 35px; height: 35px; background: white; border-radius: 10px; display: flex; justify-content: center; align-items: center; color: black; font-weight: 800; font-size: 18px; text-decoration: none; flex-shrink: 0; }
+        .logo-text { margin-left: 15px; font-weight: 800; font-size: 18px; white-space: nowrap; opacity: 0; transition: var(--transition); color: white; }
+        .sidebar:hover .logo-text, .sidebar.mobile-active .logo-text { opacity: 1; }
+
+        .nav-icons { display: flex; flex-direction: column; gap: 12px; flex-grow: 1; width: 100%; overflow-y: auto; overflow-x: hidden; min-height: 0; overscroll-behavior: contain; }
+        .nav-item { color: var(--gray-text); text-decoration: none; display: flex; align-items: center; width: 100%; height: 50px; padding: 0 22px; transition: var(--transition); white-space: nowrap; border-left: 3px solid transparent; flex-shrink: 0; }
+        .nav-item i { font-size: 18px; width: 25px; text-align: center; flex-shrink: 0; }
+        .nav-item span { margin-left: 20px; font-size: 15px; font-weight: 500; opacity: 0; transition: var(--transition); }
+        .sidebar:hover .nav-item span, .sidebar.mobile-active .nav-item span { opacity: 1; }
+        .nav-item:hover, .nav-item.active { color: white; background: rgba(255, 255, 255, 0.05); }
+        .nav-item.active { color: var(--accent-color); border-left-color: var(--accent-color); }
+
+        /* Floating Sidebar Scroll Down Button */
+        .sidebar-scroll-down {
+            position: fixed;
+            bottom: 16px;
+            left: 120px;
+            transform: translateX(-50%);
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: rgba(18, 18, 26, 0.95);
+            border: 1px solid rgba(236, 72, 153, 0.5);
+            color: #ec4899;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.7);
+            z-index: 1005;
+            cursor: pointer;
+            transition: opacity 0.25s ease, transform 0.25s ease;
+            animation: sidebarBounce 2s infinite;
+        }
+        .sidebar-scroll-down.hidden {
+            opacity: 0 !important;
+            pointer-events: none !important;
+            transform: translateX(-50%) translateY(10px) !important;
+        }
+        @keyframes sidebarBounce {
+            0%, 100% { transform: translateX(-50%) translateY(0); }
+            50% { transform: translateX(-50%) translateY(4px); }
+        }
+
+        .main-content {
+            margin-left: var(--sidebar-width);
+            flex-grow: 1;
+            padding: 24px 32px;
+            width: calc(100% - var(--sidebar-width));
+            transition: var(--transition);
+        }
+
+        @media (max-width: 768px) {
+            .sidebar { width: 0; padding: 0; overflow-y: auto !important; overscroll-behavior: contain !important; }
+            .sidebar.mobile-active { width: var(--sidebar-expanded-width); padding: 20px 0; }
+            .main-content { margin-left: 0; width: 100%; padding: 16px; }
+            body.sidebar-open { overflow: hidden !important; }
+        }
+
+        /* CUSTOM GLASS CARDS */
+        .glass-card {
+            background: rgba(18, 18, 24, 0.75);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 24px;
+        }
+
+        /* FLOATING HEARTS ANIMATION */
+        .floating-heart {
+            position: absolute;
+            pointer-events: none;
+            animation: floatUp 1.5s ease-out forwards;
+            color: #ec4899;
+            font-size: 24px;
+            z-index: 50;
+        }
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(0.8); opacity: 1; }
+            100% { transform: translateY(-100px) scale(1.4); opacity: 0; }
+        }
+
+        /* SHIMMER EFFECT */
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 25px rgba(106, 90, 205, 0.25); }
+            50% { box-shadow: 0 0 45px rgba(236, 72, 153, 0.4); }
+        }
+        .glow-card {
+            animation: pulseGlow 4s infinite ease-in-out;
+        }
+    </style>
+  <script type="module" crossorigin src="/assets/mascote-A-STIRTO.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-v8NJzY7G.js">
+  <link rel="modulepreload" crossorigin href="/assets/mascoteService-DELP9egl.js">
+</head>
+<body class="selection:bg-purple-600 selection:text-white bg-zinc-950">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <a href="index.html" class="sidebar-logo">PK</a>
+            <span class="logo-text">PK FILMES</span>
+        </div>
+        <div class="nav-icons">
+            <a href="index.html" class="nav-item"><i class="fas fa-home"></i><span>Início</span></a>
+            <a href="search.html" class="nav-item"><i class="fas fa-search"></i><span>Pesquisar</span></a>
+            <a href="catalogo.html" class="nav-item"><i class="fas fa-th-large"></i><span>Catálogo</span></a>
+            <a href="cartaz.html" class="nav-item"><i class="fas fa-calendar-alt"></i><span>Agenda</span></a>
+            <a href="pkparty.html" class="nav-item"><i class="fas fa-users"></i><span>PK PARTY</span></a>
+            <a href="mascote.html" class="nav-item active"><i class="fas fa-paw"></i><span>Mascote</span></a>
+            <a href="perfil.html" class="nav-item"><i class="fas fa-user"></i><span>Meu Perfil</span></a>
+        </div>
+    </aside>
+
+    <!-- MOBILE OVERLAY -->
+    <div class="page-overlay fixed inset-0 bg-black/60 z-40 opacity-0 pointer-events-none transition duration-300" id="pageOverlay"></div>
+
+    <!-- MAIN CONTENT AREA -->
+    <main class="main-content">
+        <!-- HEADER TOP BAR -->
+        <header class="flex items-center justify-between mb-6 sm:mb-8 pb-3 sm:pb-4 border-b border-white/5">
+            <div class="flex items-center gap-3 sm:gap-4">
+                <button id="mobileSidebarToggle" class="md:hidden p-1.5 text-lg text-gray-300 hover:text-white focus:outline-none">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-lg sm:text-2xl md:text-3xl font-black text-white tracking-tight flex items-center gap-1.5 sm:gap-2">
+                            🐾 <span class="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 via-pink-400 to-amber-300" id="headerPetNameTitle">Faísca</span>
+                        </h1>
+                        <span id="headerVipBadge" class="px-2 sm:px-2.5 py-0.5 bg-amber-400/15 text-amber-400 text-[9px] sm:text-[10px] font-black rounded-full border border-amber-400/30 uppercase tracking-wider items-center gap-1 hidden">
+                            <i class="fas fa-crown"></i> VIP
+                        </span>
+                    </div>
+                    <p class="text-[11px] sm:text-xs md:text-sm text-gray-400 font-medium">Crie, alimente, evolua assistindo filmes e compartilhe seu mascote!</p>
+                </div>
+            </div>
+
+            <!-- USER AVATAR TOP RIGHT -->
+            <a href="perfil.html" class="flex items-center gap-2 sm:gap-3 glass-card px-2.5 sm:px-4 py-1.5 sm:py-2 hover:border-purple-500/50 transition">
+                <img id="headerUserAvatar" src="https://urobotsy.com/storage/avatars/viloes-disney/c62fcfe1-a45b-48b5-9e1f-7e8ac6252c4f.png" class="w-7 h-7 sm:w-9 sm:h-9 rounded-full object-cover border border-white/10">
+                <div class="hidden sm:block text-left">
+                    <div id="headerUserName" class="text-xs font-bold text-white">Carregando...</div>
+                    <div id="headerUserStatus" class="text-[10px] text-gray-400 font-semibold">Membro</div>
+                </div>
+            </a>
+        </header>
+
+        <!-- LOADING SHIMMER -->
+        <div id="loadingState" class="flex flex-col items-center justify-center py-20 text-center">
+            <div class="w-12 h-12 border-4 border-purple-500/30 border-t-purple-500 rounded-full animate-spin mb-4"></div>
+            <p class="text-sm font-semibold text-gray-400">Carregando dados do mascote...</p>
+        </div>
+
+        <!-- VIEW 1: NON-VIP LOCKED SCREEN -->
+        <div id="nonVipScreen" class="hidden max-w-4xl mx-auto">
+            <div class="glass-card glow-card p-6 sm:p-8 md:p-12 text-center relative overflow-hidden">
+                <div class="absolute -top-24 -left-24 w-60 h-60 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -bottom-24 -right-24 w-60 h-60 bg-purple-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                <div class="inline-flex items-center gap-2 px-3.5 py-1 bg-amber-400/15 border border-amber-400/30 text-amber-300 rounded-full text-[10px] sm:text-xs font-extrabold uppercase tracking-wider mb-5 animate-pulse">
+                    <i class="fas fa-crown"></i> RECURSO VIP EXCLUSIVO
+                </div>
+
+                <div class="w-36 h-36 sm:w-48 sm:h-48 mx-auto mb-5 relative flex items-center justify-center">
+                    <iframe src="https://lottie.host/embed/8e29e8f5-04e0-435a-ad98-c656ff9c4942/mpOAR9Ur8d.json" style="width: 180px; height: 180px; border: none; background: transparent; pointer-events: none;"></iframe>
+                </div>
+
+                <h2 class="text-xl sm:text-2xl md:text-4xl font-black text-white mb-2 sm:mb-3 tracking-tight">
+                    Adote Seu Mascote <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500">Faísca</span>!
+                </h2>
+                
+                <p class="text-xs sm:text-sm md:text-base text-gray-300 max-w-2xl mx-auto mb-6 sm:mb-8 font-medium leading-relaxed">
+                    O mascote virtual é um benefício especial para os membros <strong>VIP do PK FILMES</strong>.
+                    Com a assinatura VIP, você poderá nomear seu mascote, acumular XP a cada minuto que assiste a filmes e criar um <strong>vínculo compartilhado (como um filho)</strong> com seus amigos!
+                </p>
+
+                <!-- BENEFIT GRID -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-8 sm:mb-10 text-left">
+                    <div class="p-3.5 sm:p-4 rounded-2xl bg-white/5 border border-white/5">
+                        <div class="text-amber-400 text-lg sm:text-xl mb-1.5"><i class="fas fa-pen-fancy"></i></div>
+                        <h4 class="text-[11px] sm:text-xs font-bold text-white uppercase tracking-wider mb-1">Nome Único</h4>
+                        <p class="text-[10px] sm:text-[11px] text-gray-400">Personalize o nome original Faísca do seu jeito.</p>
+                    </div>
+                    <div class="p-3.5 sm:p-4 rounded-2xl bg-white/5 border border-white/5">
+                        <div class="text-purple-400 text-lg sm:text-xl mb-1.5"><i class="fas fa-play-circle"></i></div>
+                        <h4 class="text-[11px] sm:text-xs font-bold text-white uppercase tracking-wider mb-1">+10 XP por Minuto</h4>
+                        <p class="text-[10px] sm:text-[11px] text-gray-400">Maratone filmes para fazer seu pet evoluir.</p>
+                    </div>
+                    <div class="p-3.5 sm:p-4 rounded-2xl bg-white/5 border border-white/5">
+                        <div class="text-pink-400 text-lg sm:text-xl mb-1.5"><i class="fas fa-egg"></i></div>
+                        <h4 class="text-[11px] sm:text-xs font-bold text-white uppercase tracking-wider mb-1">4 Fases de Evolução</h4>
+                        <p class="text-[10px] sm:text-[11px] text-gray-400">De Ovo até a Formidável Forma Suprema.</p>
+                    </div>
+                    <div class="p-3.5 sm:p-4 rounded-2xl bg-white/5 border border-white/5">
+                        <div class="text-blue-400 text-lg sm:text-xl mb-1.5"><i class="fas fa-users"></i></div>
+                        <h4 class="text-[11px] sm:text-xs font-bold text-white uppercase tracking-wider mb-1">Vínculo de Co-Criação</h4>
+                        <p class="text-[10px] sm:text-[11px] text-gray-400">Crie o mesmo pet junto com outro usuário!</p>
+                    </div>
+                </div>
+
+                <a href="https://wa.me/5511968129944?text=Ol%C3%A1!%20Quero%20assinar%20o%20VIP%20e%20ajudar%20no%20PK%20PARTY%20e%20Mascote!" target="_blank" class="inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-zinc-950 font-black text-xs sm:text-sm rounded-2xl shadow-xl hover:scale-105 active:scale-95 transition-all uppercase tracking-wider">
+                    <i class="fab fa-whatsapp text-base sm:text-lg"></i> Quero Virar VIP no WhatsApp
+                </a>
+            </div>
+        </div>
+
+        <!-- VIEW 2: VIP PET DASHBOARD -->
+        <div id="vipDashboard" class="hidden space-y-6 sm:space-y-8 max-w-6xl mx-auto">
+            
+            <!-- MAIN PET HERO CARD -->
+            <div class="glass-card glow-card p-4 sm:p-6 md:p-8 relative overflow-hidden" id="petDisplayCard">
+                <div class="flex flex-col md:flex-row items-center gap-6 sm:gap-8">
+                    
+                    <!-- LEFT: LOTTIE PET DISPLAY -->
+                    <div class="relative w-48 h-48 sm:w-64 sm:h-64 md:w-72 md:h-72 flex-shrink-0 flex items-center justify-center bg-black/40 rounded-3xl border border-white/10 shadow-2xl overflow-hidden group mx-auto md:mx-0">
+                        <div class="absolute inset-0 bg-gradient-to-t from-purple-900/30 via-transparent to-pink-900/20 pointer-events-none"></div>
+                        <div class="absolute w-32 h-32 sm:w-40 sm:h-40 bg-purple-500/20 rounded-full blur-2xl pointer-events-none group-hover:bg-purple-500/30 transition"></div>
+                        
+                        <!-- LOTTIE ANIMATION CONTAINER -->
+                        <div id="lottieContainer" class="relative z-10 w-44 h-44 sm:w-60 sm:h-60 flex items-center justify-center">
+                            <!-- Dynamic Lottie inserted here -->
+                        </div>
+
+                        <!-- FLOATING HEARTS EFFECT CONTAINER -->
+                        <div id="heartsContainer" class="absolute inset-0 pointer-events-none z-20"></div>
+                    </div>
+
+                    <!-- RIGHT: PET INFO, STATS & INTERACTIONS -->
+                    <div class="flex-grow w-full space-y-4 sm:space-y-6">
+                        
+                        <!-- PET HEADER & NAME -->
+                        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+                            <div>
+                                <div class="flex items-center gap-2 sm:gap-3">
+                                    <h2 class="text-xl sm:text-2xl md:text-3xl font-black text-white tracking-tight" id="petDisplayName">Faísca</h2>
+                                    <button id="editPetNameBtn" class="p-1 text-gray-400 hover:text-amber-400 transition" title="Renomear Mascote">
+                                        <i class="fas fa-edit text-xs sm:text-sm"></i>
+                                    </button>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1">
+                                    <span id="petLevelBadge" class="px-2.5 py-0.5 bg-purple-500/20 text-purple-300 font-extrabold text-[10px] sm:text-xs rounded-full border border-purple-500/30">
+                                        Nível 0 • Ovo
+                                    </span>
+                                    <span id="petBondTypeBadge" class="px-2.5 py-0.5 bg-blue-500/20 text-blue-300 font-extrabold text-[10px] sm:text-xs rounded-full border border-blue-500/30">
+                                        👤 Mascote Individual
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- QUICK INTERACTION BUTTONS (RESPONSIVE GRID WITH COOLDOWN) -->
+                            <div class="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:gap-2 w-full sm:w-auto">
+                                <button id="feedPetBtn" class="px-2 sm:px-4 py-2 sm:py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-95 text-white font-extrabold text-[10px] sm:text-xs rounded-xl shadow-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 disabled:opacity-50 disabled:pointer-events-none disabled:transform-none select-none">
+                                    <i class="fas fa-apple-alt text-xs sm:text-sm"></i> <span>Alimentar</span>
+                                </button>
+                                <button id="carinhoPetBtn" class="px-2 sm:px-4 py-2 sm:py-2.5 bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 active:scale-95 text-white font-extrabold text-[10px] sm:text-xs rounded-xl shadow-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 disabled:opacity-50 disabled:pointer-events-none disabled:transform-none select-none">
+                                    <i class="fas fa-heart text-xs sm:text-sm"></i> <span>Carinho</span>
+                                </button>
+                                <button id="playPetBtn" class="px-2 sm:px-4 py-2 sm:py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 active:scale-95 text-white font-extrabold text-[10px] sm:text-xs rounded-xl shadow-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 disabled:opacity-50 disabled:pointer-events-none disabled:transform-none select-none">
+                                    <i class="fas fa-gamepad text-xs sm:text-sm"></i> <span>Brincar</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- DESCRIPTION -->
+                        <p class="text-[11px] sm:text-xs text-gray-300 font-medium leading-relaxed bg-white/5 p-2.5 sm:p-3 rounded-2xl border border-white/5" id="petLevelDescription">
+                            Seu mascote ainda é um ovo prestes a chocar! Assista a vídeos no PK FILMES para ajudá-lo a nascer.
+                        </p>
+
+                        <!-- STATS BARS -->
+                        <div class="space-y-3 sm:space-y-4">
+                            <!-- XP BAR -->
+                            <div>
+                                <div class="flex justify-between items-center text-[11px] sm:text-xs font-bold mb-1">
+                                    <span class="text-gray-300 flex items-center gap-1.5"><i class="fas fa-star text-amber-400"></i> Experiência (XP)</span>
+                                    <span class="text-amber-400 font-black" id="petXpText">0 / 50 XP</span>
+                                </div>
+                                <div class="w-full bg-zinc-900 rounded-full h-2.5 sm:h-3 border border-white/10 overflow-hidden">
+                                    <div id="petXpBar" class="bg-gradient-to-r from-amber-400 to-yellow-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+                                </div>
+                                <p class="text-[9px] sm:text-[10px] text-gray-400 mt-1"><i class="fas fa-info-circle"></i> Assista a filmes e séries no site para ganhar +10 XP a cada 1 minuto assistido!</p>
+                            </div>
+
+                            <!-- METRICS GRID -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-4">
+                                <!-- FELICIDADE -->
+                                <div>
+                                    <div class="flex justify-between items-center text-[11px] sm:text-xs font-bold mb-1">
+                                        <span class="text-gray-300 flex items-center gap-1.5"><i class="fas fa-smile text-pink-400"></i> Felicidade</span>
+                                        <span class="text-pink-400 font-black" id="petHappinessText">80%</span>
+                                    </div>
+                                    <div class="w-full bg-zinc-900 rounded-full h-2 sm:h-2.5 border border-white/10 overflow-hidden">
+                                        <div id="petHappinessBar" class="bg-gradient-to-r from-pink-500 to-rose-400 h-full rounded-full transition-all duration-300" style="width: 80%"></div>
+                                    </div>
+                                </div>
+
+                                <!-- ENERGIA -->
+                                <div>
+                                    <div class="flex justify-between items-center text-[11px] sm:text-xs font-bold mb-1">
+                                        <span class="text-gray-300 flex items-center gap-1.5"><i class="fas fa-bolt text-teal-400"></i> Energia</span>
+                                        <span class="text-teal-400 font-black" id="petEnergyText">80%</span>
+                                    </div>
+                                    <div class="w-full bg-zinc-900 rounded-full h-2 sm:h-2.5 border border-white/10 overflow-hidden">
+                                        <div id="petEnergyBar" class="bg-gradient-to-r from-teal-400 to-emerald-500 h-full rounded-full transition-all duration-300" style="width: 80%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECTION 2: VÍNCULOS & CO-CRIAÇÃO (COMPARTILHADO / FILHO) -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-8">
+                
+                <!-- CO-PARENTING CARD -->
+                <div class="glass-card p-4 sm:p-6 space-y-4">
+                    <div class="flex items-center justify-between border-b border-white/5 pb-3">
+                        <h3 class="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                            <i class="fas fa-hands-holding-circle text-purple-400"></i> Vínculo de Co-Criação (Filho)
+                        </h3>
+                        <span class="text-[9px] sm:text-[10px] text-gray-400 font-bold bg-white/5 px-2 py-0.5 rounded-full">Mesmo Pet Compartilhado</span>
+                    </div>
+
+                    <!-- IF LINKED WITH CO-PARENT -->
+                    <div id="linkedCoparentSection" class="hidden p-3.5 sm:p-4 rounded-2xl bg-purple-500/10 border border-purple-500/30 space-y-3 sm:space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <!-- REAL OWNER / PRIMARY OWNER -->
+                            <div class="flex items-center gap-3 p-2.5 rounded-xl bg-black/30 border border-white/5">
+                                <img id="ownerAvatar" src="" class="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover border-2 border-amber-400">
+                                <div class="min-w-0">
+                                    <div class="text-[9px] sm:text-[10px] font-bold text-amber-300 uppercase tracking-wider">Dono Real / Principal</div>
+                                    <div id="ownerName" class="text-xs sm:text-sm font-black text-white truncate">---</div>
+                                    <div id="ownerEmail" class="text-[10px] text-gray-400 truncate">---</div>
+                                </div>
+                            </div>
+
+                            <!-- CO-PARENT / LINKED USER -->
+                            <div class="flex items-center gap-3 p-2.5 rounded-xl bg-black/30 border border-white/5">
+                                <img id="coparentAvatar" src="" class="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover border-2 border-purple-400">
+                                <div class="min-w-0">
+                                    <div class="text-[9px] sm:text-[10px] font-bold text-purple-300 uppercase tracking-wider">Vinculado (Co-Criador)</div>
+                                    <div id="coparentName" class="text-xs sm:text-sm font-black text-white truncate">---</div>
+                                    <div id="coparentEmail" class="text-[10px] text-gray-400 truncate">---</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <p class="text-[11px] sm:text-xs text-gray-300 font-medium leading-relaxed">
+                            Vocês dois estão criando o mesmo mascote juntos! Ambos compartilham o mesmo nome, nível e progresso de XP.
+                        </p>
+
+                        <button id="disownPetBtn" class="w-full py-2 sm:py-2.5 bg-red-600/20 hover:bg-red-600/40 text-red-300 font-extrabold text-[11px] sm:text-xs rounded-xl border border-red-500/30 transition flex items-center justify-center gap-2">
+                            <i class="fas fa-heart-crack"></i> Deserdar / Romper Vínculo
+                        </button>
+                    </div>
+
+                    <!-- IF NOT LINKED: USER SEARCH FORM -->
+                    <div id="unlinkedCoparentSection" class="space-y-3 sm:space-y-4">
+                        <p class="text-[11px] sm:text-xs text-gray-300 font-medium">
+                            Pesquise o nome ou e-mail de um amigo no PK FILMES para enviar um convite de vínculo. Se ele aceitar, vocês passarão a ter o <strong>mesmo mascote</strong>!
+                        </p>
+
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <input type="text" id="searchUserInput" placeholder="Digite o apelido do usuário..." class="flex-grow px-3.5 py-2 sm:py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-purple-500">
+                            <button id="searchUserBtn" class="px-4 py-2 sm:py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-2">
+                                <i class="fas fa-search"></i> Buscar
+                            </button>
+                        </div>
+
+                        <!-- SEARCH RESULTS LIST -->
+                        <div id="searchResultsContainer" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+
+                        <!-- PENDING INCOMING REQUESTS -->
+                        <div id="incomingRequestsSection" class="hidden space-y-3 pt-2 border-t border-white/5">
+                            <h4 class="text-[11px] sm:text-xs font-black text-amber-400 uppercase tracking-wider flex items-center gap-2">
+                                <i class="fas fa-envelope-open-text"></i> Convites de Vínculo Recebidos
+                            </h4>
+                            <div id="incomingRequestsList" class="space-y-2"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ACTIVITY LOG CARD -->
+                <div class="glass-card p-4 sm:p-6 space-y-3 sm:space-y-4">
+                    <div class="flex items-center justify-between border-b border-white/5 pb-3">
+                        <h3 class="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                            <i class="fas fa-history text-amber-400"></i> Diário do Mascote
+                        </h3>
+                        <span class="text-[9px] sm:text-[10px] text-gray-400 font-bold bg-white/5 px-2 py-0.5 rounded-full">Histórico em Tempo Real</span>
+                    </div>
+
+                    <div id="petActivityLogs" class="space-y-2.5 max-h-72 overflow-y-auto pr-1 text-[11px] sm:text-xs font-medium text-gray-300">
+                        <!-- Logs rendered dynamically -->
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+    </main>
+
+    <!-- RENAME PET MODAL -->
+    <div id="renameModal" class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 opacity-0 pointer-events-none transition duration-300">
+        <div class="glass-card max-w-md w-full p-6 space-y-4 transform scale-95 transition duration-300" id="renameModalCard">
+            <div class="flex justify-between items-center border-b border-white/10 pb-3">
+                <h3 class="text-base font-black text-white flex items-center gap-2">
+                    <i class="fas fa-pen-fancy text-amber-400"></i> Renomear Seu Mascote
+                </h3>
+                <button id="closeRenameModalBtn" class="text-gray-400 hover:text-white text-lg"><i class="fas fa-times"></i></button>
+            </div>
+            
+            <p class="text-xs text-gray-300">Escolha um novo nome para o seu mascote. Se você tiver um vínculo, o nome será atualizado para ambos!</p>
+
+            <div>
+                <label for="newPetNameInput" class="text-[10px] font-bold uppercase text-gray-400 tracking-wider block mb-1">Novo Nome do Mascote</label>
+                <input type="text" id="newPetNameInput" maxlength="20" placeholder="Ex: Faísca" class="w-full px-4 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-amber-400">
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <button id="cancelRenameBtn" class="px-4 py-2 bg-white/5 hover:bg-white/10 text-gray-300 font-bold text-xs rounded-xl">Cancelar</button>
+                <button id="savePetNameBtn" class="px-5 py-2 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 text-zinc-950 font-black text-xs rounded-xl shadow-lg">Salvar Nome</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 flex flex-col gap-2 z-50 pointer-events-none"></div>
+
+    <!-- FIREBASE & LOGIC MODULE -->
+</body>
+</html>

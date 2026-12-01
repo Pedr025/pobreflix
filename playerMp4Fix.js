@@ -1,0 +1,604 @@
+let playerLoadSeq = 0;
+let activeHls = null;
+let activeMpegts = null;
+let activeStallTimer = null;
+let activeWaitingTimer = null;
+
+let HlsModulePromise = null;
+let MpegtsModulePromise = null;
+
+async function getHlsClass() {
+    if (!HlsModulePromise) {
+        HlsModulePromise = import('hls.js')
+            .then((mod) => mod?.default || mod)
+            .catch(() => null);
+    }
+    return HlsModulePromise;
+}
+
+async function getMpegtsLib() {
+    if (!MpegtsModulePromise) {
+        MpegtsModulePromise = import('mpegts.js')
+            .then((mod) => mod?.default || mod)
+            .catch(() => null);
+    }
+    return MpegtsModulePromise;
+}
+
+function clearStallTimer() {
+    if (activeStallTimer) {
+        clearTimeout(activeStallTimer);
+        activeStallTimer = null;
+    }
+    if (activeWaitingTimer) {
+        clearTimeout(activeWaitingTimer);
+        activeWaitingTimer = null;
+    }
+}
+
+function removeAutoplayPrompts() {
+    const unmuteBtn = document.getElementById('pkPlayerUnmuteBtn');
+    if (unmuteBtn) unmuteBtn.remove();
+    const playOverlay = document.getElementById('pkPlayerBlockedOverlay');
+    if (playOverlay) playOverlay.remove();
+}
+
+export function destroyExtraPlayers() {
+    clearStallTimer();
+    removeAutoplayPrompts();
+    if (activeHls) {
+        try { activeHls.destroy(); } catch (_) {}
+        activeHls = null;
+    }
+    if (activeMpegts) {
+        const player = activeMpegts;
+        activeMpegts = null;
+        try {
+            if (typeof player._disableStatisticsReporter === 'function') {
+                player._disableStatisticsReporter();
+            }
+        } catch (_) {}
+        try { player.pause?.(); } catch (_) {}
+        try { player.unload?.(); } catch (_) {}
+        try { player.detachMediaElement?.(); } catch (_) {}
+        try { player.destroy?.(); } catch (_) {}
+    }
+}
+
+export function normalizeMediaUrl(input) {
+    let s = String(input || '').trim().replace(/&amp;/gi, '&');
+    if (!s) return '';
+
+    const iframeMatch = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+    if (iframeMatch?.[1]) {
+        s = iframeMatch[1].trim();
+    }
+    s = s.replace(/<[^>]*>/g, '').trim();
+
+    if (/^https?%3A%2F%2F/i.test(s)) {
+        try { s = decodeURIComponent(s); } catch (_) {}
+    }
+
+    const urlMatch = s.match(/https?:\/\/[^\s"'<>\\]+/i);
+    if (urlMatch?.[0]) {
+        s = urlMatch[0];
+    } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
+        s = `http://${s}`;
+    } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#].*)?$/i.test(s)) {
+        s = `https://${s}`;
+    }
+
+    s = s.replace(/(?:%22|%27|%0A|%0D|["',;])+$/gi, '').trim();
+    s = s.replace(/^(http:\/\/[^/:]+):80(?=\/|$)/i, '$1');
+    s = s.replace(/^(https:\/\/[^/:]+):443(?=\/|$)/i, '$1');
+
+    if (/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?\b/i.test(s)) {
+        s = s.replace(/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?/i, 'http://awnagk.gviudclrb.com');
+    }
+    return s;
+}
+
+function getProxyStreamUrl(rawUrl, cacheBust = false) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean) return '';
+    if (clean.includes('/api/stream-video')) {
+        const stripped = clean.replace(/[&?]_r=\d+/g, '');
+        if (!cacheBust) return stripped;
+        return stripped + (stripped.includes('?') ? '&' : '?') + `_r=${Date.now()}`;
+    }
+    const base = `/api/stream-video?url=${encodeURIComponent(clean)}`;
+    return cacheBust ? `${base}&_r=${Date.now()}` : base;
+}
+
+function shouldPreferProxy(cleanUrl) {
+    if (!cleanUrl) return false;
+    if (cleanUrl.includes('/api/stream-video')) return true;
+    // Any non-SSL http:// link (blocked by Mixed Content or upgraded to broken SSL on HTTPS)
+    if (/^http:\/\//i.test(cleanUrl)) return true;
+    // Non-standard ports frequently lack valid SSL or block direct browser access
+    if (/:\d{2,5}(?:\/|$)/.test(cleanUrl.replace(/^https?:\/\//i, ''))) return true;
+    // Hosts with known invalid/mismatched SSL certs or strict hotlink/CORS requirements
+    if (/awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com|^\s*https?:\/\/\d{1,3}(?:\.\d{1,3}){3}/i.test(cleanUrl)) {
+        return true;
+    }
+    return false;
+}
+
+function buildSourceCandidates(cleanUrl) {
+    const list = [];
+    const pushUnique = (u) => {
+        if (u && !list.includes(u)) list.push(u);
+    };
+
+    const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
+    const isAwnagk = /awnagk\.gviudclrb\.com/i.test(cleanUrl);
+    const proxyUrl = getProxyStreamUrl(cleanUrl, false);
+    const proxyRetryUrl = getProxyStreamUrl(cleanUrl, true);
+
+    if (shouldPreferProxy(cleanUrl)) {
+        pushUnique(proxyUrl);
+        pushUnique(proxyRetryUrl);
+        if (!isHttpsPage || cleanUrl.startsWith('https://')) {
+            if (!isAwnagk) pushUnique(cleanUrl);
+        }
+        if (cleanUrl.startsWith('http://') && !isAwnagk) {
+            pushUnique(cleanUrl.replace(/^http:\/\//i, 'https://'));
+        }
+    } else {
+        pushUnique(cleanUrl);
+        pushUnique(proxyUrl);
+        pushUnique(proxyRetryUrl);
+    }
+
+    return list;
+}
+
+async function probeStreamKind(probeUrl) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+        const res = await fetch(probeUrl, {
+            method: 'GET',
+            headers: { Range: 'bytes=0-31' },
+            signal: controller.signal
+        });
+        if (!res.ok) return 'error';
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        let buf = new Uint8Array(0);
+        if (res.body && typeof res.body.getReader === 'function') {
+            const reader = res.body.getReader();
+            try {
+                const { value } = await reader.read();
+                if (value && value.byteLength > 0) {
+                    buf = value.subarray(0, Math.min(value.byteLength, 256));
+                }
+            } finally {
+                reader.cancel().catch(() => {});
+            }
+        } else {
+            buf = new Uint8Array(await res.arrayBuffer());
+        }
+        if (buf.length >= 1 && buf[0] === 0x47) return 'mpegts';
+        if (buf.length >= 3 && buf[0] === 0x46 && buf[1] === 0x4c && buf[2] === 0x56) return 'flv';
+        if (
+            buf.length >= 7 &&
+            buf[0] === 0x23 &&
+            buf[1] === 0x45 &&
+            buf[2] === 0x58 &&
+            buf[3] === 0x54 &&
+            buf[4] === 0x4d &&
+            buf[5] === 0x33 &&
+            buf[6] === 0x55
+        ) {
+            return 'hls';
+        }
+        if (ct.includes('mp2t')) return 'mpegts';
+        if (ct.includes('x-flv')) return 'flv';
+        if (ct.includes('mpegurl') || ct.includes('m3u8')) return 'hls';
+        return 'native';
+    } catch (_) {
+        return 'error';
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function showUnmutePill(videoEl) {
+    const existing = document.getElementById('pkPlayerUnmuteBtn');
+    if (existing) existing.remove();
+    const host = videoEl?.parentElement || document.getElementById('playerViewport');
+    if (!host) return;
+    const btn = document.createElement('button');
+    btn.id = 'pkPlayerUnmuteBtn';
+    btn.type = 'button';
+    btn.innerHTML = '<i class="fas fa-volume-mute"></i> <span>Toque para ativar o som</span>';
+    btn.style.cssText =
+        'position:absolute;top:76px;right:20px;z-index:25;display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:9999px;background:rgba(229,9,20,0.94);color:#fff;font-size:13px;font-weight:700;border:1px solid rgba(255,255,255,0.28);cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,0.65);';
+    btn.onclick = (e) => {
+        e.stopPropagation();
+        try {
+            videoEl.muted = false;
+            if (videoEl.volume === 0) videoEl.volume = 1;
+            const muteBtn = document.getElementById('muteBtn');
+            if (muteBtn) muteBtn.innerHTML = '<i class="fas fa-volume-up"></i>';
+            const volSlider = document.getElementById('volumeSlider');
+            if (volSlider) volSlider.value = videoEl.volume;
+            if (videoEl.paused) videoEl.play().catch(() => {});
+        } catch (_) {}
+        btn.remove();
+    };
+    host.appendChild(btn);
+}
+
+function showTapToPlayOverlay(videoEl, onPlaySuccess) {
+    const existing = document.getElementById('pkPlayerBlockedOverlay');
+    if (existing) existing.remove();
+    const host = videoEl?.parentElement || document.getElementById('playerViewport');
+    if (!host) return;
+    const btn = document.createElement('button');
+    btn.id = 'pkPlayerBlockedOverlay';
+    btn.type = 'button';
+    btn.innerHTML = '<i class="fas fa-play" style="font-size:20px;margin-left:3px;"></i>';
+    btn.title = 'Clique para reproduzir';
+    btn.style.cssText =
+        'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:24;width:72px;height:72px;border-radius:9999px;background:rgba(229,9,20,0.92);color:#fff;border:2px solid rgba(255,255,255,0.4);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 16px 40px rgba(0,0,0,0.75);';
+    btn.onclick = async (e) => {
+        e.stopPropagation();
+        try {
+            videoEl.muted = false;
+            await videoEl.play();
+            btn.remove();
+            if (typeof onPlaySuccess === 'function') onPlaySuccess();
+        } catch (_) {
+            try {
+                videoEl.muted = true;
+                await videoEl.play();
+                btn.remove();
+                showUnmutePill(videoEl);
+                if (typeof onPlaySuccess === 'function') onPlaySuccess();
+            } catch (_) {}
+        }
+    };
+    host.appendChild(btn);
+}
+
+export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
+    const seq = ++playerLoadSeq;
+    destroyExtraPlayers();
+
+    const { bufferingSpinner, playPauseBtn, showToast } = ui;
+    const hideSpinner = () => {
+        if (bufferingSpinner) bufferingSpinner.style.display = 'none';
+    };
+    const showSpinner = () => {
+        if (bufferingSpinner) bufferingSpinner.style.display = 'block';
+    };
+    const setPlayIcon = () => {
+        if (playPauseBtn) playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
+    };
+    const setPauseIcon = () => {
+        if (playPauseBtn) playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+    };
+
+    const cleanUrl = normalizeMediaUrl(rawStreamUrl);
+    if (!videoEl || !cleanUrl) {
+        hideSpinner();
+        setPlayIcon();
+        if (typeof showToast === 'function') showToast('Link de vídeo indisponível.');
+        return;
+    }
+
+    // Apply cross-device <video> attributes for PC, Mobile (iOS/Android), and Smart TVs
+    try {
+        videoEl.setAttribute('playsinline', '');
+        videoEl.setAttribute('webkit-playsinline', '');
+        videoEl.setAttribute('x5-playsinline', '');
+        videoEl.setAttribute('referrerpolicy', 'no-referrer');
+        videoEl.setAttribute('preload', 'auto');
+        videoEl.setAttribute('controlslist', 'nodownload');
+        videoEl.removeAttribute('crossorigin');
+    } catch (_) {}
+
+    const candidates = buildSourceCandidates(cleanUrl);
+    let candidateIdx = 0;
+    let probeFallbackTried = false;
+    let currentNativeSrc = '';
+
+    const waitForPlayable = (timeoutMs = 10000) => {
+        return new Promise((resolve) => {
+            if (!videoEl || seq !== playerLoadSeq) {
+                resolve(false);
+                return;
+            }
+            if (videoEl.readyState >= 1 && !videoEl.error) {
+                resolve(true);
+                return;
+            }
+            let settled = false;
+            const done = (ok) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                videoEl.removeEventListener('canplay', onReady);
+                videoEl.removeEventListener('loadedmetadata', onReady);
+                videoEl.removeEventListener('loadeddata', onReady);
+                videoEl.removeEventListener('error', onErr);
+                resolve(ok);
+            };
+            const onReady = () => done(true);
+            const onErr = () => done(false);
+            const timer = setTimeout(() => done(!videoEl.error && videoEl.readyState >= 1), timeoutMs);
+            videoEl.addEventListener('canplay', onReady, { once: true });
+            videoEl.addEventListener('loadedmetadata', onReady, { once: true });
+            videoEl.addEventListener('loadeddata', onReady, { once: true });
+            videoEl.addEventListener('error', onErr, { once: true });
+        });
+    };
+
+    const tryAutoplayWithMutedFallback = async () => {
+        if (seq !== playerLoadSeq) return;
+        removeAutoplayPrompts();
+        if (videoEl.readyState < 1 && !videoEl.error) {
+            await waitForPlayable(10000);
+        }
+        if (seq !== playerLoadSeq || videoEl.error || videoEl.style.display === 'none') return;
+        try {
+            videoEl.muted = false;
+            await videoEl.play();
+            if (seq !== playerLoadSeq) return;
+            setPauseIcon();
+            if (videoEl.readyState >= 2) hideSpinner();
+        } catch (err) {
+            if (seq !== playerLoadSeq || err?.name === 'AbortError') return;
+            if (err?.name === 'NotAllowedError') {
+                try {
+                    videoEl.muted = true;
+                    await videoEl.play();
+                    if (seq !== playerLoadSeq) return;
+                    setPauseIcon();
+                    showUnmutePill(videoEl);
+                    if (videoEl.readyState >= 2) hideSpinner();
+                    return;
+                } catch (err2) {
+                    if (seq !== playerLoadSeq || err2?.name === 'AbortError') return;
+                    hideSpinner();
+                    setPlayIcon();
+                    if (err2?.name === 'NotAllowedError') {
+                        showTapToPlayOverlay(videoEl, () => {
+                            hideSpinner();
+                            setPauseIcon();
+                        });
+                    }
+                    return;
+                }
+            }
+            setPlayIcon();
+            if (videoEl.readyState >= 1 || videoEl.paused) hideSpinner();
+        }
+    };
+
+    const armMetadataWatchdog = (src) => {
+        clearStallTimer();
+        const isDirectAttempt = !String(src || '').includes('/api/stream-video');
+        const hasFallback = candidateIdx + 1 < candidates.length;
+        const waitMs = isDirectAttempt && hasFallback ? 6500 : hasFallback ? 12000 : 16000;
+        activeStallTimer = setTimeout(() => {
+            if (seq !== playerLoadSeq) return;
+            if (videoEl.readyState === 0 && !videoEl.error) {
+                advanceCandidate(true);
+            } else {
+                hideSpinner();
+            }
+        }, waitMs);
+    };
+
+    const mountHls = async (hlsSrc) => {
+        if (seq !== playerLoadSeq) return false;
+        const Hls = await getHlsClass();
+        if (seq !== playerLoadSeq || !Hls || !Hls.isSupported()) return false;
+        destroyExtraPlayers();
+        currentNativeSrc = '';
+        showSpinner();
+        activeHls = new Hls({
+            enableWorker: false,
+            lowLatencyMode: false,
+            manifestLoadingTimeOut: 12000,
+            levelLoadingTimeOut: 12000
+        });
+        activeHls.loadSource(hlsSrc);
+        activeHls.attachMedia(videoEl);
+        activeHls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (seq !== playerLoadSeq) return;
+            hideSpinner();
+            tryAutoplayWithMutedFallback();
+        });
+        activeHls.on(Hls.Events.ERROR, (_ev, data) => {
+            if (!data?.fatal || seq !== playerLoadSeq) return;
+            if (candidateIdx + 1 < candidates.length) {
+                candidateIdx += 1;
+                mountHls(candidates[candidateIdx]);
+            } else {
+                destroyExtraPlayers();
+                hideSpinner();
+                setPlayIcon();
+                if (typeof showToast === 'function') {
+                    showToast('Não foi possível reproduzir este stream. Tente outro título!');
+                }
+            }
+        });
+        return true;
+    };
+
+    const startMpegts = async (kind = 'mpegts') => {
+        if (seq !== playerLoadSeq) return false;
+        const mpegts = await getMpegtsLib();
+        if (seq !== playerLoadSeq || !mpegts?.isSupported?.()) return false;
+        destroyExtraPlayers();
+        currentNativeSrc = '';
+        const proxyTsUrl = getProxyStreamUrl(cleanUrl, false);
+        try {
+            showSpinner();
+            const player = mpegts.createPlayer(
+                { type: kind === 'flv' ? 'flv' : 'mpegts', isLive: false, url: proxyTsUrl },
+                { enableWorker: false, lazyLoad: false, statisticsInfoReportInterval: 60000 }
+            );
+            activeMpegts = player;
+            const onTsErr = () => {
+                if (activeMpegts !== player || seq !== playerLoadSeq) return;
+                destroyExtraPlayers();
+                hideSpinner();
+                setPlayIcon();
+                if (typeof showToast === 'function') {
+                    showToast('Não foi possível reproduzir este vídeo no momento.');
+                }
+            };
+            if (mpegts.Events?.ERROR) player.on(mpegts.Events.ERROR, onTsErr);
+            if (mpegts.Events?.ERROR !== 'error') player.on('error', onTsErr);
+            player.attachMediaElement(videoEl);
+            player.load();
+            tryAutoplayWithMutedFallback();
+            return true;
+        } catch (_) {
+            destroyExtraPlayers();
+            return false;
+        }
+    };
+
+    const mountNativeUrl = (src) => {
+        if (seq !== playerLoadSeq) return;
+        removeAutoplayPrompts();
+        showSpinner();
+        currentNativeSrc = src;
+        armMetadataWatchdog(src);
+        try {
+            videoEl.pause();
+        } catch (_) {}
+        videoEl.src = src;
+        videoEl.load();
+        tryAutoplayWithMutedFallback();
+    };
+
+    const advanceCandidate = async (fromWatchdog = false) => {
+        if (seq !== playerLoadSeq) return;
+        clearStallTimer();
+        if (candidateIdx + 1 < candidates.length) {
+            candidateIdx += 1;
+            mountNativeUrl(candidates[candidateIdx]);
+            return;
+        }
+
+        const errCode = Number(videoEl.error?.code || 0);
+        if (!probeFallbackTried && (fromWatchdog || errCode === 3 || errCode === 4 || errCode === 0)) {
+            probeFallbackTried = true;
+            const kind = await probeStreamKind(getProxyStreamUrl(cleanUrl, false));
+            if (seq !== playerLoadSeq) return;
+            if (kind === 'hls' && (await mountHls(getProxyStreamUrl(cleanUrl, false)))) return;
+            if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind))) return;
+        }
+
+        hideSpinner();
+        setPlayIcon();
+        if (typeof showToast === 'function') {
+            showToast('Não foi possível reproduzir este vídeo. Tente outro título!');
+        }
+    };
+
+    // Hide spinner reliably across PC, iOS Safari, Android Chrome, and Smart TVs
+    const onReadyHide = () => {
+        if (seq !== playerLoadSeq) return;
+        clearStallTimer();
+        hideSpinner();
+    };
+    videoEl.addEventListener('loadedmetadata', onReadyHide);
+    videoEl.addEventListener('loadeddata', onReadyHide);
+    videoEl.addEventListener('canplay', onReadyHide);
+    videoEl.addEventListener('canplaythrough', onReadyHide);
+    videoEl.addEventListener('playing', () => {
+        if (seq !== playerLoadSeq) return;
+        clearStallTimer();
+        hideSpinner();
+        removeAutoplayPrompts();
+        if (videoEl.muted) showUnmutePill(videoEl);
+    });
+    videoEl.addEventListener('timeupdate', () => {
+        if (seq !== playerLoadSeq) return;
+        if (!videoEl.paused && videoEl.readyState >= 3) {
+            clearStallTimer();
+            hideSpinner();
+        }
+    });
+    videoEl.addEventListener('waiting', () => {
+        if (seq !== playerLoadSeq) return;
+        if (activeWaitingTimer) {
+            clearTimeout(activeWaitingTimer);
+            activeWaitingTimer = null;
+        }
+        if (!videoEl.paused && !videoEl.ended && videoEl.readyState < 3) {
+            activeWaitingTimer = setTimeout(() => {
+                activeWaitingTimer = null;
+                if (seq !== playerLoadSeq) return;
+                if (!videoEl.paused && !videoEl.ended && videoEl.readyState < 3) {
+                    if (videoEl.currentTime < 0.5 && candidateIdx + 1 < candidates.length) {
+                        advanceCandidate(true);
+                    } else {
+                        hideSpinner();
+                    }
+                }
+            }, 12000);
+        }
+    });
+    videoEl.addEventListener('volumechange', () => {
+        if (seq !== playerLoadSeq) return;
+        if (!videoEl.muted) {
+            const unmuteBtn = document.getElementById('pkPlayerUnmuteBtn');
+            if (unmuteBtn) unmuteBtn.remove();
+        }
+    });
+    videoEl.addEventListener('seeked', onReadyHide);
+    videoEl.addEventListener('pause', onReadyHide);
+    videoEl.addEventListener('ended', onReadyHide);
+
+    videoEl.addEventListener('error', () => {
+        if (seq !== playerLoadSeq) return;
+        if (!currentNativeSrc && !videoEl.getAttribute('src')) return;
+        if (activeHls || activeMpegts) return;
+        advanceCandidate(false);
+    });
+
+    const isTs = /\.(ts|flv)(\?|#|$)/i.test(cleanUrl);
+    if (isTs) {
+        showSpinner();
+        probeStreamKind(getProxyStreamUrl(cleanUrl, false)).then(async (kind) => {
+            if (seq !== playerLoadSeq) return;
+            if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind))) return;
+            mountNativeUrl(candidates[0]);
+        });
+        return;
+    }
+
+    const isHls = /\.m3u8(\?|#|$)/i.test(cleanUrl);
+    if (isHls && !videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+        mountHls(candidates[0]).then((mounted) => {
+            if (!mounted && seq === playerLoadSeq) {
+                mountNativeUrl(candidates[0]);
+            }
+        });
+        return;
+    }
+
+    mountNativeUrl(candidates[0]);
+}
+
+window.__pkNormalizeMediaUrl = normalizeMediaUrl;
+window.__pkResetPlayerMedia = () => {
+    playerLoadSeq += 1;
+    destroyExtraPlayers();
+};
+window.__pkAttachPlayerVideo = attachResilientPlayerVideo;
+
+if (typeof window.__pkResolvePlayerFixReady === 'function') {
+    try { window.__pkResolvePlayerFixReady(); } catch (_) {}
+}
+try {
+    window.dispatchEvent(new Event('pk-player-fix-ready'));
+} catch (_) {}

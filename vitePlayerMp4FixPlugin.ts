@@ -1,0 +1,486 @@
+import path from 'path';
+
+export function pkPlayerMp4FixPlugin() {
+  return {
+    name: 'pk-player-mp4-fix',
+    transformIndexHtml: {
+      order: 'pre' as const,
+      handler(html: string, ctx: { filename?: string; path?: string }) {
+        const rawBase = path.basename(ctx?.filename || ctx?.path || '');
+        const pageName = (rawBase && rawBase !== '/' ? rawBase : 'index.html').toLowerCase();
+        if (pageName !== 'player.html' || html.includes('src="/playerMp4Fix.js"')) return html;
+
+        // Normalize CRLF -> LF so replacements always match across Windows/Linux/Vercel
+        let out = html.replace(/\r\n/g, '\n');
+
+        // 0. Ensure nativeVideo has cross-device mobile/TV attributes (matches pkparty.html)
+        out = out.replace(
+          `<video id="nativeVideo" preload="auto" playsinline style="display: none;"></video>`,
+          `<video id="nativeVideo" preload="auto" playsinline webkit-playsinline x5-playsinline referrerpolicy="no-referrer" controlslist="nodownload" style="display: none;"></video>`
+        );
+
+        // 0b. Add module readiness promise + sequence guard before init/loadMovie
+        out = out.replace(
+          `        let controlsTimeout;\n        let currentMovie = null;`,
+          `        let controlsTimeout;\n        let currentMovie = null;\n        let pkLoadMovieSeq = 0;\n\n        window.__pkPlayerFixPromise = window.__pkPlayerFixPromise || new Promise((resolve) => {\n            if (window.__pkAttachPlayerVideo) {\n                resolve(true);\n                return;\n            }\n            window.__pkResolvePlayerFixReady = () => resolve(true);\n            window.addEventListener('pk-player-fix-ready', () => resolve(true), { once: true });\n            setTimeout(() => resolve(false), 5000);\n        });`
+        );
+
+        // 1. Add 25s fetch timeout + jsDelivr fallback + slim localStorage cache + immediate boot from cache/playingNow
+        out = out.replace(
+          `        async function fetchMoviesFromUrl(url) {
+            try {
+                const res = await fetch(url);
+                if (res.ok) {
+                    const text = await res.text();
+                    if (text && text.trim()) {
+                        const parsed = JSON.parse(text.replace(/^\\uFEFF/, '').trim());
+                        return Array.isArray(parsed) ? parsed : [];
+                    }
+                }
+            } catch(e) {
+                console.warn('Erro ao carregar URL em player.html:', url, e);
+            }
+            return [];
+        }`,
+          `        async function fetchMoviesSingle(url, timeoutMs = 25000) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                const res = await fetch(url, { signal: controller.signal });
+                if (res.ok) {
+                    const text = await res.text();
+                    if (text && text.trim()) {
+                        const parsed = JSON.parse(text.replace(/^\\uFEFF/, '').trim());
+                        return Array.isArray(parsed) ? parsed : [];
+                    }
+                }
+            } catch(e) {
+                console.warn('Erro ao carregar URL em player.html:', url, e);
+            } finally {
+                clearTimeout(timer);
+            }
+            return [];
+        }
+
+        async function fetchMoviesFromUrl(url) {
+            const list = await fetchMoviesSingle(url, 25000);
+            if (Array.isArray(list) && list.length > 0) return list;
+            if (url === API_FILMES) {
+                const fallbackUrl = 'https://cdn.jsdelivr.net/gh/WaveLy2308/api_pobreflix_filmes@main/filmes.json';
+                return await fetchMoviesSingle(fallbackUrl, 25000);
+            }
+            return [];
+        }`
+        );
+
+        out = out.replace(
+          `                // 2. Carregar de API_FILMES e apiURL em paralelo
+                const urlsToFetch = [API_FILMES];
+                if (apiURL && apiURL !== API_FILMES) {
+                    urlsToFetch.push(apiURL);
+                }
+
+                const fetchedLists = await Promise.all(urlsToFetch.map(fetchMoviesFromUrl));
+                fetchedLists.forEach(list => {
+                    if (Array.isArray(list)) list.forEach(addMovieItem);
+                });
+
+                allMovies = Array.from(movieMap.values());`,
+          `                // 1.5 Boot imediato se o filme já estiver em cache local ou playingNow
+                let earlyBooted = false;
+                if (!canalId) {
+                    try {
+                        const cachedList = Array.from(movieMap.values());
+                        let savedNow = null;
+                        try { savedNow = JSON.parse(localStorage.getItem('playingNow') || 'null'); } catch (_) {}
+                        const targetEarlyId = movieId || savedNow?.id;
+                        if (targetEarlyId) {
+                            const earlyMatch = cachedList.find(m => m && m.id == targetEarlyId) || (savedNow && savedNow.id == targetEarlyId ? savedNow : null);
+                            const hasPlayableUrl = Boolean(earlyMatch && (earlyMatch.player || earlyMatch.url || earlyMatch.video || earlyMatch.link || earlyMatch.embed_url || earlyMatch.embed || earlyMatch.stream || earlyMatch.stream_url));
+                            if (earlyMatch && hasPlayableUrl) {
+                                allMovies = cachedList.length ? cachedList : [earlyMatch];
+                                if (!allMovies.some(m => m && m.id == earlyMatch.id)) allMovies.push(earlyMatch);
+                                allMovies.forEach(m => {
+                                    if (m) {
+                                        m.nome = fixMojibake(m.nome);
+                                        m.categoria = fixMojibake(m.categoria);
+                                    }
+                                });
+                                earlyBooted = true;
+                                loadMovie(earlyMatch.id);
+                            }
+                        }
+                    } catch (_) {}
+                }
+
+                // 2. Carregar de API_FILMES e apiURL em paralelo
+                const urlsToFetch = [API_FILMES];
+                if (apiURL && apiURL !== API_FILMES) {
+                    urlsToFetch.push(apiURL);
+                }
+
+                const fetchedLists = await Promise.all(urlsToFetch.map(fetchMoviesFromUrl));
+                fetchedLists.forEach(list => {
+                    if (Array.isArray(list)) list.forEach(addMovieItem);
+                });
+
+                allMovies = Array.from(movieMap.values());`
+        );
+
+        // 1.6 Strip heavy 'rave' HTML field (~12MB) when saving cached_filmes_db so it fits in localStorage (<1.2MB)
+        out = out.replace(
+          `                    try {
+                        localStorage.setItem('cached_filmes_db', JSON.stringify(allMovies));
+                    } catch(e) {}`,
+          `                    try {
+                        const slimMovies = allMovies.map(m => {
+                            if (!m || typeof m !== 'object') return m;
+                            const { rave, ...rest } = m;
+                            return rest;
+                        });
+                        localStorage.setItem('cached_filmes_db', JSON.stringify(slimMovies));
+                    } catch(e) {}`
+        );
+
+        out = out.replace(
+          `                if (canalId) {
+                    loadChannel(canalId);
+                } else if (movieId) {
+                    loadMovie(movieId);
+                } else {
+                    const saved = JSON.parse(localStorage.getItem('playingNow'));
+                    if (saved) loadMovie(saved.id);
+                    else window.location.href = 'catalogo.html';
+                }`,
+          `                if (canalId) {
+                    loadChannel(canalId);
+                } else if (!earlyBooted) {
+                    if (movieId) {
+                        loadMovie(movieId);
+                    } else {
+                        const saved = JSON.parse(localStorage.getItem('playingNow') || 'null');
+                        if (saved) loadMovie(saved.id);
+                        else window.location.href = 'catalogo.html';
+                    }
+                } else if (currentMovie) {
+                    if (currentMovie.id && currentMovie.id.includes('_S')) renderEpisodes();
+                    else renderMovieShuffle();
+                }`
+        );
+
+        // 2. Synchronize loadMovie with playerMp4Fix module, allow playingNow fallback, and always proxy non-SSL MP4s
+        out = out.replace(
+          `        async function loadMovie(id) {
+            clearInterval(iframeWatchInterval);`,
+          `        async function loadMovie(id) {
+            const loadSeq = ++pkLoadMovieSeq;
+            clearInterval(iframeWatchInterval);`
+        );
+
+        out = out.replace(
+          `            currentMovie = allMovies.find(m => m.id == id);
+            if (!currentMovie) return;`,
+          `            currentMovie = allMovies.find(m => m.id == id);
+            if (!currentMovie) {
+                try {
+                    const saved = JSON.parse(localStorage.getItem('playingNow') || 'null');
+                    if (saved && saved.id == id) {
+                        currentMovie = saved;
+                        allMovies.push(saved);
+                    }
+                } catch (_) {}
+            }
+            if (!currentMovie) {
+                if (bufferingSpinner) bufferingSpinner.style.display = 'none';
+                const titleEl = document.getElementById('playerTitle');
+                const subEl = document.getElementById('playerSubtitle');
+                if (titleEl) titleEl.textContent = 'Título não encontrado';
+                if (subEl) subEl.textContent = 'Volte ao catálogo e tente outro vídeo';
+                if (typeof showToast === 'function') showToast('Não foi possível encontrar este vídeo.');
+                return;
+            }`
+        );
+
+        out = out.replace(
+          `            const streamUrl = currentMovie.player || currentMovie.url;
+            
+            if ((streamUrl.includes('redetoons') || streamUrl.includes('cards') || streamUrl.includes('embed')) && !streamUrl.endsWith('.mp4')) {
+                iframe.src = streamUrl;
+                iframe.style.display = 'block';
+                video.style.display = 'none';
+                startIframeWatchTimer();
+            } else {
+                dismissContinuePrompt();
+                video.src = streamUrl;
+                video.style.display = 'block';
+                iframe.style.display = 'none';
+                setupVideoListeners();
+                video.play().catch(() => {
+                    playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
+                });`,
+          `            let rawStreamUrl =
+                currentMovie.player ||
+                currentMovie.url ||
+                currentMovie.video ||
+                currentMovie.link ||
+                currentMovie.embed_url ||
+                currentMovie.embed ||
+                currentMovie.stream ||
+                currentMovie.stream_url ||
+                '';
+            if (typeof rawStreamUrl === 'object' && rawStreamUrl !== null) {
+                rawStreamUrl = rawStreamUrl.url || rawStreamUrl.player || rawStreamUrl.embed_url || rawStreamUrl.link || '';
+            }
+
+            if (!window.__pkAttachPlayerVideo && window.__pkPlayerFixPromise) {
+                await window.__pkPlayerFixPromise;
+                if (loadSeq !== pkLoadMovieSeq) return;
+            }
+
+            const streamUrl = window.__pkNormalizeMediaUrl ? window.__pkNormalizeMediaUrl(rawStreamUrl) : String(rawStreamUrl).trim();
+            const isDirectExt = /\\.(mp4|m3u8|webm|mov|m4v|mkv|ts|flv|ogv|ogg)(\\?|#|$)/i.test(streamUrl);
+            const isEmbedUrl =
+                Boolean(streamUrl) &&
+                !isDirectExt &&
+                !/^http:\\/\\//i.test(streamUrl) &&
+                (streamUrl.includes('redetoons') || streamUrl.includes('cards') || streamUrl.includes('embed'));
+
+            if (isEmbedUrl) {
+                if (window.__pkResetPlayerMedia) window.__pkResetPlayerMedia();
+                if (bufferingSpinner) bufferingSpinner.style.display = 'none';
+                iframe.src = streamUrl;
+                iframe.style.display = 'block';
+                video.style.display = 'none';
+                startIframeWatchTimer();
+            } else {
+                dismissContinuePrompt();
+                video.style.display = 'block';
+                iframe.style.display = 'none';
+                iframe.src = '';
+                setupVideoListeners();
+                if (window.__pkAttachPlayerVideo) {
+                    window.__pkAttachPlayerVideo(video, streamUrl || rawStreamUrl, {
+                        bufferingSpinner,
+                        playPauseBtn,
+                        showToast
+                    });
+                } else {
+                    const needsEmergencyProxy =
+                        /^http:\\/\\//i.test(streamUrl) ||
+                        /:\\d{2,5}(?:\\/|$)/.test(streamUrl.replace(/^https?:\\/\\//i, '')) ||
+                        /awnagk\\.gviudclrb\\.com|fcoidok\\.cisantkdh\\.com|^\\s*https?:\\/\\/\\d{1,3}(?:\\.\\d{1,3}){3}/i.test(streamUrl);
+                    video.src = needsEmergencyProxy
+                        ? \`/api/stream-video?url=\${encodeURIComponent(streamUrl)}\`
+                        : streamUrl;
+                    video.load();
+                    video.play().catch(() => {
+                        playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
+                    });
+                }`
+        );
+
+        // 3. Ensure cloneNode keeps cross-device attributes and bufferingSpinner never loops on iOS/Android/TV
+        out = out.replace(
+          `            // Re-clone the video element to remove all previous listeners efficiently
+            // Note: This relies on using named functions if we wanted to remove them properly, 
+            // but we can at least reset the state.
+            
+            const isSerie = currentMovie.id.includes('_S');`,
+          `            const isSerie = currentMovie.id.includes('_S');`
+        );
+
+        out = out.replace(
+          `            // Re-clone the video element to remove all previous listeners efficiently
+            const newVideo = video.cloneNode(true);
+            video.parentNode.replaceChild(newVideo, video);
+            video = newVideo;`,
+          `            // Re-clone the video element to remove all previous listeners efficiently
+            try { video.pause(); } catch (_) {}
+            const newVideo = video.cloneNode(true);
+            try {
+                newVideo.setAttribute('playsinline', '');
+                newVideo.setAttribute('webkit-playsinline', '');
+                newVideo.setAttribute('x5-playsinline', '');
+                newVideo.setAttribute('referrerpolicy', 'no-referrer');
+                newVideo.setAttribute('preload', 'auto');
+                newVideo.setAttribute('controlslist', 'nodownload');
+                newVideo.removeAttribute('crossorigin');
+            } catch (_) {}
+            video.parentNode.replaceChild(newVideo, video);
+            video = newVideo;`
+        );
+
+        out = out.replace(
+          `            video.addEventListener('timeupdate', () => {
+                if (adPlaying) return;`,
+          `            video.addEventListener('timeupdate', () => {
+                if (bufferingSpinner && !video.paused && video.readyState >= 3) {
+                    bufferingSpinner.style.display = 'none';
+                }
+                if (adPlaying) return;`
+        );
+
+        out = out.replace(
+          `            video.addEventListener('waiting', () => bufferingSpinner.style.display = 'block');
+            video.addEventListener('playing', () => {
+                bufferingSpinner.style.display = 'none';
+                playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+            });
+            video.addEventListener('pause', () => playPauseBtn.innerHTML = '<i class="fas fa-play"></i>');`,
+          `            video.addEventListener('waiting', () => {
+                if (bufferingSpinner && !video.paused && !video.ended && video.readyState < 3) {
+                    bufferingSpinner.style.display = 'block';
+                }
+            });
+            video.addEventListener('playing', () => {
+                if (bufferingSpinner) bufferingSpinner.style.display = 'none';
+                playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+            });
+            video.addEventListener('canplay', () => {
+                if (bufferingSpinner) bufferingSpinner.style.display = 'none';
+            });
+            video.addEventListener('loadeddata', () => {
+                if (bufferingSpinner) bufferingSpinner.style.display = 'none';
+            });
+            video.addEventListener('pause', () => {
+                if (bufferingSpinner) bufferingSpinner.style.display = 'none';
+                playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
+            });`
+        );
+
+        // 4. Patch togglePlay for muted fallback & overlay dismissal
+        out = out.replace(
+          `        function togglePlay() {
+            if (video && video.style.display !== 'none') {
+                if (video.paused) {
+                    video.play().catch(() => {});
+                    showKbdFeedback('fas fa-play', 'Reproduzindo');
+                } else {
+                    video.pause();
+                    showKbdFeedback('fas fa-pause', 'Pausado');
+                }
+            }
+        }`,
+          `        function togglePlay() {
+            if (video && video.style.display !== 'none') {
+                if (video.paused) {
+                    const blockedEl = document.getElementById('pkPlayerBlockedOverlay');
+                    if (blockedEl) blockedEl.remove();
+                    video.play().catch(async (err) => {
+                        if (err && err.name === 'NotAllowedError') {
+                            try {
+                                video.muted = true;
+                                await video.play();
+                            } catch (_) {}
+                        }
+                    });
+                    showKbdFeedback('fas fa-play', 'Reproduzindo');
+                } else {
+                    video.pause();
+                    showKbdFeedback('fas fa-pause', 'Pausado');
+                }
+            }
+        }`
+        );
+
+        // 5. Smart TV remote media keys + non-hijacked Enter on buttons
+        out = out.replace(
+          `            const key = e.key ? e.key.toLowerCase() : '';
+            const isSpace = e.code === 'Space' || e.key === ' ';
+            const isEnter = e.key === 'Enter';
+
+            if (key === 'f') {
+                e.preventDefault();
+                showPlayerControls();
+                toggleFullscreen();
+            } else if (isSpace || isEnter) {
+                if (isEnter && tag === 'A') return;
+                e.preventDefault();
+                showPlayerControls();
+                togglePlay();`,
+          `            const key = e.key ? e.key.toLowerCase() : '';
+            const keyCode = e.keyCode || 0;
+            const isSpace = e.code === 'Space' || e.key === ' ';
+            const isEnter = e.key === 'Enter' || keyCode === 13;
+
+            if (e.key === 'MediaPlayPause' || keyCode === 179) {
+                e.preventDefault();
+                showPlayerControls();
+                togglePlay();
+                return;
+            }
+            if (e.key === 'MediaPlay' || keyCode === 415) {
+                if (video && video.style.display !== 'none' && video.paused) {
+                    e.preventDefault();
+                    showPlayerControls();
+                    togglePlay();
+                }
+                return;
+            }
+            if (e.key === 'MediaPause' || keyCode === 19) {
+                if (video && video.style.display !== 'none' && !video.paused) {
+                    e.preventDefault();
+                    showPlayerControls();
+                    togglePlay();
+                }
+                return;
+            }
+            if (e.key === 'MediaFastForward' || keyCode === 417) {
+                e.preventDefault();
+                showPlayerControls();
+                seekVideo(10);
+                showKbdFeedback('fas fa-redo', '+10s');
+                return;
+            }
+            if (e.key === 'MediaRewind' || keyCode === 412) {
+                e.preventDefault();
+                showPlayerControls();
+                seekVideo(-10);
+                showKbdFeedback('fas fa-undo', '-10s');
+                return;
+            }
+            if (e.key === 'MediaStop' || keyCode === 413) {
+                if (video && video.style.display !== 'none') {
+                    e.preventDefault();
+                    video.pause();
+                    video.currentTime = 0;
+                    showPlayerControls();
+                    showKbdFeedback('fas fa-stop', 'Parado');
+                }
+                return;
+            }
+
+            if (key === 'f') {
+                e.preventDefault();
+                showPlayerControls();
+                toggleFullscreen();
+            } else if (isSpace || isEnter) {
+                if (isEnter && (tag === 'A' || tag === 'BUTTON' || (active && active.getAttribute && active.getAttribute('role') === 'button'))) {
+                    return;
+                }
+                e.preventDefault();
+                showPlayerControls();
+                togglePlay();`
+        );
+
+        // 6. Boot init on DOMContentLoaded instead of waiting for window.onload (prevents hang if external fonts/posters stall)
+        out = out.replace(
+          `        window.onload = init;`,
+          `        if (document.readyState === 'loading') {
+            window.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }`
+        );
+
+        // 7. Load module helper
+        out = out.replace(
+          '</body>',
+          `    <script type="module" src="/playerMp4Fix.js"></script>\n</body>`
+        );
+
+        return out;
+      },
+    },
+  };
+}
