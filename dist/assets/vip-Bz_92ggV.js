@@ -1,0 +1,6 @@
+import"./modulepreload-polyfill-B5Qt9EMX.js";import{i as g}from"./supabaseClient-v8NJzY7G.js";import{a as h}from"./auth-B7ejHV9X.js";import{e as I}from"./authGuard-DU1k3rzQ.js";I();const l=document.getElementById("headerLogoutBtn");l&&l.addEventListener("click",async()=>{await h().catch(()=>{}),window.location.replace("login.html")});function m(t,o){var i;const u="5511968129944",p=t?(o==null?void 0:o.display_name)||((i=t.user_metadata)==null?void 0:i.display_name)||(t.email?t.email.split("@")[0]:"Usuário PK"):"Não logado",r=t&&t.email||"Não logado",P=t?t.id:"Não logado";let a=`Olá! Quero adquirir o VIP (Plano Padrão).
+
+`;a+=`👤 *Nome de Usuário:* ${p}
+`,a+=`📧 *E-mail:* ${r}
+`,a+=`🔑 *UID:* ${P}
+`,a+="💎 *Plano Escolhido:* Plano Padrão";const n=`https://wa.me/${u}?text=${encodeURIComponent(a)}`,e=document.getElementById("waDesktopHeader"),d=document.getElementById("waPlanoPadrao");e&&(e.href=n),d&&(d.href=n);const s=document.getElementById("vipAccountStatus"),c=document.getElementById("vipAccountStatusText");s&&c&&o&&(o.vip||o.vip_duo)&&(c.textContent=o.vip_duo?"Sua conta já possui acesso VIP Duo ativo":"Sua conta já possui acesso VIP ativo",s.classList.add("show"))}m(null,null);g({onUserLoaded:(t,o)=>{m(t,o)}});
