@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "pk-filmes",
+  "name": "pk-filmess",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-04-01",
   "compatibility_flags": [
