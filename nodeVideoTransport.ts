@@ -86,6 +86,10 @@ function nodeRequestSingleAttempt(
     }
 
     const isHttps = target.protocol === "https:";
+    const isWorkers = isCloudflareWorkersRuntime();
+    if (isWorkers && isHttps) {
+      return reject(Object.assign(new Error("ERR_TLS_EDGE_UNSUPPORTED"), { code: "ERR_TLS_EDGE_UNSUPPORTED" }));
+    }
     const mod = isHttps ? https : http;
     let settled = false;
     let upstreamReq: http.ClientRequest | null = null;
@@ -127,11 +131,13 @@ function nodeRequestSingleAttempt(
       }
     }, timeoutMs);
 
-    const agent = isHttps
-      ? opts.useLegacyTls
-        ? getLegacyInsecureHttpsAgent()
-        : getInsecureHttpsAgent()
-      : getHttpAgent();
+    const agent = isWorkers
+      ? false
+      : isHttps
+        ? opts.useLegacyTls
+          ? getLegacyInsecureHttpsAgent()
+          : getInsecureHttpsAgent()
+        : getHttpAgent();
 
     const hostname = target.hostname.replace(/^\[|\]$/g, "");
     const requestOptions: https.RequestOptions = {
