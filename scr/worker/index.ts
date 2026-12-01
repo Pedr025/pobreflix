@@ -76,7 +76,7 @@ export default {
     }
 
     // 2. Native Web Streaming Proxy (GET/HEAD/OPTIONS, HTTP Range, 206 Partial Content, zero full-file buffering)
-    if (pathname === "/api/stream-video") {
+    if (lowerPath === "/api/stream-video") {
       return handleStreamVideoFetch(request);
     }
 

@@ -760,7 +760,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     clearStallTimer();
     const isDirectAttempt = !String(src || '').includes('/api/stream-video');
     const hasFallback = candidateIdx + 1 < sourceCandidates.length;
-    const waitMs = hasFallback ? (isDirectAttempt ? 4500 : 7500) : 15000;
+    const waitMs = hasFallback ? (isDirectAttempt ? 4500 : 18000) : 24000;
     activeStallTimer = setTimeout(() => {
       if (seq !== mediaLoadSeq) return;
       if (videoPlayer.readyState === 0) {
@@ -789,6 +789,10 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   const mountHls = (hlsSrc) => {
     if (seq !== mediaLoadSeq || !Hls.isSupported()) return false;
     destroyHlsPlayer();
+    try {
+      videoPlayer.pause();
+      videoPlayer.removeAttribute('src');
+    } catch (_) {}
     showBufferingSpinner();
     activeHls = new Hls({ enableWorker: false, lowLatencyMode: false });
     activeHls.loadSource(hlsSrc);
@@ -816,12 +820,23 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   const startMpegts = (kind = 'mpegts') => {
     destroyHlsPlayer();
     if (seq !== mediaLoadSeq || !mpegts?.isSupported?.()) return false;
+    try {
+      videoPlayer.pause();
+      videoPlayer.removeAttribute('src');
+    } catch (_) {}
     const proxyTsUrl = getProxyStreamUrl(rawOriginalUrl);
     try {
       showBufferingSpinner();
       const player = mpegts.createPlayer(
         { type: kind === 'flv' ? 'flv' : 'mpegts', isLive: false, url: proxyTsUrl },
-        { enableWorker: false, lazyLoad: false, statisticsInfoReportInterval: 60000 }
+        {
+          enableWorker: false,
+          lazyLoad: true,
+          lazyLoadMaxDuration: 60,
+          lazyLoadRecoverDuration: 20,
+          rangeLoadZeroStart: true,
+          statisticsInfoReportInterval: 60000
+        }
       );
       activeMpegts = player;
       const onMpegtsError = () => {
@@ -852,6 +867,18 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     clearStallTimer();
     const mediaErr = videoPlayer.error;
 
+    if (
+      rawOriginalUrl &&
+      mpegtsTriedForSeq !== seq &&
+      (mediaErr?.code === 3 || mediaErr?.code === 4)
+    ) {
+      mpegtsTriedForSeq = seq;
+      const kind = await probeStreamKind(getProxyStreamUrl(rawOriginalUrl));
+      if (seq !== mediaLoadSeq) return;
+      if (kind === 'hls' && mountHls(getProxyStreamUrl(rawOriginalUrl))) return;
+      if ((kind === 'mpegts' || kind === 'flv') && mpegts?.isSupported?.() && startMpegts(kind)) return;
+    }
+
     if (candidateIdx + 1 < sourceCandidates.length) {
       candidateIdx += 1;
       const nextSrc = sourceCandidates[candidateIdx];
@@ -869,7 +896,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     if (
       rawOriginalUrl &&
       mpegtsTriedForSeq !== seq &&
-      (!mediaErr || mediaErr?.code === 3 || mediaErr?.code === 4 || fromWatchdog)
+      (!mediaErr || fromWatchdog)
     ) {
       mpegtsTriedForSeq = seq;
       const kind = await probeStreamKind(getProxyStreamUrl(rawOriginalUrl));

@@ -163,7 +163,7 @@ export function pkPlayerMp4FixPlugin() {
                         else window.location.href = 'catalogo.html';
                     }
                 } else if (currentMovie) {
-                    if (currentMovie.id && currentMovie.id.includes('_S')) renderEpisodes();
+                    if (String(currentMovie.id || '').includes('_S')) renderEpisodes();
                     else renderMovieShuffle();
                 }`
         );
@@ -278,12 +278,17 @@ export function pkPlayerMp4FixPlugin() {
 
         // 3. Ensure cloneNode keeps cross-device attributes and bufferingSpinner never loops on iOS/Android/TV
         out = out.replace(
+          `            const isSerie = currentMovie.id.includes('_S');\n            const isLive = currentMovie.id.startsWith('live_');`,
+          `            const movieIdStr = String(currentMovie.id || '');\n            const isSerie = movieIdStr.includes('_S');\n            const isLive = movieIdStr.startsWith('live_');`
+        );
+
+        out = out.replace(
           `            // Re-clone the video element to remove all previous listeners efficiently
             // Note: This relies on using named functions if we wanted to remove them properly, 
             // but we can at least reset the state.
             
             const isSerie = currentMovie.id.includes('_S');`,
-          `            const isSerie = currentMovie.id.includes('_S');`
+          `            const isSerie = String(currentMovie.id || '').includes('_S');`
         );
 
         out = out.replace(

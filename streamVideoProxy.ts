@@ -56,6 +56,28 @@ function isPrivateOrBlockedIp(ipRaw: string): boolean {
   return true;
 }
 
+function isLikelyCloudflareIp(ipRaw: string): boolean {
+  const ip = ipRaw.replace(/^\[|\]$/g, "").toLowerCase().trim();
+  if (!net.isIPv4(ip)) return false;
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4) return false;
+  const [a, b] = parts;
+  // Common Cloudflare anycast ranges where cloudflare:sockets throws "Connections to Cloudflare IPs are prohibited"
+  return (
+    (a === 104 && b >= 16 && b <= 31) ||
+    (a === 172 && b >= 64 && b <= 71) ||
+    (a === 162 && (b === 158 || b === 159)) ||
+    (a === 188 && b === 114) ||
+    (a === 141 && b === 101) ||
+    (a === 190 && b === 93) ||
+    (a === 198 && b === 41) ||
+    (a === 197 && b === 234) ||
+    (a === 173 && b === 245) ||
+    (a === 108 && b === 162) ||
+    (a === 131 && b === 0)
+  );
+}
+
 const DNS_CACHE_TTL_MS = 45_000;
 const DNS_CACHE_MAX = 400;
 const dnsResolutionCache = new Map<string, { addresses: string[]; expiresAt: number }>();
@@ -69,7 +91,8 @@ async function queryDohHost(host: string): Promise<string[]> {
   const results = await Promise.allSettled(
     endpoints.map((u) =>
       fetch(u, {
-        headers: { Accept: "application/dns-json" }
+        headers: { Accept: "application/dns-json" },
+        signal: AbortSignal.timeout(4000)
       })
     )
   );
@@ -477,9 +500,38 @@ function nodeRequestSingleAttempt(
         return;
       }
 
-      const webStream = Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
+      let bodyStream: ReadableStream<Uint8Array>;
+      if (typeof (Readable as any).toWeb === "function") {
+        bodyStream = Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
+      } else {
+        bodyStream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            incoming.on("data", (chunk: Buffer | string) => {
+              try {
+                const bytes = typeof chunk === "string" ? Buffer.from(chunk) : new Uint8Array(chunk);
+                controller.enqueue(bytes);
+              } catch {}
+            });
+            incoming.on("end", () => {
+              try {
+                controller.close();
+              } catch {}
+            });
+            incoming.on("error", (streamErr) => {
+              try {
+                controller.error(streamErr);
+              } catch {}
+            });
+          },
+          cancel() {
+            try {
+              incoming.destroy();
+            } catch {}
+          }
+        });
+      }
       resolve({
-        response: new Response(webStream, { status, headers }),
+        response: new Response(bodyStream, { status, headers }),
         finalUrl: target.toString()
       });
     });
@@ -536,7 +588,7 @@ async function nodeFetchSingleHop(
     const code = String(err?.code || "");
     const msg = String(err?.message || "");
     if (/ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNRESET|ECONNREFUSED|timeout/i.test(`${code} ${msg}`)) {
-      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 9000), {
+      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 6500), {
         useLegacyTls: target.protocol === "https:",
         forceIpv4: true
       });
@@ -582,7 +634,8 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
     await assertSafeExternalUrl(targetUrl);
 
     const isPlaylist = /\.m3u8(\?|#|$)/i.test(targetUrl);
-    const UPSTREAM_TIMEOUT_MS = inWorkers ? 12000 : 14000;
+    const UPSTREAM_TIMEOUT_MS = inWorkers ? 8500 : 9500;
+    const MAX_PROXY_RANGE_BYTES = 4 * 1024 * 1024; // 4 MiB per HTTP 206 chunk (fits Cloud Run 32 MiB HTTP/1.1, Vercel 4.5 MB, & Workers)
     const BROWSER_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     const MEDIA_UA = "Lavf/60.16.100";
@@ -590,13 +643,19 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
     const rawRange = (request.headers.get("range") || "").trim();
     let requestedStartOffset = 0;
     let forwardedRange = rawRange;
+    let wasRangeClamped = false;
 
     if (!isHeadRequest && !isPlaylist && rawRange) {
       const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
       if (rangeMatch) {
         const start = Number(rangeMatch[1]);
+        const rawEnd = rangeMatch[2] ? Number(rangeMatch[2]) : NaN;
         if (Number.isFinite(start) && start >= 0) {
           requestedStartOffset = start;
+          if (!Number.isFinite(rawEnd) || rawEnd < start || rawEnd - start + 1 > MAX_PROXY_RANGE_BYTES) {
+            forwardedRange = `bytes=${start}-${start + MAX_PROXY_RANGE_BYTES - 1}`;
+            wasRangeClamped = true;
+          }
         }
       }
     }
@@ -607,10 +666,7 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
       reqHeaders: Record<string, string>,
       failedHttpsUrls: Set<string>
     ): Promise<{ response: Response; finalUrl: string; usedUrl: URL }> => {
-      const executeSingle = async (u: URL): Promise<{ response: Response; finalUrl: string }> => {
-        if (!inWorkers) {
-          return await nodeFetchSingleHop(u, reqMethod, reqHeaders, parentAbort, UPSTREAM_TIMEOUT_MS);
-        }
+      const workerFetchAttempt = async (u: URL): Promise<{ response: Response; finalUrl: string }> => {
         const linked = createLinkedTimeoutSignal(parentAbort, UPSTREAM_TIMEOUT_MS);
         try {
           const r = await fetch(u.toString(), {
@@ -622,6 +678,94 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
           return { response: r, finalUrl: u.toString() };
         } finally {
           linked.cleanup();
+        }
+      };
+
+      const canUseWorkerSocketFallback = async (u: URL): Promise<boolean> => {
+        if (u.protocol === "https:") {
+          // workerd node:https cannot bypass invalid/self-signed/mismatched SSL and stalls on bad TLS;
+          // prefer fast HTTP scheme fallback instead.
+          return false;
+        }
+        try {
+          const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+          if (net.isIP(host)) return !isLikelyCloudflareIp(host);
+          const addrs = await resolveHostAddresses(host);
+          return addrs.length > 0 && !addrs.some(isLikelyCloudflareIp);
+        } catch {
+          return false;
+        }
+      };
+
+      const executeSingle = async (u: URL): Promise<{ response: Response; finalUrl: string }> => {
+        if (!inWorkers) {
+          return await nodeFetchSingleHop(u, reqMethod, reqHeaders, parentAbort, UPSTREAM_TIMEOUT_MS);
+        }
+
+        const hostname = u.hostname.replace(/^\[|\]$/g, "");
+        const isRawIp = net.isIP(hostname) !== 0;
+        const hasNonStandardPort =
+          Boolean(u.port) &&
+          !((u.protocol === "http:" && u.port === "80") || (u.protocol === "https:" && u.port === "443"));
+
+        // Cloudflare Workers fetch() rejects raw IPs (Error 1003) and non-standard ports;
+        // prefer node:http socket transport first for non-TLS raw IPs/non-standard ports.
+        if (u.protocol === "http:" && (isRawIp || hasNonStandardPort)) {
+          try {
+            return await nodeRequestSingleAttempt(u, reqMethod, reqHeaders, parentAbort, UPSTREAM_TIMEOUT_MS);
+          } catch (sockErr: any) {
+            if (parentAbort?.aborted) throw sockErr;
+            return await workerFetchAttempt(u);
+          }
+        }
+
+        try {
+          const primary = await workerFetchAttempt(u);
+          const st = primary.response.status;
+          const ct = (primary.response.headers.get("content-type") || "").toLowerCase();
+          if (st === 525 || st === 526) {
+            // Cloudflare edge TLS handshake failure against upstream HTTPS without valid cert
+            try { await primary.response.body?.cancel?.(); } catch {}
+            throw new Error(`ERR_TLS_UPSTREAM_${st}`);
+          }
+          if (
+            st === 403 ||
+            st === 502 ||
+            st === 503 ||
+            st === 520 ||
+            st === 521 ||
+            st === 522 ||
+            st === 523 ||
+            st === 524 ||
+            st === 530 ||
+            (ct.includes("text/html") && !isPlaylist)
+          ) {
+            if (await canUseWorkerSocketFallback(u)) {
+              try {
+                const sockFallback = await nodeRequestSingleAttempt(
+                  u,
+                  reqMethod,
+                  reqHeaders,
+                  parentAbort,
+                  Math.min(UPSTREAM_TIMEOUT_MS, 7000)
+                );
+                const fSt = sockFallback.response.status;
+                const fCt = (sockFallback.response.headers.get("content-type") || "").toLowerCase();
+                if (fSt < 400 && (!fCt.includes("text/html") || isPlaylist)) {
+                  try { await primary.response.body?.cancel?.(); } catch {}
+                  return sockFallback;
+                }
+                try { await sockFallback.response.body?.cancel?.(); } catch {}
+              } catch {}
+            }
+          }
+          return primary;
+        } catch (fetchErr: any) {
+          if (parentAbort?.aborted) throw fetchErr;
+          if (await canUseWorkerSocketFallback(u)) {
+            return await nodeRequestSingleAttempt(u, reqMethod, reqHeaders, parentAbort, UPSTREAM_TIMEOUT_MS);
+          }
+          throw fetchErr;
         }
       };
 
@@ -848,23 +992,34 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
 
     let response: Response | null = null;
     let resolvedFinalUrl = targetUrl;
-    let lastHtmlResponse = false;
     const unreachableAttemptUrls = new Set<string>();
 
     for (const attempt of attempts) {
       if (parentAbort?.aborted) break;
       if (unreachableAttemptUrls.has(attempt.url)) continue;
       try {
-        const { response: candidate, finalUrl } = await fetchWithRedirects(attempt.url, attempt);
+        let { response: candidate, finalUrl } = await fetchWithRedirects(attempt.url, attempt);
+        if (
+          candidate &&
+          candidate.status === 416 &&
+          wasRangeClamped &&
+          attempt.range === forwardedRange &&
+          rawRange &&
+          rawRange !== forwardedRange
+        ) {
+          try { await candidate.body?.cancel?.(); } catch {}
+          const retryRes = await fetchWithRedirects(attempt.url, { ...attempt, range: rawRange });
+          candidate = retryRes.response;
+          finalUrl = retryRes.finalUrl;
+        }
         if (isAcceptableResponse(candidate)) {
           response = candidate;
           resolvedFinalUrl = finalUrl || attempt.url;
-          lastHtmlResponse = false;
           break;
         }
         if (candidate) {
           const ct = (candidate.headers.get("content-type") || "").toLowerCase();
-          lastHtmlResponse = ct.includes("text/html") && !isPlaylist;
+          const candidateIsHtml = ct.includes("text/html") && !isPlaylist;
           const isUnranged200ForSeek =
             requestedStartOffset > 0 &&
             !isHeadRequest &&
@@ -874,7 +1029,7 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
           if (
             !response ||
             (response.status >= 500 && candidate.status < 500) ||
-            (isUnranged200ForSeek && !lastHtmlResponse)
+            (isUnranged200ForSeek && !candidateIsHtml)
           ) {
             try {
               await response?.body?.cancel?.();
@@ -909,7 +1064,8 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
       return jsonFetchResponse(502, { error: "Upstream unavailable" });
     }
 
-    if (lastHtmlResponse) {
+    const selectedCt = (response.headers.get("content-type") || "").toLowerCase();
+    if (selectedCt.includes("text/html") && !isPlaylist) {
       try {
         await response.body?.cancel?.();
       } catch {}

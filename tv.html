@@ -392,7 +392,14 @@
               try {
                 const player = mpegts.createPlayer(
                   { type: kind === 'flv' ? 'flv' : 'mpegts', isLive: false, url: proxyTsUrl },
-                  { enableWorker: false, lazyLoad: false, statisticsInfoReportInterval: 60000 }
+                  {
+                    enableWorker: false,
+                    lazyLoad: true,
+                    lazyLoadMaxDuration: 60,
+                    lazyLoadRecoverDuration: 20,
+                    rangeLoadZeroStart: true,
+                    statisticsInfoReportInterval: 60000
+                  }
                 );
                 activeMpegts = player;
                 const onMpegtsError = () => {

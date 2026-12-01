@@ -384,7 +384,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         clearStallTimer();
         const isDirectAttempt = !String(src || '').includes('/api/stream-video');
         const hasFallback = candidateIdx + 1 < candidates.length;
-        const waitMs = hasFallback ? (isDirectAttempt ? 4500 : 7500) : 15000;
+        const waitMs = hasFallback ? (isDirectAttempt ? 4500 : 18000) : 24000;
         activeStallTimer = setTimeout(() => {
             if (seq !== playerLoadSeq) return;
             if (videoEl.readyState === 0 && !videoEl.error) {
@@ -401,6 +401,10 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         if (seq !== playerLoadSeq || !Hls || !Hls.isSupported()) return false;
         destroyExtraPlayers();
         currentNativeSrc = '';
+        try {
+            videoEl.pause();
+            videoEl.removeAttribute('src');
+        } catch (_) {}
         showSpinner();
         activeHls = new Hls({
             enableWorker: false,
@@ -438,12 +442,23 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         if (seq !== playerLoadSeq || !mpegts?.isSupported?.()) return false;
         destroyExtraPlayers();
         currentNativeSrc = '';
+        try {
+            videoEl.pause();
+            videoEl.removeAttribute('src');
+        } catch (_) {}
         const proxyTsUrl = getProxyStreamUrl(cleanUrl, false);
         try {
             showSpinner();
             const player = mpegts.createPlayer(
                 { type: kind === 'flv' ? 'flv' : 'mpegts', isLive: false, url: proxyTsUrl },
-                { enableWorker: false, lazyLoad: false, statisticsInfoReportInterval: 60000 }
+                {
+                    enableWorker: false,
+                    lazyLoad: true,
+                    lazyLoadMaxDuration: 60,
+                    lazyLoadRecoverDuration: 20,
+                    rangeLoadZeroStart: true,
+                    statisticsInfoReportInterval: 60000
+                }
             );
             activeMpegts = player;
             const onTsErr = () => {
@@ -484,14 +499,25 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     const advanceCandidate = async (fromWatchdog = false) => {
         if (seq !== playerLoadSeq) return;
         clearStallTimer();
+        const errCode = Number(videoEl.error?.code || 0);
+
+        // Immediately probe disguised MPEG-TS / FLV / HLS streams on decode/format error (code 3/4)
+        // before cycling through redundant native URL retries.
+        if (!probeFallbackTried && (errCode === 3 || errCode === 4)) {
+            probeFallbackTried = true;
+            const kind = await probeStreamKind(getProxyStreamUrl(cleanUrl, false));
+            if (seq !== playerLoadSeq) return;
+            if (kind === 'hls' && (await mountHls(getProxyStreamUrl(cleanUrl, false)))) return;
+            if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind))) return;
+        }
+
         if (candidateIdx + 1 < candidates.length) {
             candidateIdx += 1;
             mountNativeUrl(candidates[candidateIdx]);
             return;
         }
 
-        const errCode = Number(videoEl.error?.code || 0);
-        if (!probeFallbackTried && (fromWatchdog || errCode === 3 || errCode === 4 || errCode === 0)) {
+        if (!probeFallbackTried && (fromWatchdog || errCode === 0)) {
             probeFallbackTried = true;
             const kind = await probeStreamKind(getProxyStreamUrl(cleanUrl, false));
             if (seq !== playerLoadSeq) return;
