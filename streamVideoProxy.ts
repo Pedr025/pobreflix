@@ -399,7 +399,7 @@ function normalizeProxyTargetUrl(input: string): string {
     s = iframeMatch[1].trim();
   }
   s = s.replace(/<[^>]*>/g, "").trim();
-  if (/^https?%3A%2F%2F/i.test(s)) {
+  if (/https?%3A%2F%2F/i.test(s)) {
     try {
       s = decodeURIComponent(s);
     } catch {}
@@ -433,8 +433,11 @@ function rewriteM3u8Manifest(manifestText: string, baseManifestUrl: string): str
     if (!cleaned || cleaned.startsWith("data:") || cleaned.startsWith("blob:")) return cleaned;
     if (cleaned.includes("/api/stream-video")) return cleaned;
     try {
-      const abs = new URL(cleaned, baseManifestUrl).toString();
-      return `/api/stream-video?url=${encodeURIComponent(abs)}`;
+      const absUrl = new URL(cleaned, baseManifestUrl);
+      if (absUrl.protocol !== "http:" && absUrl.protocol !== "https:") {
+        return "";
+      }
+      return `/api/stream-video?url=${encodeURIComponent(absUrl.toString())}`;
     } catch {
       return cleaned;
     }
@@ -555,6 +558,8 @@ export async function handleStreamVideoFetch(
       reqMethod: string,
       reqHeaders: Record<string, string>,
       failedHttpsUrls: Set<string>,
+      fetchedNonSocketUrls: Set<string>,
+      retriedSocketForUrl: Set<string>,
       forceSocket = false
     ): Promise<{ response: Response; finalUrl: string; usedUrl: URL; usedSocket: boolean }> => {
       const edgeFetchAttempt = async (u: URL): Promise<{ response: Response; finalUrl: string }> => {
@@ -584,7 +589,8 @@ export async function handleStreamVideoFetch(
       };
 
       const executeSingle = async (
-        u: URL
+        u: URL,
+        forceSockOverride = forceSocket
       ): Promise<{ response: Response; finalUrl: string; usedSocket: boolean }> => {
         if (!inEdgeRuntime && transport?.nodeFetchSingleHop) {
           const r = await transport.nodeFetchSingleHop(u, reqMethod, reqHeaders, parentAbort, UPSTREAM_TIMEOUT_MS);
@@ -598,8 +604,13 @@ export async function handleStreamVideoFetch(
           !((u.protocol === "http:" && u.port === "80") || (u.protocol === "https:" && u.port === "443"));
 
         // Cloudflare edge fetch() rejects raw IPs (Error 1003) & non-standard ports; use socket transport directly when available.
-        if (u.protocol === "http:" && (forceSocket || isRawIp || hasNonStandardPort) && transport?.nodeRequestSingleAttempt) {
+        if (
+          u.protocol === "http:" &&
+          (forceSockOverride || isRawIp || hasNonStandardPort) &&
+          transport?.nodeRequestSingleAttempt
+        ) {
           try {
+            retriedSocketForUrl.add(u.toString());
             const sockRes = await transport.nodeRequestSingleAttempt(
               u,
               reqMethod,
@@ -610,10 +621,11 @@ export async function handleStreamVideoFetch(
             return { ...sockRes, usedSocket: true };
           } catch (sockErr: any) {
             if (parentAbort?.aborted) throw sockErr;
-            if (isRawIp || hasNonStandardPort) {
+            if (isRawIp || hasNonStandardPort || forceSockOverride) {
               const errMsg = `${sockErr?.code || ""} ${sockErr?.message || ""}`;
               if (
                 isRawIp ||
+                hasNonStandardPort ||
                 /timed?\s*out|ETIMEDOUT|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|network|socket/i.test(errMsg)
               ) {
                 (sockErr as any).skipHttpsUpgrade = true;
@@ -625,6 +637,9 @@ export async function handleStreamVideoFetch(
 
         try {
           const primary = await edgeFetchAttempt(u);
+          if (u.protocol === "http:") {
+            fetchedNonSocketUrls.add(u.toString());
+          }
           const st = primary.response.status;
           const ct = (primary.response.headers.get("content-type") || "").toLowerCase();
 
@@ -638,6 +653,7 @@ export async function handleStreamVideoFetch(
           if (isRetryableEdgeBlockStatus(st, ct, isPlaylist)) {
             if (await canUseEdgeSocketFallback(u)) {
               try {
+                retriedSocketForUrl.add(u.toString());
                 const sockFallback = await transport!.nodeRequestSingleAttempt!(
                   u,
                   reqMethod,
@@ -660,7 +676,12 @@ export async function handleStreamVideoFetch(
             }
 
             // For http:// origins blocked behind Cloudflare edge (e.g., http://fcoidok...), try HTTPS on the same hop before returning the error.
-            if (u.protocol === "http:" && !/awnagk\.gviudclrb\.com/i.test(u.hostname)) {
+            if (
+              u.protocol === "http:" &&
+              !isRawIp &&
+              !hasNonStandardPort &&
+              !/awnagk\.gviudclrb\.com/i.test(u.hostname)
+            ) {
               const httpsCand = u
                 .toString()
                 .replace(/^http:\/\//i, "https://")
@@ -689,6 +710,7 @@ export async function handleStreamVideoFetch(
         } catch (fetchErr: any) {
           if (parentAbort?.aborted) throw fetchErr;
           if (await canUseEdgeSocketFallback(u)) {
+            retriedSocketForUrl.add(u.toString());
             const sockRes = await transport!.nodeRequestSingleAttempt!(
               u,
               reqMethod,
@@ -706,7 +728,7 @@ export async function handleStreamVideoFetch(
       };
 
       try {
-        const res = await executeSingle(hopUrl);
+        const res = await executeSingle(hopUrl, forceSocket);
         let usedUrl = hopUrl;
         try {
           if (res.finalUrl) usedUrl = new URL(res.finalUrl);
@@ -715,24 +737,42 @@ export async function handleStreamVideoFetch(
       } catch (primaryErr: any) {
         if (parentAbort?.aborted || primaryErr?.skipHttpsUpgrade) throw primaryErr;
 
-        if (hopUrl.protocol === "https:" && !/awnagk\.gviudclrb\.com/i.test(hopUrl.hostname)) {
+        if (hopUrl.protocol === "https:") {
           failedHttpsUrls.add(hopUrl.toString());
           const httpFallback = hopUrl
             .toString()
             .replace(/^https:\/\//i, "http://")
             .replace(/^(http:\/\/[^/:]+):443(?=\/|$)/i, "$1");
           const safeHttpUrlObj = await assertSafeExternalUrl(httpFallback, dnsLookup);
-          const res = await executeSingle(safeHttpUrlObj);
-          return { ...res, usedUrl: safeHttpUrlObj };
+          const alreadyFetchedNoSock =
+            fetchedNonSocketUrls.has(safeHttpUrlObj.toString()) &&
+            !retriedSocketForUrl.has(safeHttpUrlObj.toString()) &&
+            (await canUseEdgeSocketFallback(safeHttpUrlObj));
+          try {
+            const res = await executeSingle(safeHttpUrlObj, forceSocket || alreadyFetchedNoSock);
+            return { ...res, usedUrl: safeHttpUrlObj };
+          } catch (httpSamePortErr) {
+            const customHttpsPort =
+              hopUrl.port && hopUrl.port !== "443" && hopUrl.port !== "80";
+            if (customHttpsPort) {
+              const stdHttpObj = new URL(safeHttpUrlObj.toString());
+              stdHttpObj.port = "";
+              const safeStdHttp = await assertSafeExternalUrl(stdHttpObj.toString(), dnsLookup);
+              const res2 = await executeSingle(safeStdHttp, forceSocket);
+              return { ...res2, usedUrl: safeStdHttp };
+            }
+            throw httpSamePortErr;
+          }
         }
 
         const hopHost = hopUrl.hostname.replace(/^\[|\]$/g, "");
         const hopIsRawIp = detectIpVersion(hopHost) !== 0;
+        const hopHasCustomPort = Boolean(hopUrl.port) && hopUrl.port !== "80";
         const primaryErrMsg = `${primaryErr?.code || ""} ${primaryErr?.message || ""}`;
         const isUnreachableTimeout = /timed?\s*out|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/i.test(primaryErrMsg);
 
         if (hopUrl.protocol === "http:" && !/awnagk\.gviudclrb\.com/i.test(hopUrl.hostname)) {
-          if (hopIsRawIp || isUnreachableTimeout) {
+          if (hopIsRawIp || hopHasCustomPort || isUnreachableTimeout) {
             (primaryErr as any).skipHttpsUpgrade = true;
             throw primaryErr;
           }
@@ -742,7 +782,7 @@ export async function handleStreamVideoFetch(
             .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
           if (!failedHttpsUrls.has(httpsFallback)) {
             const safeHttpsUrlObj = await assertSafeExternalUrl(httpsFallback, dnsLookup);
-            const res = await executeSingle(safeHttpsUrlObj);
+            const res = await executeSingle(safeHttpsUrlObj, forceSocket);
             return { ...res, usedUrl: safeHttpsUrlObj };
           }
         }
@@ -762,6 +802,7 @@ export async function handleStreamVideoFetch(
       const reqMethod = opts.method || (isHeadRequest ? "HEAD" : "GET");
       let activeReferer = opts.referer || null;
       const failedHttpsUrls = new Set<string>();
+      const fetchedNonSocketUrls = new Set<string>();
       const retriedSocketForUrl = new Set<string>();
 
       for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -782,11 +823,13 @@ export async function handleStreamVideoFetch(
           reqMethod,
           reqHeaders,
           failedHttpsUrls,
+          fetchedNonSocketUrls,
+          retriedSocketForUrl,
           false
         );
         resp = hopResult.response;
-        const hopOriginUrl = currentUrl;
-        currentUrl = hopResult.usedUrl;
+        const effectiveHopUrl = hopResult.usedUrl;
+        currentUrl = effectiveHopUrl;
         resolvedUrl = hopResult.finalUrl || currentUrl.toString();
 
         if (resp.status >= 300 && resp.status < 400) {
@@ -800,37 +843,51 @@ export async function handleStreamVideoFetch(
           const safeLocation = location.trim().replace(/ /g, "%20");
           const nextUrlStr = new URL(safeLocation, currentUrl).toString();
           const prevOrigin = currentUrl.origin;
-          const nextUrlObj = await assertSafeExternalUrl(nextUrlStr, dnsLookup);
+          let nextUrlObj = await assertSafeExternalUrl(nextUrlStr, dnsLookup);
 
           if (nextUrlObj.protocol === "https:" && failedHttpsUrls.has(nextUrlObj.toString())) {
-            // If Cloudflare edge fetch on http:// redirected to a broken https:// URL, try raw socket once on http://
-            const hopStr = hopOriginUrl.toString();
+            // If Cloudflare edge fetch on http:// redirected to a broken https:// URL, try socket once directly on http://
+            const hopStr = effectiveHopUrl.toString();
             if (
               !hopResult.usedSocket &&
-              hopOriginUrl.protocol === "http:" &&
+              effectiveHopUrl.protocol === "http:" &&
               !retriedSocketForUrl.has(hopStr) &&
-              (await canUseEdgeSocketFallback(hopOriginUrl))
+              (await canUseEdgeSocketFallback(effectiveHopUrl))
             ) {
-              retriedSocketForUrl.add(hopStr);
               const sockHop = await fetchSingleHopWithSchemeFallback(
-                hopOriginUrl,
+                effectiveHopUrl,
                 reqMethod,
                 reqHeaders,
                 failedHttpsUrls,
+                fetchedNonSocketUrls,
+                retriedSocketForUrl,
                 true
               );
               resp = sockHop.response;
               currentUrl = sockHop.usedUrl;
               resolvedUrl = sockHop.finalUrl || currentUrl.toString();
               if (resp.status >= 300 && resp.status < 400) {
+                const sockLoc = resp.headers.get("location");
                 try {
                   await resp.body?.cancel?.();
                 } catch {}
-                throw new Error("Redirect loop to failing HTTPS upstream");
+                if (!sockLoc) {
+                  throw new Error("Too many or invalid redirects");
+                }
+                const sockNextObj = await assertSafeExternalUrl(
+                  new URL(sockLoc.trim().replace(/ /g, "%20"), currentUrl).toString(),
+                  dnsLookup
+                );
+                if (sockNextObj.protocol === "https:" && failedHttpsUrls.has(sockNextObj.toString())) {
+                  throw new Error("Redirect loop to failing HTTPS upstream");
+                }
+                nextUrlObj = sockNextObj;
+              } else {
+                break;
               }
-              break;
+            } else {
+              throw new Error("Redirect loop to failing HTTPS upstream");
             }
-            throw new Error("Redirect loop to failing HTTPS upstream");
           }
 
           currentUrl = nextUrlObj;
@@ -869,20 +926,18 @@ export async function handleStreamVideoFetch(
     } catch {}
 
     const altSchemeUrl = (() => {
-      if (isAwnagk) return "";
       try {
         const parsedTarget = new URL(targetUrl);
         const targetHost = parsedTarget.hostname.replace(/^\[|\]$/g, "");
-        if (parsedTarget.protocol === "http:" && detectIpVersion(targetHost) !== 0) {
-          return "";
+        if (parsedTarget.protocol === "http:") {
+          if (isAwnagk || detectIpVersion(targetHost) !== 0) return "";
+          if (parsedTarget.port && parsedTarget.port !== "80") return "";
+          return targetUrl.replace(/^http:\/\//i, "https://").replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
+        }
+        if (parsedTarget.protocol === "https:") {
+          return targetUrl.replace(/^https:\/\//i, "http://").replace(/^(http:\/\/[^/:]+):443(?=\/|$)/i, "$1");
         }
       } catch {}
-      if (targetUrl.startsWith("http://")) {
-        return targetUrl.replace(/^http:\/\//i, "https://").replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
-      }
-      if (targetUrl.startsWith("https://")) {
-        return targetUrl.replace(/^https:\/\//i, "http://").replace(/^(http:\/\/[^/:]+):443(?=\/|$)/i, "$1");
-      }
       return "";
     })();
 

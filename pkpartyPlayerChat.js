@@ -552,21 +552,19 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
 
   const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
   const isAwnagk = /awnagk\.gviudclrb\.com/i.test(normalized);
+  const isRawIp = /^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|$)/i.test(normalized);
+  const hasCustomPort = /^https?:\/\/[^/]+:\d+(?:\/|$)/i.test(normalized);
   const proxyUrl = getProxyStreamUrl(normalized, false);
   const proxyRetryUrl = getProxyStreamUrl(normalized, true);
 
   if (shouldPreferProxy(normalized)) {
     pushUnique(proxyUrl);
-    if (!isHttpsPage || normalized.startsWith('https://')) {
-      if (!isAwnagk) pushUnique(normalized);
-    }
-    if (normalized.startsWith('http://') && !isAwnagk) {
-      const upgraded = normalized
-        .replace(/^http:\/\//i, 'https://')
-        .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, '$1');
-      pushUnique(upgraded);
-    }
     pushUnique(proxyRetryUrl);
+    if (!isHttpsPage && !isAwnagk) {
+      pushUnique(normalized);
+    } else if (normalized.startsWith('https://') && !isAwnagk && !isRawIp && !hasCustomPort) {
+      pushUnique(normalized);
+    }
   } else {
     pushUnique(primarySrc);
     pushUnique(normalized);
@@ -794,7 +792,14 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
       videoPlayer.removeAttribute('src');
     } catch (_) {}
     showBufferingSpinner();
-    activeHls = new Hls({ enableWorker: false, lowLatencyMode: false });
+    let hlsMediaRecoverTried = false;
+    let hlsNetRecoverTried = false;
+    activeHls = new Hls({
+      enableWorker: false,
+      lowLatencyMode: false,
+      manifestLoadingTimeOut: 15000,
+      levelLoadingTimeOut: 15000
+    });
     activeHls.loadSource(hlsSrc);
     activeHls.attachMedia(videoPlayer);
     activeHls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -804,6 +809,20 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     });
     activeHls.on(Hls.Events.ERROR, async (_event, data) => {
       if (!data?.fatal || seq !== mediaLoadSeq) return;
+      if (data.type === Hls.ErrorTypes?.MEDIA_ERROR && !hlsMediaRecoverTried && activeHls) {
+        hlsMediaRecoverTried = true;
+        try {
+          activeHls.recoverMediaError();
+          return;
+        } catch (_) {}
+      }
+      if (data.type === Hls.ErrorTypes?.NETWORK_ERROR && !hlsNetRecoverTried && activeHls) {
+        hlsNetRecoverTried = true;
+        try {
+          activeHls.startLoad();
+          return;
+        } catch (_) {}
+      }
       candidateIdx += 1;
       if (candidateIdx < sourceCandidates.length) {
         mountHls(sourceCandidates[candidateIdx]);
@@ -863,7 +882,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   };
 
   const advanceCandidate = async (fromWatchdog = false) => {
-    if (seq !== mediaLoadSeq) return;
+    if (seq !== mediaLoadSeq || videoRecoveryInFlight) return;
     clearStallTimer();
     const mediaErr = videoPlayer.error;
 

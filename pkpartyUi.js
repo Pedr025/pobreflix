@@ -106,7 +106,7 @@ export function normalizeMediaStreamUrl(raw) {
     s = iframeMatch[1].trim();
   }
   s = s.replace(/<[^>]*>/g, '').trim();
-  if (/^https?%3A%2F%2F/i.test(s)) {
+  if (/https?%3A%2F%2F/i.test(s)) {
     try {
       s = decodeURIComponent(s);
     } catch (_) {}

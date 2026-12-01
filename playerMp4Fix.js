@@ -75,7 +75,7 @@ export function normalizeMediaUrl(input) {
     }
     s = s.replace(/<[^>]*>/g, '').trim();
 
-    if (/^https?%3A%2F%2F/i.test(s)) {
+    if (/https?%3A%2F%2F/i.test(s)) {
         try { s = decodeURIComponent(s); } catch (_) {}
     }
     s = s.replace(/%20(?=https?:\/\/)/gi, ' ');
@@ -131,22 +131,19 @@ function buildSourceCandidates(cleanUrl) {
 
     const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
     const isAwnagk = /awnagk\.gviudclrb\.com/i.test(cleanUrl);
+    const isRawIp = /^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|$)/i.test(cleanUrl);
+    const hasCustomPort = /^https?:\/\/[^/]+:\d+(?:\/|$)/i.test(cleanUrl);
     const proxyUrl = getProxyStreamUrl(cleanUrl, false);
     const proxyRetryUrl = getProxyStreamUrl(cleanUrl, true);
 
     if (shouldPreferProxy(cleanUrl)) {
         pushUnique(proxyUrl);
-        if (!isHttpsPage || cleanUrl.startsWith('https://')) {
-            if (!isAwnagk) pushUnique(cleanUrl);
-        }
-        if (cleanUrl.startsWith('http://') && !isAwnagk) {
-            pushUnique(
-                cleanUrl
-                    .replace(/^http:\/\//i, 'https://')
-                    .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, '$1')
-            );
-        }
         pushUnique(proxyRetryUrl);
+        if (!isHttpsPage && !isAwnagk) {
+            pushUnique(cleanUrl);
+        } else if (cleanUrl.startsWith('https://') && !isAwnagk && !isRawIp && !hasCustomPort) {
+            pushUnique(cleanUrl);
+        }
     } else {
         pushUnique(cleanUrl);
         pushUnique(proxyUrl);
@@ -406,11 +403,13 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             videoEl.removeAttribute('src');
         } catch (_) {}
         showSpinner();
+        let hlsMediaRecoverTried = false;
+        let hlsNetRecoverTried = false;
         activeHls = new Hls({
             enableWorker: false,
             lowLatencyMode: false,
-            manifestLoadingTimeOut: 12000,
-            levelLoadingTimeOut: 12000
+            manifestLoadingTimeOut: 15000,
+            levelLoadingTimeOut: 15000
         });
         activeHls.loadSource(hlsSrc);
         activeHls.attachMedia(videoEl);
@@ -421,6 +420,20 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         });
         activeHls.on(Hls.Events.ERROR, (_ev, data) => {
             if (!data?.fatal || seq !== playerLoadSeq) return;
+            if (data.type === Hls.ErrorTypes?.MEDIA_ERROR && !hlsMediaRecoverTried && activeHls) {
+                hlsMediaRecoverTried = true;
+                try {
+                    activeHls.recoverMediaError();
+                    return;
+                } catch (_) {}
+            }
+            if (data.type === Hls.ErrorTypes?.NETWORK_ERROR && !hlsNetRecoverTried && activeHls) {
+                hlsNetRecoverTried = true;
+                try {
+                    activeHls.startLoad();
+                    return;
+                } catch (_) {}
+            }
             if (candidateIdx + 1 < candidates.length) {
                 candidateIdx += 1;
                 mountHls(candidates[candidateIdx]);
@@ -599,6 +612,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         showSpinner();
         probeStreamKind(getProxyStreamUrl(cleanUrl, false)).then(async (kind) => {
             if (seq !== playerLoadSeq) return;
+            if (kind === 'hls' && (await mountHls(getProxyStreamUrl(cleanUrl, false)))) return;
             if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind))) return;
             mountNativeUrl(candidates[0]);
         });
