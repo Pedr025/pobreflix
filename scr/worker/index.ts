@@ -2,7 +2,7 @@ import http from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { httpServerHandler } from "cloudflare:node";
 import { createApiApp } from "../../serverApp.js";
-import { handleStreamVideoFetch } from "../../streamVideoProxy.js";
+import { handleWorkerStreamVideoFetch } from "../../nodeVideoTransport.js";
 import { createDurableObjectTvCastStore, TvCastRegistry, TvCastSession, type TvCastEnv } from "./tvCastDO.js";
 
 export { TvCastRegistry, TvCastSession };
@@ -77,7 +77,7 @@ export default {
 
     // 2. Native Web Streaming Proxy (GET/HEAD/OPTIONS, HTTP Range, 206 Partial Content, zero full-file buffering)
     if (lowerPath === "/api/stream-video") {
-      return handleStreamVideoFetch(request);
+      return handleWorkerStreamVideoFetch(request);
     }
 
     // 3. Real-time TV Cast SSE Stream -> routed straight to the pairCode Durable Object

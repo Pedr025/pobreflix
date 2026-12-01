@@ -2,8 +2,8 @@ import express from "express";
 import { AccessToken } from "livekit-server-sdk";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
-import { handleStreamVideoRequest } from "./streamVideoProxy.js";
-import { createLocalMemoryTvCastStore, type TvCastStore } from "./src/tvCastStore.js";
+import { handleStreamVideoRequest } from "./nodeVideoTransport.ts";
+import { createLocalMemoryTvCastStore, type TvCastStore } from "./src/tvCastStore.ts";
 
 export interface ApiAppOptions {
   tvCastStore?: TvCastStore;
