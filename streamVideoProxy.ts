@@ -3,6 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import dns from "node:dns/promises";
 import net from "node:net";
+import crypto from "node:crypto";
 import { Readable } from "node:stream";
 
 function isCloudflareWorkersRuntime(): boolean {
@@ -55,46 +56,68 @@ function isPrivateOrBlockedIp(ipRaw: string): boolean {
   return true;
 }
 
-async function resolveHostAddresses(host: string): Promise<string[]> {
-  try {
-    const records = await dns.lookup(host, { all: true, verbatim: true });
-    if (Array.isArray(records) && records.length > 0) {
-      return records.map((r) => r.address).filter(Boolean);
-    }
-  } catch (err: any) {
-    const code = String(err?.code || "");
-    const msg = String(err?.message || "");
-    const shouldFallbackDoh =
-      code === "ERR_NOT_IMPLEMENTED" ||
-      /not implemented|unsupported/i.test(msg);
-    if (!shouldFallbackDoh) {
-      throw err;
-    }
-  }
+const DNS_CACHE_TTL_MS = 45_000;
+const DNS_CACHE_MAX = 400;
+const dnsResolutionCache = new Map<string, { addresses: string[]; expiresAt: number }>();
 
-  // Fallback via DNS-over-HTTPS (Cloudflare Workers compatible)
-  const [aRes, aaaaRes] = await Promise.allSettled([
-    fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, {
-      headers: { Accept: "application/dns-json" }
-    }),
-    fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=AAAA`, {
-      headers: { Accept: "application/dns-json" }
-    })
-  ]);
+async function queryDohHost(host: string): Promise<string[]> {
+  const endpoints = [
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`,
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=AAAA`,
+    `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`
+  ];
+  const results = await Promise.allSettled(
+    endpoints.map((u) =>
+      fetch(u, {
+        headers: { Accept: "application/dns-json" }
+      })
+    )
+  );
 
   const addresses: string[] = [];
-  for (const settled of [aRes, aaaaRes]) {
+  for (const settled of results) {
     if (settled.status !== "fulfilled" || !settled.value.ok) continue;
     try {
       const json: any = await settled.value.json();
       for (const ans of json?.Answer || []) {
         if ((ans?.type === 1 || ans?.type === 28) && typeof ans?.data === "string" && net.isIP(ans.data)) {
-          addresses.push(ans.data);
+          if (!addresses.includes(ans.data)) addresses.push(ans.data);
         }
       }
     } catch {
       // ignore malformed record
     }
+  }
+  return addresses;
+}
+
+async function resolveHostAddresses(host: string): Promise<string[]> {
+  const now = Date.now();
+  const cached = dnsResolutionCache.get(host);
+  if (cached && cached.expiresAt > now) {
+    return cached.addresses;
+  }
+
+  let addresses: string[] = [];
+  try {
+    const records = await dns.lookup(host, { all: true, verbatim: true });
+    if (Array.isArray(records) && records.length > 0) {
+      addresses = records.map((r) => r.address).filter(Boolean);
+    }
+  } catch {
+    // Fall back to DNS-over-HTTPS (handles Cloudflare Workers & transient local resolver issues)
+  }
+
+  if (addresses.length === 0) {
+    addresses = await queryDohHost(host);
+  }
+
+  if (addresses.length > 0) {
+    if (dnsResolutionCache.size >= DNS_CACHE_MAX) {
+      const firstKey = dnsResolutionCache.keys().next().value;
+      if (firstKey) dnsResolutionCache.delete(firstKey);
+    }
+    dnsResolutionCache.set(host, { addresses, expiresAt: now + DNS_CACHE_TTL_MS });
   }
   return addresses;
 }
@@ -246,14 +269,16 @@ function normalizeProxyTargetUrl(input: string): string {
     s = urlMatch[0];
   } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
     s = `http://${s}`;
-  } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts)(?:[?#].*)?$/i.test(s)) {
+  } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
+    s = `http://${s}`;
+  } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
+    s = `http://${s}`;
+  } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|mkv|flv)(?:[?#].*)?$/i.test(s)) {
     s = `https://${s}`;
   }
   s = s.replace(/(?:%22|%27|%0A|%0D|["',;])+$/gi, "").trim();
   if (/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?\b/i.test(s)) {
     s = s.replace(/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?/i, "http://awnagk.gviudclrb.com");
-  } else if (/^https?:\/\/fcoidok\.cisantkdh\.com(?::\d+)?\b/i.test(s)) {
-    s = s.replace(/^https?:\/\/fcoidok\.cisantkdh\.com(?::\d+)?/i, "https://fcoidok.cisantkdh.com");
   } else {
     s = s.replace(/^(http:\/\/[^/:]+):80(?=\/|$)/i, "$1");
     s = s.replace(/^(https:\/\/[^/:]+):443(?=\/|$)/i, "$1");
@@ -287,31 +312,82 @@ function rewriteM3u8Manifest(manifestText: string, baseManifestUrl: string): str
     .join("\n");
 }
 
+let cachedHttpAgent: http.Agent | null = null;
 let cachedInsecureAgent: https.Agent | null = null;
+let cachedLegacyInsecureAgent: https.Agent | null = null;
+
+function getHttpAgent(): http.Agent {
+  if (!cachedHttpAgent) {
+    cachedHttpAgent = new http.Agent({ keepAlive: false });
+  }
+  return cachedHttpAgent;
+}
+
 function getInsecureHttpsAgent(): https.Agent {
   if (!cachedInsecureAgent) {
-    cachedInsecureAgent = new https.Agent({ rejectUnauthorized: false, keepAlive: true });
+    cachedInsecureAgent = new https.Agent({
+      rejectUnauthorized: false,
+      checkServerIdentity: () => undefined,
+      keepAlive: false
+    });
   }
   return cachedInsecureAgent;
 }
 
-function nodeFetchSingleHop(
+function getLegacyInsecureHttpsAgent(): https.Agent {
+  if (!cachedLegacyInsecureAgent) {
+    const legacyFlag = (crypto as any)?.constants?.SSL_OP_LEGACY_SERVER_CONNECT || 0;
+    const unsafeRenegotiation = (crypto as any)?.constants?.SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION || 0;
+    cachedLegacyInsecureAgent = new https.Agent({
+      rejectUnauthorized: false,
+      checkServerIdentity: () => undefined,
+      keepAlive: false,
+      minVersion: "TLSv1",
+      ciphers: "DEFAULT:@SECLEVEL=0",
+      secureOptions: legacyFlag | unsafeRenegotiation
+    });
+  }
+  return cachedLegacyInsecureAgent;
+}
+
+function isTlsHandshakeError(err: any): boolean {
+  const combined = `${err?.code || ""} ${err?.cause?.code || ""} ${err?.message || ""} ${err?.cause?.message || ""}`;
+  return /(ERR_SSL|ERR_TLS|EPROTO|UNABLE_TO_VERIFY|SELF_SIGNED|CERT_|DEPTH_ZERO|HOSTNAME_MISMATCH|ALPN|HANDSHAKE|CIPHER|WRONG_VERSION|UNSUPPORTED_PROTOCOL|DH_KEY)/i.test(
+    combined
+  );
+}
+
+function nodeRequestSingleAttempt(
   target: URL,
   method: string,
   reqHeaders: Record<string, string>,
-  signal: AbortSignal,
-  timeoutMs: number
+  parentAbort: AbortSignal | undefined,
+  timeoutMs: number,
+  opts: { useLegacyTls?: boolean; forceIpv4?: boolean } = {}
 ): Promise<{ response: Response; finalUrl: string }> {
   return new Promise((resolve, reject) => {
-    if (signal.aborted) {
+    if (parentAbort?.aborted) {
       return reject(new DOMException("Aborted", "AbortError"));
     }
+
     const isHttps = target.protocol === "https:";
     const mod = isHttps ? https : http;
     let settled = false;
     let upstreamReq: http.ClientRequest | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-    const onAbort = () => {
+    const cleanupConnect = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (parentAbort) {
+        parentAbort.removeEventListener("abort", onParentAbort);
+      }
+    };
+
+    const onParentAbort = () => {
+      cleanupConnect();
       if (!settled) {
         settled = true;
         try {
@@ -320,71 +396,98 @@ function nodeFetchSingleHop(
         reject(new DOMException("Aborted", "AbortError"));
       }
     };
-    signal.addEventListener("abort", onAbort, { once: true });
+    if (parentAbort) {
+      parentAbort.addEventListener("abort", onParentAbort, { once: true });
+    }
 
-    upstreamReq = mod.request(
-      target,
-      {
-        method,
-        headers: reqHeaders,
-        insecureHTTPParser: true,
-        ...(isHttps ? { agent: getInsecureHttpsAgent(), rejectUnauthorized: false } : {})
-      },
-      (incoming) => {
-        signal.removeEventListener("abort", onAbort);
-        try {
-          upstreamReq?.setTimeout(0);
-        } catch {}
-        if (settled) {
-          incoming.destroy();
-          return;
-        }
-        settled = true;
-
-        const onStreamAbort = () => {
-          try {
-            incoming.destroy();
-          } catch {}
-        };
-        if (signal.aborted) {
-          onStreamAbort();
-        } else {
-          signal.addEventListener("abort", onStreamAbort, { once: true });
-          incoming.once("close", () => signal.removeEventListener("abort", onStreamAbort));
-        }
-
-        const headers = new Headers();
-        for (const [k, v] of Object.entries(incoming.headers)) {
-          if (v === undefined) continue;
-          if (Array.isArray(v)) {
-            v.forEach((item) => headers.append(k, item));
-          } else {
-            headers.set(k, v);
-          }
-        }
-
-        const status = incoming.statusCode || 502;
-        if (method === "HEAD" || (status >= 300 && status < 400) || status === 204 || status === 304) {
-          incoming.resume();
-          resolve({
-            response: new Response(null, { status, headers }),
-            finalUrl: target.toString()
-          });
-          return;
-        }
-
-        const webStream = Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
-        resolve({
-          response: new Response(webStream, { status, headers }),
-          finalUrl: target.toString()
-        });
-      }
-    );
-
-    upstreamReq.setTimeout(timeoutMs, () => {
-      signal.removeEventListener("abort", onAbort);
+    timer = setTimeout(() => {
       if (!settled) {
         settled = true;
+        cleanupConnect();
+        const timeoutErr = new Error("Upstream connect timeout");
+        try {
+          upstreamReq?.destroy(timeoutErr);
+        } catch {}
+        reject(timeoutErr);
+      }
+    }, timeoutMs);
+
+    const agent = isHttps
+      ? opts.useLegacyTls
+        ? getLegacyInsecureHttpsAgent()
+        : getInsecureHttpsAgent()
+      : getHttpAgent();
+
+    const hostname = target.hostname.replace(/^\[|\]$/g, "");
+    const requestOptions: https.RequestOptions = {
+      method,
+      headers: reqHeaders,
+      insecureHTTPParser: true,
+      agent,
+      ...(opts.forceIpv4 ? { family: 4 } : {}),
+      ...(isHttps
+        ? {
+            rejectUnauthorized: false,
+            checkServerIdentity: () => undefined,
+            ...(net.isIP(hostname) ? { servername: undefined } : {})
+          }
+        : {})
+    };
+
+    upstreamReq = mod.request(target, requestOptions, (incoming) => {
+      cleanupConnect();
+      try {
+        upstreamReq?.setTimeout(0);
+      } catch {}
+      if (settled) {
+        incoming.destroy();
+        return;
+      }
+      settled = true;
+
+      const onStreamAbort = () => {
+        try {
+          incoming.destroy();
+        } catch {}
+      };
+      if (parentAbort?.aborted) {
+        onStreamAbort();
+      } else if (parentAbort) {
+        parentAbort.addEventListener("abort", onStreamAbort, { once: true });
+        incoming.once("close", () => parentAbort.removeEventListener("abort", onStreamAbort));
+      }
+
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(incoming.headers)) {
+        if (v === undefined) continue;
+        if (Array.isArray(v)) {
+          v.forEach((item) => headers.append(k, item));
+        } else {
+          headers.set(k, v);
+        }
+      }
+
+      const status = incoming.statusCode || 502;
+      if (method === "HEAD" || (status >= 300 && status < 400) || status === 204 || status === 304) {
+        incoming.resume();
+        resolve({
+          response: new Response(null, { status, headers }),
+          finalUrl: target.toString()
+        });
+        return;
+      }
+
+      const webStream = Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
+      resolve({
+        response: new Response(webStream, { status, headers }),
+        finalUrl: target.toString()
+      });
+    });
+
+    upstreamReq.setTimeout(timeoutMs, () => {
+      if (!settled) {
+        settled = true;
+        cleanupConnect();
         const timeoutErr = new Error("Upstream socket timeout");
         try {
           upstreamReq?.destroy(timeoutErr);
@@ -394,7 +497,7 @@ function nodeFetchSingleHop(
     });
 
     upstreamReq.on("error", (err) => {
-      signal.removeEventListener("abort", onAbort);
+      cleanupConnect();
       if (!settled) {
         settled = true;
         reject(err);
@@ -403,6 +506,44 @@ function nodeFetchSingleHop(
 
     upstreamReq.end();
   });
+}
+
+async function nodeFetchSingleHop(
+  target: URL,
+  method: string,
+  reqHeaders: Record<string, string>,
+  parentAbort: AbortSignal | undefined,
+  timeoutMs: number
+): Promise<{ response: Response; finalUrl: string }> {
+  try {
+    return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, timeoutMs);
+  } catch (err: any) {
+    if (parentAbort?.aborted) throw err;
+
+    // 1. Retry HTTPS with permissive legacy TLS ciphers/versions if handshake failed
+    if (target.protocol === "https:" && isTlsHandshakeError(err)) {
+      try {
+        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, timeoutMs, {
+          useLegacyTls: true
+        });
+      } catch (legacyErr: any) {
+        if (parentAbort?.aborted) throw legacyErr;
+        err = legacyErr;
+      }
+    }
+
+    // 2. Retry with forced IPv4 if dual-stack / IPv6 stalled or refused
+    const code = String(err?.code || "");
+    const msg = String(err?.message || "");
+    if (/ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNRESET|ECONNREFUSED|timeout/i.test(`${code} ${msg}`)) {
+      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 9000), {
+        useLegacyTls: target.protocol === "https:",
+        forceIpv4: true
+      });
+    }
+
+    throw err;
+  }
 }
 
 /**
@@ -460,6 +601,63 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
       }
     }
 
+    const fetchSingleHopWithSchemeFallback = async (
+      hopUrl: URL,
+      reqMethod: string,
+      reqHeaders: Record<string, string>,
+      failedHttpsUrls: Set<string>
+    ): Promise<{ response: Response; finalUrl: string; usedUrl: URL }> => {
+      const executeSingle = async (u: URL): Promise<{ response: Response; finalUrl: string }> => {
+        if (!inWorkers) {
+          return await nodeFetchSingleHop(u, reqMethod, reqHeaders, parentAbort, UPSTREAM_TIMEOUT_MS);
+        }
+        const linked = createLinkedTimeoutSignal(parentAbort, UPSTREAM_TIMEOUT_MS);
+        try {
+          const r = await fetch(u.toString(), {
+            method: reqMethod,
+            headers: reqHeaders,
+            redirect: "manual",
+            signal: linked.signal
+          });
+          return { response: r, finalUrl: u.toString() };
+        } finally {
+          linked.cleanup();
+        }
+      };
+
+      try {
+        const res = await executeSingle(hopUrl);
+        return { ...res, usedUrl: hopUrl };
+      } catch (primaryErr: any) {
+        if (parentAbort?.aborted) throw primaryErr;
+
+        if (hopUrl.protocol === "https:" && !/awnagk\.gviudclrb\.com/i.test(hopUrl.hostname)) {
+          failedHttpsUrls.add(hopUrl.toString());
+          const httpFallback = hopUrl
+            .toString()
+            .replace(/^https:\/\//i, "http://")
+            .replace(/^(http:\/\/[^/:]+):443(?=\/|$)/i, "$1");
+          const safeHttpUrlObj = await assertSafeExternalUrl(httpFallback);
+          const res = await executeSingle(safeHttpUrlObj);
+          return { ...res, usedUrl: safeHttpUrlObj };
+        }
+
+        if (hopUrl.protocol === "http:" && !/awnagk\.gviudclrb\.com/i.test(hopUrl.hostname)) {
+          const httpsFallback = hopUrl
+            .toString()
+            .replace(/^http:\/\//i, "https://")
+            .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
+          if (!failedHttpsUrls.has(httpsFallback)) {
+            const safeHttpsUrlObj = await assertSafeExternalUrl(httpsFallback);
+            const res = await executeSingle(safeHttpsUrlObj);
+            return { ...res, usedUrl: safeHttpsUrlObj };
+          }
+        }
+
+        throw primaryErr;
+      }
+    };
+
     const fetchWithRedirects = async (
       startUrl: string,
       opts: { referer?: string | null; method?: string; range?: string | null; userAgent?: string } = {}
@@ -470,6 +668,7 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
       const maxRedirects = 6;
       const reqMethod = opts.method || (isHeadRequest ? "HEAD" : "GET");
       let activeReferer = opts.referer || null;
+      const failedHttpsUrls = new Set<string>();
 
       for (let hop = 0; hop <= maxRedirects; hop++) {
         const reqHeaders: Record<string, string> = {
@@ -484,70 +683,15 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
           reqHeaders["Range"] = opts.range;
         }
 
-        const linked = createLinkedTimeoutSignal(parentAbort, UPSTREAM_TIMEOUT_MS);
-
-        try {
-          resp = await fetch(currentUrl.toString(), {
-            method: reqMethod,
-            headers: reqHeaders,
-            redirect: "manual",
-            signal: linked.signal
-          });
-          resolvedUrl = currentUrl.toString();
-        } catch (fetchErr: any) {
-          if (parentAbort?.aborted) {
-            throw fetchErr;
-          }
-          if (!inWorkers) {
-            const errCode = String(fetchErr?.cause?.code || fetchErr?.code || "");
-            const causeMsg = String(fetchErr?.cause?.message || "");
-            const errMsg = String(fetchErr?.message || "");
-            const combinedErr = `${errCode} ${causeMsg} ${errMsg}`;
-            const canRetryNodeHttp =
-              currentUrl.protocol === "https:" ||
-              /(HPE_|UND_ERR|EPROTO|ECONNRESET|ETIMEDOUT|CERT_|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|DEPTH_ZERO|HOSTNAME_MISMATCH|ALPN|EPIPE|socket hang up|fetch failed)/i.test(
-                combinedErr
-              );
-            if (canRetryNodeHttp) {
-              try {
-                const nodeRes = await nodeFetchSingleHop(
-                  currentUrl,
-                  reqMethod,
-                  reqHeaders,
-                  linked.signal,
-                  UPSTREAM_TIMEOUT_MS
-                );
-                resp = nodeRes.response;
-                resolvedUrl = nodeRes.finalUrl;
-              } catch (nodeErr) {
-                if (currentUrl.protocol === "https:" && !/awnagk\.gviudclrb\.com/i.test(currentUrl.hostname)) {
-                  const httpFallback = currentUrl
-                    .toString()
-                    .replace(/^https:\/\//i, "http://")
-                    .replace(/^(http:\/\/[^/:]+):443(?=\/|$)/i, "$1");
-                  currentUrl = await assertSafeExternalUrl(httpFallback);
-                  const nodeHttpRes = await nodeFetchSingleHop(
-                    currentUrl,
-                    reqMethod,
-                    reqHeaders,
-                    linked.signal,
-                    UPSTREAM_TIMEOUT_MS
-                  );
-                  resp = nodeHttpRes.response;
-                  resolvedUrl = nodeHttpRes.finalUrl;
-                } else {
-                  throw nodeErr;
-                }
-              }
-            } else {
-              throw fetchErr;
-            }
-          } else {
-            throw fetchErr;
-          }
-        } finally {
-          linked.cleanup();
-        }
+        const hopResult = await fetchSingleHopWithSchemeFallback(
+          currentUrl,
+          reqMethod,
+          reqHeaders,
+          failedHttpsUrls
+        );
+        resp = hopResult.response;
+        currentUrl = hopResult.usedUrl;
+        resolvedUrl = hopResult.finalUrl || currentUrl.toString();
 
         if (resp.status >= 300 && resp.status < 400) {
           const location = resp.headers.get("location");
@@ -561,6 +705,12 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
           const nextUrlStr = new URL(safeLocation, currentUrl).toString();
           const prevOrigin = currentUrl.origin;
           currentUrl = await assertSafeExternalUrl(nextUrlStr);
+
+          // Avoid infinite http -> https redirect loop if that HTTPS URL already failed SSL/TLS on this request
+          if (currentUrl.protocol === "https:" && failedHttpsUrls.has(currentUrl.toString())) {
+            throw new Error("Redirect loop to failing HTTPS upstream");
+          }
+
           resolvedUrl = currentUrl.toString();
           if (currentUrl.origin !== prevOrigin && !/redetoons\./i.test(currentUrl.hostname)) {
             activeReferer = null;
@@ -699,9 +849,11 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
     let response: Response | null = null;
     let resolvedFinalUrl = targetUrl;
     let lastHtmlResponse = false;
+    const unreachableAttemptUrls = new Set<string>();
 
     for (const attempt of attempts) {
       if (parentAbort?.aborted) break;
+      if (unreachableAttemptUrls.has(attempt.url)) continue;
       try {
         const { response: candidate, finalUrl } = await fetchWithRedirects(attempt.url, attempt);
         if (isAcceptableResponse(candidate)) {
@@ -741,6 +893,8 @@ export async function handleStreamVideoFetch(request: Request): Promise<Response
         if (/inválida|bloquead|não permitid|resolver/i.test(errMsg)) {
           throw attemptErr;
         }
+        // Network/TLS unreachable on this URL: skip remaining header permutations of the same URL and jump straight to altSchemeUrl
+        unreachableAttemptUrls.add(attempt.url);
       }
     }
 

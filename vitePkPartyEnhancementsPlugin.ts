@@ -315,7 +315,13 @@ export function pkPkPartyEnhancementsPlugin() {
           `<div id="mobileChatWallpaper" aria-hidden="true"></div>\n                    <!-- Overlay for main chat when side chat is open -->`
         );
 
-        // 8. Add #leavePartyConfirmModal and pkpartyEnhancements module before </body>
+        // 8. Allow schemeless IP/port URLs in #customUrlInput
+        out = out.replace(
+          'id="customUrlInput" type="url"',
+          'id="customUrlInput" type="text" inputmode="url"'
+        );
+
+        // 9. Add #leavePartyConfirmModal and pkpartyEnhancements module before </body>
         out = out.replace('</body>', `${leavePartyModalHtml}\n</body>`);
 
         return out;

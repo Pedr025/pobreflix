@@ -138,7 +138,7 @@
   </main>
 
   <script type="module">
-    
+    import './src/index.css';
     import Hls from 'hls.js';
     import mpegts from 'mpegts.js';
     import { extractSrcIfIframe, formatEmbedUrl } from './supabaseClient.js';
@@ -305,7 +305,9 @@
           videoEl.muted = true;
           await videoEl.play();
           tvUnmuteBtn?.classList.remove('hidden');
-        } catch (_) {}
+        } catch (_) {
+          tvUnmuteBtn?.classList.remove('hidden');
+        }
       }
     }
 
@@ -339,7 +341,7 @@
       const isDirect = mediaState.player_type === 'html5' || isDirectStreamUrl(cleanUrl);
       const isYoutube = !isDirect && (mediaState.player_type === 'youtube' || cleanUrl.includes('youtube.com') || cleanUrl.includes('youtu.be'));
 
-      if (isDirect && window.location.protocol === 'https:' && cleanUrl.startsWith('http://') && !cleanUrl.includes('/api/stream-video')) {
+      if (isDirect && /^https?:\/\//i.test(cleanUrl) && !cleanUrl.includes('/api/stream-video')) {
         cleanUrl = `/api/stream-video?url=${encodeURIComponent(rawOriginal)}`;
       }
 
@@ -468,6 +470,7 @@
                 }
               };
               tvNativeVideo.src = srcToLoad;
+              tvNativeVideo.load();
               const onMeta = () => {
                 if (targetPos > 1) {
                   try { tvNativeVideo.currentTime = targetPos; } catch (_) {}

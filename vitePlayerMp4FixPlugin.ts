@@ -265,10 +265,7 @@ export function pkPlayerMp4FixPlugin() {
                         showToast
                     });
                 } else {
-                    const needsEmergencyProxy =
-                        /^http:\\/\\//i.test(streamUrl) ||
-                        /:\\d{2,5}(?:\\/|$)/.test(streamUrl.replace(/^https?:\\/\\//i, '')) ||
-                        /awnagk\\.gviudclrb\\.com|fcoidok\\.cisantkdh\\.com|^\\s*https?:\\/\\/\\d{1,3}(?:\\.\\d{1,3}){3}/i.test(streamUrl);
+                    const needsEmergencyProxy = /^https?:\\/\\//i.test(streamUrl) && !streamUrl.includes('/api/stream-video');
                     video.src = needsEmergencyProxy
                         ? \`/api/stream-video?url=\${encodeURIComponent(streamUrl)}\`
                         : streamUrl;

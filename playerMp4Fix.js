@@ -78,11 +78,16 @@ export function normalizeMediaUrl(input) {
     if (/^https?%3A%2F%2F/i.test(s)) {
         try { s = decodeURIComponent(s); } catch (_) {}
     }
+    s = s.replace(/%20(?=https?:\/\/)/gi, ' ');
 
     const urlMatch = s.match(/https?:\/\/[^\s"'<>\\]+/i);
     if (urlMatch?.[0]) {
         s = urlMatch[0];
     } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
+        s = `http://${s}`;
+    } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
+        s = `http://${s}`;
+    } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
         s = `http://${s}`;
     } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#].*)?$/i.test(s)) {
         s = `https://${s}`;
@@ -113,15 +118,9 @@ function getProxyStreamUrl(rawUrl, cacheBust = false) {
 function shouldPreferProxy(cleanUrl) {
     if (!cleanUrl) return false;
     if (cleanUrl.includes('/api/stream-video')) return true;
-    // Any non-SSL http:// link (blocked by Mixed Content or upgraded to broken SSL on HTTPS)
-    if (/^http:\/\//i.test(cleanUrl)) return true;
-    // Non-standard ports frequently lack valid SSL or block direct browser access
-    if (/:\d{2,5}(?:\/|$)/.test(cleanUrl.replace(/^https?:\/\//i, ''))) return true;
-    // Hosts with known invalid/mismatched SSL certs or strict hotlink/CORS requirements
-    if (/awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com|^\s*https?:\/\/\d{1,3}(?:\.\d{1,3}){3}/i.test(cleanUrl)) {
-        return true;
-    }
-    return false;
+    // Route all external HTTP/HTTPS direct streams through /api/stream-video first so broken/missing SSL,
+    // mixed-content redirects, CORS, and Referer/Range restrictions never block playback.
+    return /^https?:\/\//i.test(cleanUrl);
 }
 
 function buildSourceCandidates(cleanUrl) {
@@ -137,13 +136,17 @@ function buildSourceCandidates(cleanUrl) {
 
     if (shouldPreferProxy(cleanUrl)) {
         pushUnique(proxyUrl);
-        pushUnique(proxyRetryUrl);
         if (!isHttpsPage || cleanUrl.startsWith('https://')) {
             if (!isAwnagk) pushUnique(cleanUrl);
         }
         if (cleanUrl.startsWith('http://') && !isAwnagk) {
-            pushUnique(cleanUrl.replace(/^http:\/\//i, 'https://'));
+            pushUnique(
+                cleanUrl
+                    .replace(/^http:\/\//i, 'https://')
+                    .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, '$1')
+            );
         }
+        pushUnique(proxyRetryUrl);
     } else {
         pushUnique(cleanUrl);
         pushUnique(proxyUrl);
@@ -381,7 +384,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         clearStallTimer();
         const isDirectAttempt = !String(src || '').includes('/api/stream-video');
         const hasFallback = candidateIdx + 1 < candidates.length;
-        const waitMs = isDirectAttempt && hasFallback ? 6500 : hasFallback ? 12000 : 16000;
+        const waitMs = hasFallback ? (isDirectAttempt ? 4500 : 7500) : 15000;
         activeStallTimer = setTimeout(() => {
             if (seq !== playerLoadSeq) return;
             if (videoEl.readyState === 0 && !videoEl.error) {

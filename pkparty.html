@@ -1389,7 +1389,7 @@
                         </button>
                         <div class="nf-dropdown-menu left-align" role="menu">
                             <a href="catalogo.html" class="nf-dropdown-item"><i class="fas fa-th-large"></i> Catálogo Completo</a>
-                            <a href="index.html" class="nf-dropdown-item"><i class="fas fa-tv"></i> <span>Canais ao Vivo</span></a>
+                            <a href="canais.html" class="nf-dropdown-item"><i class="fas fa-tv"></i> <span>Canais ao Vivo</span></a>
                             <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
                             <a href="amigos.html" class="nf-dropdown-item"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
                         </div>
@@ -2893,7 +2893,18 @@
         import { initPetWatchTracker } from "./mascoteService.js";
         import { voiceChat } from "./voiceChat.js";
         import { enforceProtectedAppPage, forceSignOutAndRedirect, markProfileGatePassed } from "./authGuard.js";
-        
+        import pkPartyHeroImg from "/src/assets/images/pkparty_cinema_hero_1795830111976.jpg";
+        import pkPartyDefaultCover from "/src/assets/images/pkparty_default_cover_1795830112143.jpg";
+
+        const pkPartyHeroBackdropEl = document.getElementById("pkPartyHeroBackdrop");
+        if (pkPartyHeroBackdropEl && pkPartyHeroImg) {
+            pkPartyHeroBackdropEl.style.backgroundImage = `url("${pkPartyHeroImg}")`;
+        }
+        const userProfilePopupBgEl = document.getElementById("userProfilePopupBg");
+        if (userProfilePopupBgEl && pkPartyDefaultCover) {
+            userProfilePopupBgEl.style.backgroundImage = `url("${pkPartyDefaultCover}")`;
+        }
+
         // Global Voice Chat Reference
         voiceChat.init(supabase);
         window.voiceChat = voiceChat;

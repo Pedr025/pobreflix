@@ -557,7 +557,6 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
 
   if (shouldPreferProxy(normalized)) {
     pushUnique(proxyUrl);
-    pushUnique(proxyRetryUrl);
     if (!isHttpsPage || normalized.startsWith('https://')) {
       if (!isAwnagk) pushUnique(normalized);
     }
@@ -567,6 +566,7 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
         .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, '$1');
       pushUnique(upgraded);
     }
+    pushUnique(proxyRetryUrl);
   } else {
     pushUnique(primarySrc);
     pushUnique(normalized);
@@ -756,16 +756,19 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   const sourceCandidates = buildVideoSourceCandidates(rawOriginalUrl, srcToLoad);
   let candidateIdx = 0;
 
-  const armMetadataWatchdog = () => {
+  const armMetadataWatchdog = (src) => {
     clearStallTimer();
+    const isDirectAttempt = !String(src || '').includes('/api/stream-video');
+    const hasFallback = candidateIdx + 1 < sourceCandidates.length;
+    const waitMs = hasFallback ? (isDirectAttempt ? 4500 : 7500) : 15000;
     activeStallTimer = setTimeout(() => {
       if (seq !== mediaLoadSeq) return;
-      if (videoPlayer.readyState === 0 && candidateIdx + 1 < sourceCandidates.length) {
+      if (videoPlayer.readyState === 0) {
         advanceCandidate(true);
-      } else if (videoPlayer.readyState === 0) {
-        advanceCandidate(true);
+      } else {
+        hideBufferingSpinner();
       }
-    }, 12000);
+    }, waitMs);
   };
 
   const syncAfterMount = () => {
@@ -856,7 +859,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
       if (nextSrc.includes('_r=')) videoProxyRetryCount += 1;
       activePlaybackAttempt = null;
       showBufferingSpinner();
-      armMetadataWatchdog();
+      armMetadataWatchdog(nextSrc);
       videoPlayer.src = nextSrc;
       videoPlayer.load();
       syncAfterMount();
@@ -878,10 +881,8 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     hideBufferingSpinner();
     const playBtn = document.getElementById('playBtn');
     if (playBtn) playBtn.innerHTML = '<i class="fas fa-play text-xs"></i>';
-    if (!fromWatchdog || mediaErr) {
-      const msg = await diagnoseVideoProxyFailure(rawOriginalUrl, mediaErr);
-      showToast(msg);
-    }
+    const msg = await diagnoseVideoProxyFailure(rawOriginalUrl, mediaErr);
+    showToast(msg);
   };
 
   if (isTs && mpegts?.isSupported?.()) {
@@ -891,7 +892,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
       if (kind === 'hls' && mountHls(proxyUrl)) return;
       if ((kind === 'mpegts' || kind === 'flv') && startMpegts(kind)) return;
       const fallbackUrl = kind === 'native' ? proxyUrl : (sourceCandidates[0] || srcToLoad);
-      armMetadataWatchdog();
+      armMetadataWatchdog(fallbackUrl);
       videoPlayer.onerror = () => advanceCandidate(false);
       videoPlayer.src = fallbackUrl;
       videoPlayer.load();
@@ -905,7 +906,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   }
 
   videoPlayer.onerror = () => advanceCandidate(false);
-  armMetadataWatchdog();
+  armMetadataWatchdog(sourceCandidates[0]);
   videoPlayer.src = sourceCandidates[0];
   videoPlayer.load();
   if (isAdminNow && roomState?.is_playing !== false && !hasHostManuallyPaused && !isMobileTvRemoteMode) {

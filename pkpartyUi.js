@@ -117,7 +117,11 @@ export function normalizeMediaStreamUrl(raw) {
     s = urlMatch[0];
   } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
     s = `http://${s}`;
-  } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts)(?:[?#].*)?$/i.test(s)) {
+  } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
+    s = `http://${s}`;
+  } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
+    s = `http://${s}`;
+  } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|mkv|flv)(?:[?#].*)?$/i.test(s)) {
     s = `https://${s}`;
   }
   s = s.replace(/(?:%22|%27|%0A|%0D|["',;])+$/gi, '').trim();
@@ -133,12 +137,7 @@ export function normalizeMediaStreamUrl(raw) {
 export function shouldPreferProxy(cleanUrl) {
   if (!cleanUrl) return false;
   if (cleanUrl.includes('/api/stream-video')) return true;
-  if (/^http:\/\//i.test(cleanUrl)) return true;
-  if (/:\d{2,5}(?:\/|$)/.test(cleanUrl.replace(/^https?:\/\//i, ''))) return true;
-  if (/awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com|^\s*https?:\/\/\d{1,3}(?:\.\d{1,3}){3}/i.test(cleanUrl)) {
-    return true;
-  }
-  return false;
+  return /^https?:\/\//i.test(cleanUrl);
 }
 
 export function getMediaUrl(item) {
