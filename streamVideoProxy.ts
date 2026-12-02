@@ -417,7 +417,7 @@ function normalizeProxyTargetUrl(input: string): string {
   } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|mkv|flv)(?:[?#].*)?$/i.test(s)) {
     s = `https://${s}`;
   }
-  s = s.replace(/(?:%22|%27|%0A|%0D|["',;])+$/gi, "").trim();
+  s = s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, "").trim();
   if (/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?\b/i.test(s)) {
     s = s.replace(/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?/i, "http://awnagk.gviudclrb.com");
   } else {
@@ -540,7 +540,7 @@ export async function handleStreamVideoFetch(
     }
 
     const canUseEdgeSocketFallback = async (u: URL): Promise<boolean> => {
-      if (!transport?.nodeRequestSingleAttempt || u.protocol === "https:") {
+      if (inEdgeRuntime || !transport?.nodeRequestSingleAttempt || u.protocol === "https:") {
         return false;
       }
       try {
@@ -572,9 +572,20 @@ export async function handleStreamVideoFetch(
             signal: linked.signal
           };
           if (inEdgeRuntime) {
-            fetchOpts.cf = { cacheTtl: 0, cacheEverything: false };
+            fetchOpts.cache = "no-store";
           }
-          const r = await fetch(u.toString(), fetchOpts);
+          let r: Response;
+          try {
+            r = await fetch(u.toString(), fetchOpts);
+          } catch (cacheOptErr: any) {
+            if (inEdgeRuntime && fetchOpts.cache && cacheOptErr instanceof TypeError) {
+              delete fetchOpts.cache;
+              fetchOpts.cf = { cacheTtl: 0, cacheEverything: false };
+              r = await fetch(u.toString(), fetchOpts);
+            } else {
+              throw cacheOptErr;
+            }
+          }
           return { response: r, finalUrl: u.toString() };
         } catch (err: any) {
           if (linked.didTimeOut() && !parentAbort?.aborted) {
@@ -603,8 +614,9 @@ export async function handleStreamVideoFetch(
           Boolean(u.port) &&
           !((u.protocol === "http:" && u.port === "80") || (u.protocol === "https:" && u.port === "443"));
 
-        // Cloudflare edge fetch() rejects raw IPs (Error 1003) & non-standard ports; use socket transport directly when available.
+        // Node runtime raw IP / non-standard port socket fallback
         if (
+          !inEdgeRuntime &&
           u.protocol === "http:" &&
           (forceSockOverride || isRawIp || hasNonStandardPort) &&
           transport?.nodeRequestSingleAttempt
@@ -698,10 +710,14 @@ export async function handleStreamVideoFetch(
                     } catch {}
                     return { ...httpsRes, finalUrl: safeHttpsObj.toString(), usedSocket: false };
                   }
+                  failedHttpsUrls.add(httpsCand);
+                  failedHttpsUrls.add(safeHttpsObj.toString());
                   try {
                     await httpsRes.response.body?.cancel?.();
                   } catch {}
-                } catch {}
+                } catch {
+                  failedHttpsUrls.add(httpsCand);
+                }
               }
             }
           }
@@ -782,8 +798,14 @@ export async function handleStreamVideoFetch(
             .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
           if (!failedHttpsUrls.has(httpsFallback)) {
             const safeHttpsUrlObj = await assertSafeExternalUrl(httpsFallback, dnsLookup);
-            const res = await executeSingle(safeHttpsUrlObj, forceSocket);
-            return { ...res, usedUrl: safeHttpsUrlObj };
+            try {
+              const res = await executeSingle(safeHttpsUrlObj, forceSocket);
+              return { ...res, usedUrl: safeHttpsUrlObj };
+            } catch (httpsFallbackErr) {
+              failedHttpsUrls.add(httpsFallback);
+              failedHttpsUrls.add(safeHttpsUrlObj.toString());
+              throw httpsFallbackErr;
+            }
           }
         }
 
@@ -1096,7 +1118,7 @@ export async function handleStreamVideoFetch(
       } catch (attemptErr: any) {
         if (parentAbort?.aborted) break;
         const errMsg = String(attemptErr?.message || "");
-        if (/inválida|bloquead|não permitid|resolver/i.test(errMsg)) {
+        if (/inválida|bloquead|credenciais|permitid|resolver/i.test(errMsg)) {
           throw attemptErr;
         }
         unreachableAttemptUrls.add(attempt.url);
@@ -1228,7 +1250,7 @@ export async function handleStreamVideoFetch(
       return new Response(null, { status: 499, headers: buildVideoProxyCorsHeaders() });
     }
     const msg = err?.message || "Streaming proxy failed";
-    const isBlocked = /inválida|bloquead|não permitid|resolver|redirects/i.test(msg);
+    const isBlocked = /inválida|bloquead|credenciais|permitid|resolver|redirects/i.test(msg);
     console.error("Video proxy error:", msg);
     return jsonFetchResponse(isBlocked ? 403 : 500, {
       error: isBlocked ? msg : "Falha ao transmitir mídia."

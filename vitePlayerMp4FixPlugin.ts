@@ -243,7 +243,7 @@ export function pkPlayerMp4FixPlugin() {
                 Boolean(streamUrl) &&
                 !isDirectExt &&
                 !/^http:\\/\\//i.test(streamUrl) &&
-                (streamUrl.includes('redetoons') || streamUrl.includes('cards') || streamUrl.includes('embed'));
+                (/redetoons\\.?|\\/cards\\/|\\.cards(?:\\/|$)|\\/embed\\/|embed\\./i.test(streamUrl));
 
             if (isEmbedUrl) {
                 if (window.__pkResetPlayerMedia) window.__pkResetPlayerMedia();

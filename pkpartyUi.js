@@ -124,7 +124,7 @@ export function normalizeMediaStreamUrl(raw) {
   } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|mkv|flv)(?:[?#].*)?$/i.test(s)) {
     s = `https://${s}`;
   }
-  s = s.replace(/(?:%22|%27|%0A|%0D|["',;])+$/gi, '').trim();
+  s = s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
   if (/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?\b/i.test(s)) {
     s = s.replace(/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?/i, 'http://awnagk.gviudclrb.com');
   } else {

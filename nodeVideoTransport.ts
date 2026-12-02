@@ -305,8 +305,11 @@ async function nodeFetchSingleHop(
 }
 
 export function createVideoProxyTransport(): VideoProxyTransport {
+  if (isCloudflareWorkersRuntime()) {
+    return { isEdgeRuntime: true };
+  }
   return {
-    isEdgeRuntime: isCloudflareWorkersRuntime(),
+    isEdgeRuntime: false,
     dnsLookup: nodeDnsLookup,
     nodeFetchSingleHop,
     nodeRequestSingleAttempt

@@ -93,7 +93,7 @@ export function normalizeMediaUrl(input) {
         s = `https://${s}`;
     }
 
-    s = s.replace(/(?:%22|%27|%0A|%0D|["',;])+$/gi, '').trim();
+    s = s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
     s = s.replace(/^(http:\/\/[^/:]+):80(?=\/|$)/i, '$1');
     s = s.replace(/^(https:\/\/[^/:]+):443(?=\/|$)/i, '$1');
 
@@ -115,6 +115,25 @@ function getProxyStreamUrl(rawUrl, cacheBust = false) {
     return cacheBust ? `${base}&_r=${Date.now()}` : base;
 }
 
+function getDirectHttpsFallbackUrl(cleanUrl) {
+    if (!cleanUrl || cleanUrl.includes('/api/stream-video')) return '';
+    if (/awnagk\.gviudclrb\.com/i.test(cleanUrl)) return '';
+    if (/^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|$)/i.test(cleanUrl)) return '';
+    try {
+        const parsed = new URL(cleanUrl);
+        if (parsed.protocol === 'https:') {
+            return parsed.port && parsed.port !== '443' ? '' : parsed.toString();
+        }
+        if (parsed.protocol === 'http:') {
+            if (parsed.port && parsed.port !== '80') return '';
+            return cleanUrl
+                .replace(/^http:\/\//i, 'https://')
+                .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, '$1');
+        }
+    } catch (_) {}
+    return '';
+}
+
 function shouldPreferProxy(cleanUrl) {
     if (!cleanUrl) return false;
     if (cleanUrl.includes('/api/stream-video')) return true;
@@ -131,22 +150,25 @@ function buildSourceCandidates(cleanUrl) {
 
     const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
     const isAwnagk = /awnagk\.gviudclrb\.com/i.test(cleanUrl);
-    const isRawIp = /^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|$)/i.test(cleanUrl);
-    const hasCustomPort = /^https?:\/\/[^/]+:\d+(?:\/|$)/i.test(cleanUrl);
     const proxyUrl = getProxyStreamUrl(cleanUrl, false);
     const proxyRetryUrl = getProxyStreamUrl(cleanUrl, true);
+    const directHttpsUrl = getDirectHttpsFallbackUrl(cleanUrl);
 
     if (shouldPreferProxy(cleanUrl)) {
         pushUnique(proxyUrl);
+        if (directHttpsUrl) {
+            pushUnique(directHttpsUrl);
+        }
         pushUnique(proxyRetryUrl);
         if (!isHttpsPage && !isAwnagk) {
-            pushUnique(cleanUrl);
-        } else if (cleanUrl.startsWith('https://') && !isAwnagk && !isRawIp && !hasCustomPort) {
             pushUnique(cleanUrl);
         }
     } else {
         pushUnique(cleanUrl);
         pushUnique(proxyUrl);
+        if (directHttpsUrl) {
+            pushUnique(directHttpsUrl);
+        }
         pushUnique(proxyRetryUrl);
     }
 
@@ -300,8 +322,9 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     } catch (_) {}
 
     const candidates = buildSourceCandidates(cleanUrl);
+    const directHttpsFallback = getDirectHttpsFallbackUrl(cleanUrl);
     let candidateIdx = 0;
-    let probeFallbackTried = false;
+    const probedUrls = new Set();
     let currentNativeSrc = '';
 
     const waitForPlayable = (timeoutMs = 10000) => {
@@ -449,7 +472,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         return true;
     };
 
-    const startMpegts = async (kind = 'mpegts') => {
+    const startMpegts = async (kind = 'mpegts', tsUrlOverride = '') => {
         if (seq !== playerLoadSeq) return false;
         const mpegts = await getMpegtsLib();
         if (seq !== playerLoadSeq || !mpegts?.isSupported?.()) return false;
@@ -459,7 +482,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             videoEl.pause();
             videoEl.removeAttribute('src');
         } catch (_) {}
-        const proxyTsUrl = getProxyStreamUrl(cleanUrl, false);
+        const proxyTsUrl = tsUrlOverride || getProxyStreamUrl(cleanUrl, false);
         try {
             showSpinner();
             const player = mpegts.createPlayer(
@@ -474,9 +497,13 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                 }
             );
             activeMpegts = player;
-            const onTsErr = () => {
+            const onTsErr = async () => {
                 if (activeMpegts !== player || seq !== playerLoadSeq) return;
                 destroyExtraPlayers();
+                if (directHttpsFallback && proxyTsUrl !== directHttpsFallback) {
+                    const ok = await startMpegts(kind, directHttpsFallback);
+                    if (ok || seq !== playerLoadSeq) return;
+                }
                 hideSpinner();
                 setPlayIcon();
                 if (typeof showToast === 'function') {
@@ -509,19 +536,26 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         tryAutoplayWithMutedFallback();
     };
 
+    const tryProbeAndMountStream = async (targetUrl) => {
+        if (!targetUrl || probedUrls.has(targetUrl)) return false;
+        probedUrls.add(targetUrl);
+        const kind = await probeStreamKind(targetUrl);
+        if (seq !== playerLoadSeq) return true;
+        if (kind === 'hls' && (await mountHls(targetUrl))) return true;
+        if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind, targetUrl))) return true;
+        return false;
+    };
+
     const advanceCandidate = async (fromWatchdog = false) => {
         if (seq !== playerLoadSeq) return;
         clearStallTimer();
         const errCode = Number(videoEl.error?.code || 0);
+        const failingUrl = currentNativeSrc || candidates[candidateIdx] || getProxyStreamUrl(cleanUrl, false);
 
-        // Immediately probe disguised MPEG-TS / FLV / HLS streams on decode/format error (code 3/4)
-        // before cycling through redundant native URL retries.
-        if (!probeFallbackTried && (errCode === 3 || errCode === 4)) {
-            probeFallbackTried = true;
-            const kind = await probeStreamKind(getProxyStreamUrl(cleanUrl, false));
-            if (seq !== playerLoadSeq) return;
-            if (kind === 'hls' && (await mountHls(getProxyStreamUrl(cleanUrl, false)))) return;
-            if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind))) return;
+        // Immediately probe disguised MPEG-TS / FLV / HLS streams for the failing candidate URL on decode/format error (code 3/4)
+        // without blocking subsequent candidates (like direct HTTPS fallback) if this URL failed with 403/5xx.
+        if ((errCode === 3 || errCode === 4) && !failingUrl.includes('_r=')) {
+            if (await tryProbeAndMountStream(failingUrl)) return;
         }
 
         if (candidateIdx + 1 < candidates.length) {
@@ -530,12 +564,9 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             return;
         }
 
-        if (!probeFallbackTried && (fromWatchdog || errCode === 0)) {
-            probeFallbackTried = true;
-            const kind = await probeStreamKind(getProxyStreamUrl(cleanUrl, false));
-            if (seq !== playerLoadSeq) return;
-            if (kind === 'hls' && (await mountHls(getProxyStreamUrl(cleanUrl, false)))) return;
-            if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind))) return;
+        if (fromWatchdog || errCode === 0) {
+            if (await tryProbeAndMountStream(getProxyStreamUrl(cleanUrl, false))) return;
+            if (directHttpsFallback && (await tryProbeAndMountStream(directHttpsFallback))) return;
         }
 
         hideSpinner();
@@ -610,12 +641,25 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     const isTs = /\.(ts|flv)(\?|#|$)/i.test(cleanUrl);
     if (isTs) {
         showSpinner();
-        probeStreamKind(getProxyStreamUrl(cleanUrl, false)).then(async (kind) => {
-            if (seq !== playerLoadSeq) return;
-            if (kind === 'hls' && (await mountHls(getProxyStreamUrl(cleanUrl, false)))) return;
-            if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind))) return;
+        (async () => {
+            const probeTargets = [getProxyStreamUrl(cleanUrl, false)];
+            if (directHttpsFallback) probeTargets.push(directHttpsFallback);
+            for (const targetUrl of probeTargets) {
+                if (seq !== playerLoadSeq) return;
+                probedUrls.add(targetUrl);
+                const kind = await probeStreamKind(targetUrl);
+                if (seq !== playerLoadSeq) return;
+                if (kind === 'hls' && (await mountHls(targetUrl))) return;
+                if ((kind === 'mpegts' || kind === 'flv') && (await startMpegts(kind, targetUrl))) return;
+                if (kind === 'native') {
+                    const idx = candidates.indexOf(targetUrl);
+                    if (idx >= 0) candidateIdx = idx;
+                    mountNativeUrl(targetUrl);
+                    return;
+                }
+            }
             mountNativeUrl(candidates[0]);
-        });
+        })();
         return;
     }
 
