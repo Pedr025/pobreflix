@@ -228,9 +228,10 @@ function createLinkedTimeoutSignal(
   };
 }
 
-const DNS_CACHE_TTL_MS = 45_000;
+const DNS_CACHE_TTL_MS = 300_000;
 const DNS_CACHE_MAX = 400;
 const dnsResolutionCache = new Map<string, { addresses: string[]; expiresAt: number }>();
+const dnsInFlightCache = new Map<string, Promise<string[]>>();
 
 async function queryDohHost(host: string): Promise<string[]> {
   const endpoints = [
@@ -283,30 +284,46 @@ async function resolveHostAddresses(
     return cached.addresses;
   }
 
-  let addresses: string[] = [];
-  if (dnsLookup) {
-    try {
-      const records = await dnsLookup(host);
-      if (Array.isArray(records) && records.length > 0) {
-        addresses = records.filter((addr) => detectIpVersion(addr) !== 0);
+  const inFlight = dnsInFlightCache.get(host);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const lookupPromise = (async (): Promise<string[]> => {
+    let addresses: string[] = [];
+    if (dnsLookup) {
+      try {
+        const records = await dnsLookup(host);
+        if (Array.isArray(records) && records.length > 0) {
+          addresses = records.filter((addr) => detectIpVersion(addr) !== 0);
+        }
+      } catch {
+        // Fall back to DoH
       }
-    } catch {
-      // Fall back to DoH
+    }
+
+    if (addresses.length === 0) {
+      addresses = await queryDohHost(host);
+    }
+
+    if (addresses.length > 0) {
+      if (dnsResolutionCache.size >= DNS_CACHE_MAX) {
+        const firstKey = dnsResolutionCache.keys().next().value;
+        if (firstKey) dnsResolutionCache.delete(firstKey);
+      }
+      dnsResolutionCache.set(host, { addresses, expiresAt: Date.now() + DNS_CACHE_TTL_MS });
+    }
+    return addresses;
+  })();
+
+  dnsInFlightCache.set(host, lookupPromise);
+  try {
+    return await lookupPromise;
+  } finally {
+    if (dnsInFlightCache.get(host) === lookupPromise) {
+      dnsInFlightCache.delete(host);
     }
   }
-
-  if (addresses.length === 0) {
-    addresses = await queryDohHost(host);
-  }
-
-  if (addresses.length > 0) {
-    if (dnsResolutionCache.size >= DNS_CACHE_MAX) {
-      const firstKey = dnsResolutionCache.keys().next().value;
-      if (firstKey) dnsResolutionCache.delete(firstKey);
-    }
-    dnsResolutionCache.set(host, { addresses, expiresAt: now + DNS_CACHE_TTL_MS });
-  }
-  return addresses;
 }
 
 export async function assertSafeExternalUrl(
@@ -512,8 +529,8 @@ export async function handleStreamVideoFetch(
     await assertSafeExternalUrl(targetUrl, dnsLookup);
 
     const isPlaylist = /\.m3u8(\?|#|$)/i.test(targetUrl);
-    const UPSTREAM_TIMEOUT_MS = 8000;
-    const PROXY_BUDGET_MS = inEdgeRuntime ? 14500 : 15500;
+    const UPSTREAM_TIMEOUT_MS = 7500;
+    const PROXY_BUDGET_MS = inEdgeRuntime ? 16500 : 17500;
     const MAX_PROXY_RANGE_BYTES = 4 * 1024 * 1024; // 4 MiB per HTTP 206 chunk
     const BROWSER_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -572,6 +589,7 @@ export async function handleStreamVideoFetch(
             signal: linked.signal
           };
           if (inEdgeRuntime) {
+            fetchOpts.cf = { cacheTtl: 0, cacheEverything: false };
             fetchOpts.cache = "no-store";
           }
           let r: Response;
@@ -813,6 +831,8 @@ export async function handleStreamVideoFetch(
       }
     };
 
+    const sharedFailedHttpsUrls = new Set<string>();
+
     const fetchWithRedirects = async (
       startUrl: string,
       opts: { referer?: string | null; method?: string; range?: string | null; userAgent?: string } = {}
@@ -823,7 +843,7 @@ export async function handleStreamVideoFetch(
       const maxRedirects = 6;
       const reqMethod = opts.method || (isHeadRequest ? "HEAD" : "GET");
       let activeReferer = opts.referer || null;
-      const failedHttpsUrls = new Set<string>();
+      const failedHttpsUrls = sharedFailedHttpsUrls;
       const fetchedNonSocketUrls = new Set<string>();
       const retriedSocketForUrl = new Set<string>();
 
@@ -986,45 +1006,29 @@ export async function handleStreamVideoFetch(
       method?: string;
       range?: string | null;
       userAgent?: string;
-    }> = [
-      {
+    }> = [];
+
+    const pushTargetPrimaryAttempts = () => {
+      rawAttempts.push({
         url: targetUrl,
         referer: isRedetoons ? "https://redetoons.fun/" : null,
         method: isHeadRequest ? "HEAD" : "GET",
         range: forwardedRange || null,
         userAgent: BROWSER_UA
+      });
+      if (isHeadRequest) {
+        rawAttempts.push({
+          url: targetUrl,
+          referer: isRedetoons ? "https://redetoons.fun/" : null,
+          method: "GET",
+          range: "bytes=0-0",
+          userAgent: BROWSER_UA
+        });
       }
-    ];
+    };
 
-    if (isHeadRequest) {
-      rawAttempts.push({
-        url: targetUrl,
-        referer: isRedetoons ? "https://redetoons.fun/" : null,
-        method: "GET",
-        range: "bytes=0-0",
-        userAgent: BROWSER_UA
-      });
-    }
-
-    rawAttempts.push({
-      url: targetUrl,
-      referer: isRedetoons ? "https://redetoons.cards/" : targetOrigin ? `${targetOrigin}/` : null,
-      method: "GET",
-      range: forwardedRange || null,
-      userAgent: BROWSER_UA
-    });
-
-    if (isRedetoons) {
-      rawAttempts.push({
-        url: targetUrl,
-        referer: null,
-        method: "GET",
-        range: forwardedRange || null,
-        userAgent: BROWSER_UA
-      });
-    }
-
-    if (mirrorFallbackUrl) {
+    const pushMirrorAttempts = () => {
+      if (!mirrorFallbackUrl) return;
       rawAttempts.push({
         url: mirrorFallbackUrl,
         referer: null,
@@ -1041,15 +1045,45 @@ export async function handleStreamVideoFetch(
           userAgent: BROWSER_UA
         });
       }
+    };
+
+    // On Cloudflare edge workers, fcoidok (Cloudflare-proxied) often hits CF-to-CF 403/1000,
+    // whereas the CacheFly mirror (awnagk) succeeds directly in ~20ms. Prioritize mirror first on edge.
+    if (inEdgeRuntime && isFcoidok && mirrorFallbackUrl) {
+      pushMirrorAttempts();
+      pushTargetPrimaryAttempts();
+    } else {
+      pushTargetPrimaryAttempts();
+      pushMirrorAttempts();
     }
 
-    rawAttempts.push({
-      url: targetUrl,
-      referer: null,
-      method: "GET",
-      range: forwardedRange || null,
-      userAgent: MEDIA_UA
-    });
+    if (!isAwnagk && !isFcoidok) {
+      rawAttempts.push({
+        url: targetUrl,
+        referer: isRedetoons ? "https://redetoons.cards/" : targetOrigin ? `${targetOrigin}/` : null,
+        method: "GET",
+        range: forwardedRange || null,
+        userAgent: BROWSER_UA
+      });
+
+      if (isRedetoons) {
+        rawAttempts.push({
+          url: targetUrl,
+          referer: null,
+          method: "GET",
+          range: forwardedRange || null,
+          userAgent: BROWSER_UA
+        });
+      }
+
+      rawAttempts.push({
+        url: targetUrl,
+        referer: null,
+        method: "GET",
+        range: forwardedRange || null,
+        userAgent: MEDIA_UA
+      });
+    }
 
     if (altSchemeUrl) {
       rawAttempts.push({
@@ -1059,13 +1093,15 @@ export async function handleStreamVideoFetch(
         range: forwardedRange || null,
         userAgent: BROWSER_UA
       });
-      rawAttempts.push({
-        url: altSchemeUrl,
-        referer: null,
-        method: "GET",
-        range: forwardedRange || null,
-        userAgent: MEDIA_UA
-      });
+      if (!isAwnagk && !isFcoidok) {
+        rawAttempts.push({
+          url: altSchemeUrl,
+          referer: null,
+          method: "GET",
+          range: forwardedRange || null,
+          userAgent: MEDIA_UA
+        });
+      }
     }
 
     const seenKeys = new Set<string>();
@@ -1147,9 +1183,13 @@ export async function handleStreamVideoFetch(
             !isPlaylist &&
             candidate.status === 200 &&
             !candidate.headers.get("content-range");
+          const isEdgeFcoidokBlock =
+            inEdgeRuntime &&
+            candidate.status === 403 &&
+            /fcoidok\.cisantkdh\.com/i.test(finalUrl || attempt.url);
           if (
             !response ||
-            (response.status >= 500 && candidate.status < 500) ||
+            (response.status >= 500 && candidate.status < 500 && !isEdgeFcoidokBlock) ||
             (isUnranged200ForSeek && !candidateIsHtml)
           ) {
             try {

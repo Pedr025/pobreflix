@@ -488,9 +488,9 @@ function getProxyStreamUrl(url, cacheBust = false) {
   return cacheBust ? `${base}&_r=${Date.now()}` : base;
 }
 
-async function probeStreamKind(probeUrl) {
+async function probeStreamKind(probeUrl, timeoutMs = 3500) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(probeUrl, {
       method: 'GET',
@@ -594,10 +594,10 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
     if (directHttpsUrl) {
       pushUnique(directHttpsUrl);
     }
-    pushUnique(proxyRetryUrl);
     if (crossHostHttpsUrl) {
       pushUnique(crossHostHttpsUrl);
     }
+    pushUnique(proxyRetryUrl);
     if (!isHttpsPage && !isAwnagk) {
       pushUnique(normalized);
     }
@@ -608,10 +608,10 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
     if (directHttpsUrl) {
       pushUnique(directHttpsUrl);
     }
-    pushUnique(proxyRetryUrl);
     if (crossHostHttpsUrl) {
       pushUnique(crossHostHttpsUrl);
     }
+    pushUnique(proxyRetryUrl);
   }
 
   return candidates;
@@ -657,13 +657,21 @@ async function diagnoseVideoProxyFailure(rawOriginalUrl, mediaError = null) {
   const errCode = Number(mediaError?.code || 0);
   try {
     const proxyUrl = getProxyStreamUrl(cleanOriginal);
-    let resp = await fetch(proxyUrl, {
-      method: 'GET',
-      headers: { Range: 'bytes=0-63' }
-    });
-    if (resp.status === 416 || resp.status === 501 || resp.status === 404) {
-      try { resp.body?.cancel?.(); } catch (_) {}
-      resp = await fetch(proxyUrl, { method: 'HEAD' });
+    const diagAbort = new AbortController();
+    const diagTimer = setTimeout(() => diagAbort.abort(), 4000);
+    let resp;
+    try {
+      resp = await fetch(proxyUrl, {
+        method: 'GET',
+        headers: { Range: 'bytes=0-63' },
+        signal: diagAbort.signal
+      });
+      if (resp.status === 416 || resp.status === 501 || resp.status === 404) {
+        try { resp.body?.cancel?.(); } catch (_) {}
+        resp = await fetch(proxyUrl, { method: 'HEAD', signal: diagAbort.signal });
+      }
+    } finally {
+      clearTimeout(diagTimer);
     }
     if (!resp.ok) {
       try { resp.body?.cancel?.(); } catch (_) {}
@@ -795,18 +803,26 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
 
   const normalizedOriginal = normalizeMediaStreamUrl(rawOriginalUrl) || String(rawOriginalUrl || '').trim();
   const directHttpsFallback = getDirectHttpsFallbackUrl(normalizedOriginal);
+  const directStreamFallback = directHttpsFallback || getCrossHostHttpsFallbackUrl(normalizedOriginal);
   const sourceCandidates = buildVideoSourceCandidates(rawOriginalUrl, srcToLoad);
   let candidateIdx = 0;
   const probedUrls = new Set();
+  let advancingCandidate = false;
 
-  const armMetadataWatchdog = (src) => {
+  const armMetadataWatchdog = (src, extendedOnce = false) => {
     clearStallTimer();
     const isDirectAttempt = !String(src || '').includes('/api/stream-video');
     const hasFallback = candidateIdx + 1 < sourceCandidates.length;
-    const waitMs = hasFallback ? (isDirectAttempt ? 16000 : 18000) : 24000;
+    const waitMs = extendedOnce
+      ? 7000
+      : (hasFallback ? (isDirectAttempt ? 15000 : 17000) : 24000);
     activeStallTimer = setTimeout(() => {
       if (seq !== mediaLoadSeq) return;
-      if (videoPlayer.readyState === 0) {
+      if (videoPlayer.readyState === 0 && !videoPlayer.error) {
+        if (!extendedOnce && videoPlayer.networkState === 2 && !hasFallback) {
+          armMetadataWatchdog(src, true);
+          return;
+        }
         advanceCandidate(true);
       } else {
         hideBufferingSpinner();
@@ -910,8 +926,8 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
         } catch (_) {}
         setTimeout(() => {
           if (activeMpegts === player) destroyHlsPlayer();
-          if (seq === mediaLoadSeq && directHttpsFallback && proxyTsUrl !== directHttpsFallback) {
-            if (startMpegts(kind, directHttpsFallback)) return;
+          if (seq === mediaLoadSeq && directStreamFallback && proxyTsUrl !== directStreamFallback) {
+            if (startMpegts(kind, directStreamFallback)) return;
           }
           hideBufferingSpinner();
         }, 0);
@@ -929,10 +945,10 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     }
   };
 
-  const tryProbeAndMountStream = async (targetUrl) => {
+  const tryProbeAndMountStream = async (targetUrl, timeoutMs = 3500) => {
     if (!targetUrl || probedUrls.has(targetUrl)) return false;
     probedUrls.add(targetUrl);
-    const kind = await probeStreamKind(targetUrl);
+    const kind = await probeStreamKind(targetUrl, timeoutMs);
     if (seq !== mediaLoadSeq) return true;
     if (kind === 'hls' && mountHls(targetUrl)) return true;
     if ((kind === 'mpegts' || kind === 'flv') && mpegts?.isSupported?.() && startMpegts(kind, targetUrl)) return true;
@@ -940,66 +956,75 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   };
 
   const advanceCandidate = async (fromWatchdog = false) => {
-    if (seq !== mediaLoadSeq || videoRecoveryInFlight) return;
-    clearStallTimer();
-    const mediaErr = videoPlayer.error;
-    const failingUrl = sourceCandidates[candidateIdx] || getProxyStreamUrl(rawOriginalUrl);
+    if (seq !== mediaLoadSeq || videoRecoveryInFlight || advancingCandidate) return;
+    advancingCandidate = true;
+    try {
+      clearStallTimer();
+      const mediaErr = videoPlayer.error;
+      const errCode = Number(mediaErr?.code || 0);
+      const failingUrl = sourceCandidates[candidateIdx] || getProxyStreamUrl(rawOriginalUrl);
+      const hasMoreCandidates = candidateIdx + 1 < sourceCandidates.length;
 
-    if (
-      rawOriginalUrl &&
-      !failingUrl.includes('_r=') &&
-      (mediaErr?.code === 3 || mediaErr?.code === 4)
-    ) {
-      if (await tryProbeAndMountStream(failingUrl)) {
-        mpegtsTriedForSeq = seq;
+      const shouldProbeFailing =
+        rawOriginalUrl &&
+        !fromWatchdog &&
+        !failingUrl.includes('_r=') &&
+        (errCode === 3 || (errCode === 4 && (!hasMoreCandidates || candidateIdx === 0)));
+
+      if (shouldProbeFailing) {
+        const probeTimeout = errCode === 3 || !hasMoreCandidates ? 3500 : 1800;
+        if (await tryProbeAndMountStream(failingUrl, probeTimeout)) {
+          mpegtsTriedForSeq = seq;
+          return;
+        }
+      }
+      if (seq !== mediaLoadSeq) return;
+
+      if (candidateIdx + 1 < sourceCandidates.length) {
+        candidateIdx += 1;
+        const nextSrc = sourceCandidates[candidateIdx];
+        videoFallbackTriedForUrl = rawOriginalUrl || '';
+        if (nextSrc.includes('_r=')) videoProxyRetryCount += 1;
+        activePlaybackAttempt = null;
+        showBufferingSpinner();
+        armMetadataWatchdog(nextSrc);
+        videoPlayer.src = nextSrc;
+        videoPlayer.load();
+        syncAfterMount();
         return;
       }
-    }
 
-    if (candidateIdx + 1 < sourceCandidates.length) {
-      candidateIdx += 1;
-      const nextSrc = sourceCandidates[candidateIdx];
-      videoFallbackTriedForUrl = rawOriginalUrl || '';
-      if (nextSrc.includes('_r=')) videoProxyRetryCount += 1;
-      activePlaybackAttempt = null;
-      showBufferingSpinner();
-      armMetadataWatchdog(nextSrc);
-      videoPlayer.src = nextSrc;
-      videoPlayer.load();
-      syncAfterMount();
-      return;
-    }
-
-    if (
-      rawOriginalUrl &&
-      (!mediaErr || fromWatchdog)
-    ) {
-      if (await tryProbeAndMountStream(getProxyStreamUrl(rawOriginalUrl))) {
-        mpegtsTriedForSeq = seq;
-        return;
+      if (rawOriginalUrl && (!mediaErr || fromWatchdog)) {
+        if (await tryProbeAndMountStream(getProxyStreamUrl(rawOriginalUrl), 2500)) {
+          mpegtsTriedForSeq = seq;
+          return;
+        }
+        if (directStreamFallback && (await tryProbeAndMountStream(directStreamFallback, 2500))) {
+          mpegtsTriedForSeq = seq;
+          return;
+        }
       }
-      if (directHttpsFallback && (await tryProbeAndMountStream(directHttpsFallback))) {
-        mpegtsTriedForSeq = seq;
-        return;
-      }
-    }
+      if (seq !== mediaLoadSeq) return;
 
-    hideBufferingSpinner();
-    const playBtn = document.getElementById('playBtn');
-    if (playBtn) playBtn.innerHTML = '<i class="fas fa-play text-xs"></i>';
-    const msg = await diagnoseVideoProxyFailure(rawOriginalUrl, mediaErr);
-    showToast(msg);
+      hideBufferingSpinner();
+      const playBtn = document.getElementById('playBtn');
+      if (playBtn) playBtn.innerHTML = '<i class="fas fa-play text-xs"></i>';
+      const msg = await diagnoseVideoProxyFailure(rawOriginalUrl, mediaErr);
+      showToast(msg);
+    } finally {
+      if (seq === mediaLoadSeq) advancingCandidate = false;
+    }
   };
 
   if (isTs && mpegts?.isSupported?.()) {
     (async () => {
       const proxyUrl = getProxyStreamUrl(rawOriginalUrl);
       const probeTargets = [proxyUrl];
-      if (directHttpsFallback) probeTargets.push(directHttpsFallback);
+      if (directStreamFallback) probeTargets.push(directStreamFallback);
       for (const targetUrl of probeTargets) {
         if (seq !== mediaLoadSeq) return;
         probedUrls.add(targetUrl);
-        const kind = await probeStreamKind(targetUrl);
+        const kind = await probeStreamKind(targetUrl, 3500);
         if (seq !== mediaLoadSeq) return;
         if (kind === 'hls' && mountHls(targetUrl)) return;
         if ((kind === 'mpegts' || kind === 'flv') && startMpegts(kind, targetUrl)) return;

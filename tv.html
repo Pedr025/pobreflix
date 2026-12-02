@@ -386,9 +386,15 @@
           fallbackTriedUrl = '';
           destroyHls();
 
-          const probeStreamKind = async (probeUrl) => {
+          const probeStreamKind = async (probeUrl, timeoutMs = 2500) => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
             try {
-              const res = await fetch(probeUrl, { method: 'GET', headers: { Range: 'bytes=0-15' } });
+              const res = await fetch(probeUrl, {
+                method: 'GET',
+                headers: { Range: 'bytes=0-15' },
+                signal: controller.signal
+              });
               if (!res.ok) return 'error';
               const ct = (res.headers.get('content-type') || '').toLowerCase();
               const buf = new Uint8Array(await res.arrayBuffer());
@@ -400,6 +406,8 @@
               return 'native';
             } catch (_) {
               return 'error';
+            } finally {
+              clearTimeout(timer);
             }
           };
 
@@ -413,14 +421,15 @@
             } catch (_) {}
             return '';
           })();
+          const directStreamFallback = directHttpsFallback || crossHostHttpsFallback;
           const tvCandidates = [];
           const pushTvCand = (u) => {
             if (u && !tvCandidates.includes(u)) tvCandidates.push(u);
           };
           pushTvCand(`/api/stream-video?url=${encodeURIComponent(rawOriginal)}`);
           if (directHttpsFallback) pushTvCand(directHttpsFallback);
-          pushTvCand(`/api/stream-video?url=${encodeURIComponent(rawOriginal)}&_r=${Date.now()}`);
           if (crossHostHttpsFallback) pushTvCand(crossHostHttpsFallback);
+          pushTvCand(`/api/stream-video?url=${encodeURIComponent(rawOriginal)}&_r=${Date.now()}`);
           const probedTvUrls = new Set();
 
           const attachSource = (srcToLoad, candIdx = 0) => {
@@ -450,8 +459,8 @@
                   } catch (_) {}
                   setTimeout(() => {
                     if (activeMpegts === player) destroyHls();
-                    if (loadedMediaKey === mediaKey && directHttpsFallback && proxyTsUrl !== directHttpsFallback) {
-                      startMpegts(kind, directHttpsFallback);
+                    if (loadedMediaKey === mediaKey && directStreamFallback && proxyTsUrl !== directStreamFallback) {
+                      startMpegts(kind, directStreamFallback);
                     }
                   }, 0);
                 };
@@ -471,7 +480,7 @@
               (async () => {
                 const proxyTsUrl = `/api/stream-video?url=${encodeURIComponent(rawOriginal)}`;
                 const probeTargets = [proxyTsUrl];
-                if (directHttpsFallback) probeTargets.push(directHttpsFallback);
+                if (directStreamFallback) probeTargets.push(directStreamFallback);
                 for (const tUrl of probeTargets) {
                   if (loadedMediaKey !== mediaKey) return;
                   probedTvUrls.add(tUrl);
@@ -510,9 +519,15 @@
                 const cur = String(tvNativeVideo.currentSrc || tvNativeVideo.src || '');
                 const errCode = Number(tvNativeVideo.error?.code || 0);
                 const probeTarget = cur || tvCandidates[currentCandIdx];
-                if (probeTarget && !probeTarget.includes('_r=') && !probedTvUrls.has(probeTarget) && (errCode === 3 || errCode === 4) && mpegts?.isSupported?.()) {
+                const shouldProbe =
+                  probeTarget &&
+                  !probeTarget.includes('_r=') &&
+                  !probedTvUrls.has(probeTarget) &&
+                  (errCode === 3 || (errCode === 4 && (currentCandIdx === 0 || currentCandIdx + 1 >= tvCandidates.length))) &&
+                  mpegts?.isSupported?.();
+                if (shouldProbe) {
                   probedTvUrls.add(probeTarget);
-                  const kind = await probeStreamKind(probeTarget);
+                  const kind = await probeStreamKind(probeTarget, errCode === 3 ? 3000 : 1800);
                   if (loadedMediaKey !== mediaKey) return;
                   if ((kind === 'mpegts' || kind === 'flv') && startMpegts(kind, probeTarget)) return;
                 }

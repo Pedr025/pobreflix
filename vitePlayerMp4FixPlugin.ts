@@ -300,6 +300,7 @@ export function pkPlayerMp4FixPlugin() {
             try { video.pause(); } catch (_) {}
             const newVideo = video.cloneNode(true);
             try {
+                newVideo.removeAttribute('src');
                 newVideo.setAttribute('playsinline', '');
                 newVideo.setAttribute('webkit-playsinline', '');
                 newVideo.setAttribute('x5-playsinline', '');
