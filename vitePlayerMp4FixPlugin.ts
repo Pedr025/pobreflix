@@ -8,12 +8,23 @@ export function pkPlayerMp4FixPlugin() {
       handler(html: string, ctx: { filename?: string; path?: string }) {
         const rawBase = path.basename(ctx?.filename || ctx?.path || '');
         const pageName = (rawBase && rawBase !== '/' ? rawBase : 'index.html').toLowerCase();
-        if (pageName !== 'player.html' || html.includes('src="/playerMp4Fix.js"')) return html;
 
-        // Normalize CRLF -> LF so replacements always match across Windows/Linux/Vercel
+        // Slim cached_filmes_db on all catalog/detail pages (strip ~12MB 'rave' field so localStorage cache fits <1.2MB)
         let out = html.replace(/\r\n/g, '\n');
+        if (pageName !== 'player.html') {
+          out = out.replace(
+            /localStorage\.setItem\('cached_filmes_db',\s*JSON\.stringify\((allMovies|rawMovies)\)\)/g,
+            `localStorage.setItem('cached_filmes_db', JSON.stringify(($1 || []).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; })))`
+          );
+          return out;
+        }
+        if (html.includes('src="/playerMp4Fix.js"')) return html;
 
-        // 0. Ensure nativeVideo has cross-device mobile/TV attributes (matches pkparty.html)
+        // 0. Remove src="" on #mainIframe (prevents recursive self-iframe load) and ensure nativeVideo has cross-device attributes
+        out = out.replace(
+          `<iframe id="mainIframe" src="" allowfullscreen allow="autoplay; encrypted-media"></iframe>`,
+          `<iframe id="mainIframe" allowfullscreen allow="autoplay; encrypted-media"></iframe>`
+        );
         out = out.replace(
           `<video id="nativeVideo" preload="auto" playsinline style="display: none;"></video>`,
           `<video id="nativeVideo" preload="auto" playsinline webkit-playsinline x5-playsinline referrerpolicy="no-referrer" controlslist="nodownload" style="display: none;"></video>`
@@ -71,6 +82,32 @@ export function pkPlayerMp4FixPlugin() {
             }
             return [];
         }`
+        );
+
+        out = out.replace(
+          `        async function init() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const canalId = urlParams.get('canal');
+            const movieId = urlParams.get('id');`,
+          `        async function init() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const canalId = urlParams.get('canal');
+            const movieId = urlParams.get('id');
+            const directUrlParam = (urlParams.get('url') || urlParams.get('src') || '').trim();
+            if (bufferingSpinner) bufferingSpinner.style.display = 'block';
+            if (!canalId && !movieId && directUrlParam) {
+                const directEntry = {
+                    id: 'direct_url',
+                    nome: (urlParams.get('title') || 'Player de Vídeo').trim(),
+                    categoria: 'Vídeo',
+                    player: directUrlParam
+                };
+                allMovies = [directEntry];
+                loadMovie('direct_url');
+                setupControlsAutoHide();
+                setupTimelineSeeking();
+                return;
+            }`
         );
 
         out = out.replace(
@@ -256,8 +293,10 @@ export function pkPlayerMp4FixPlugin() {
                 dismissContinuePrompt();
                 video.style.display = 'block';
                 iframe.style.display = 'none';
-                iframe.src = '';
+                try { iframe.src = 'about:blank'; } catch (_) {}
+                iframe.removeAttribute('src');
                 setupVideoListeners();
+                if (typeof showPlayerControls === 'function') showPlayerControls();
                 if (window.__pkAttachPlayerVideo) {
                     window.__pkAttachPlayerVideo(video, streamUrl || rawStreamUrl, {
                         bufferingSpinner,
@@ -276,19 +315,15 @@ export function pkPlayerMp4FixPlugin() {
                 }`
         );
 
-        // 3. Ensure cloneNode keeps cross-device attributes and bufferingSpinner never loops on iOS/Android/TV
+        // 3. Ensure cloneNode keeps cross-device attributes, guard numeric movie IDs everywhere, and keep bufferingSpinner accurate
         out = out.replace(
           `            const isSerie = currentMovie.id.includes('_S');\n            const isLive = currentMovie.id.startsWith('live_');`,
           `            const movieIdStr = String(currentMovie.id || '');\n            const isSerie = movieIdStr.includes('_S');\n            const isLive = movieIdStr.startsWith('live_');`
         );
 
         out = out.replace(
-          `            // Re-clone the video element to remove all previous listeners efficiently
-            // Note: This relies on using named functions if we wanted to remove them properly, 
-            // but we can at least reset the state.
-            
-            const isSerie = currentMovie.id.includes('_S');`,
-          `            const isSerie = String(currentMovie.id || '').includes('_S');`
+          /currentMovie\.id\.includes\('_S'\)/g,
+          `String(currentMovie.id || '').includes('_S')`
         );
 
         out = out.replace(
@@ -373,6 +408,10 @@ export function pkPlayerMp4FixPlugin() {
                         if (err && err.name === 'NotAllowedError') {
                             try {
                                 video.muted = true;
+                                const muteBtnEl = document.getElementById('muteBtn');
+                                if (muteBtnEl) muteBtnEl.innerHTML = '<i class="fas fa-volume-mute"></i>';
+                                const volSliderEl = document.getElementById('volumeSlider');
+                                if (volSliderEl) volSliderEl.value = 0;
                                 await video.play();
                             } catch (_) {}
                         }
@@ -383,6 +422,31 @@ export function pkPlayerMp4FixPlugin() {
                     showKbdFeedback('fas fa-pause', 'Pausado');
                 }
             }
+        }`
+        );
+
+        // 4b. Toggle play/pause when clicking viewport background (excluding buttons/links/timeline/inputs)
+        out = out.replace(
+          `        function setupControlsAutoHide() {
+            const vp = document.getElementById('playerViewport');
+            if (!vp) return;
+            vp.addEventListener('mousemove', showPlayerControls);
+            vp.addEventListener('touchstart', showPlayerControls, {passive: true});
+        }`,
+          `        function setupControlsAutoHide() {
+            const vp = document.getElementById('playerViewport');
+            if (!vp) return;
+            vp.addEventListener('mousemove', showPlayerControls);
+            vp.addEventListener('touchstart', showPlayerControls, {passive: true});
+            vp.addEventListener('click', (e) => {
+                if (e.target && e.target.closest && e.target.closest('button, a, input, select, .timeline, .continue-prompt, .player-ad-overlay, #fallbackPlayer')) {
+                    return;
+                }
+                showPlayerControls();
+                if (video && video.style.display !== 'none') {
+                    togglePlay();
+                }
+            });
         }`
         );
 

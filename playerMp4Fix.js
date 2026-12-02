@@ -147,12 +147,20 @@ function getCrossHostHttpsFallbackUrl(cleanUrl) {
     return '';
 }
 
+function getPreferredDirectHttpsUrl(cleanUrl) {
+    if (!cleanUrl || cleanUrl.includes('/api/stream-video')) return '';
+    if (/redetoons\.?|redetoon/i.test(cleanUrl)) return '';
+    if (/\.(?:m3u8|ts|flv)(\?|#|$)/i.test(cleanUrl)) return '';
+    return getCrossHostHttpsFallbackUrl(cleanUrl) || getDirectHttpsFallbackUrl(cleanUrl);
+}
+
 function shouldPreferProxy(cleanUrl) {
     if (!cleanUrl) return false;
     if (cleanUrl.includes('/api/stream-video')) return true;
-    // Route all external HTTP/HTTPS direct streams through /api/stream-video first so broken/missing SSL,
-    // mixed-content redirects, CORS, and Referer/Range restrictions never block playback.
-    return /^https?:\/\//i.test(cleanUrl);
+    // Use server proxy first when the stream requires Referer/CORS rewriting, TS/HLS demuxing, raw IP/port bridging,
+    // or has no direct HTTPS mirror/endpoint.
+    if (!getPreferredDirectHttpsUrl(cleanUrl)) return true;
+    return false;
 }
 
 function buildSourceCandidates(cleanUrl) {
@@ -167,6 +175,7 @@ function buildSourceCandidates(cleanUrl) {
     const proxyRetryUrl = getProxyStreamUrl(cleanUrl, true);
     const directHttpsUrl = getDirectHttpsFallbackUrl(cleanUrl);
     const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(cleanUrl);
+    const directHttpsPreferred = getPreferredDirectHttpsUrl(cleanUrl);
 
     if (shouldPreferProxy(cleanUrl)) {
         pushUnique(proxyUrl);
@@ -181,7 +190,7 @@ function buildSourceCandidates(cleanUrl) {
             pushUnique(cleanUrl);
         }
     } else {
-        pushUnique(cleanUrl);
+        pushUnique(directHttpsPreferred);
         pushUnique(proxyUrl);
         if (directHttpsUrl) {
             pushUnique(directHttpsUrl);
@@ -189,7 +198,11 @@ function buildSourceCandidates(cleanUrl) {
         if (crossHostHttpsUrl) {
             pushUnique(crossHostHttpsUrl);
         }
-        pushUnique(proxyRetryUrl);
+        if (directHttpsPreferred && directHttpsPreferred !== cleanUrl) {
+            pushUnique(getProxyStreamUrl(directHttpsPreferred, true));
+        } else {
+            pushUnique(proxyRetryUrl);
+        }
     }
 
     return list;
@@ -349,7 +362,51 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     let currentNativeSrc = '';
     let advancingCandidate = false;
 
-    const waitForPlayable = (timeoutMs = 10000) => {
+    const syncMuteUi = (muted) => {
+        try {
+            const muteBtn = document.getElementById('muteBtn');
+            if (muteBtn) {
+                muteBtn.innerHTML = muted
+                    ? '<i class="fas fa-volume-mute"></i>'
+                    : '<i class="fas fa-volume-up"></i>';
+            }
+            const volSlider = document.getElementById('volumeSlider');
+            if (volSlider) {
+                volSlider.value = muted ? 0 : videoEl.volume;
+            }
+        } catch (_) {}
+    };
+
+    const waitForAuthUnlock = (timeoutMs = 3500) => {
+        const root = document.documentElement;
+        if (!root.classList.contains('pk-auth-locked')) {
+            return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+            let done = false;
+            let observer = null;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                try { observer?.disconnect(); } catch (_) {}
+                resolve();
+            };
+            const timer = setTimeout(finish, timeoutMs);
+            try {
+                observer = new MutationObserver(() => {
+                    if (!root.classList.contains('pk-auth-locked')) {
+                        finish();
+                    }
+                });
+                observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+            } catch (_) {
+                finish();
+            }
+        });
+    };
+
+    const waitForPlayable = (timeoutMs = 7000) => {
         return new Promise((resolve) => {
             if (!videoEl || seq !== playerLoadSeq) {
                 resolve(false);
@@ -383,12 +440,15 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     const tryAutoplayWithMutedFallback = async () => {
         if (seq !== playerLoadSeq) return;
         removeAutoplayPrompts();
+        await waitForAuthUnlock(3500);
+        if (seq !== playerLoadSeq || videoEl.error || videoEl.style.display === 'none') return;
         if (videoEl.readyState < 1 && !videoEl.error) {
-            await waitForPlayable(10000);
+            await waitForPlayable(7000);
         }
         if (seq !== playerLoadSeq || videoEl.error || videoEl.style.display === 'none') return;
         try {
             videoEl.muted = false;
+            syncMuteUi(false);
             await videoEl.play();
             if (seq !== playerLoadSeq) return;
             setPauseIcon();
@@ -398,6 +458,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             if (err?.name === 'NotAllowedError') {
                 try {
                     videoEl.muted = true;
+                    syncMuteUi(true);
                     await videoEl.play();
                     if (seq !== playerLoadSeq) return;
                     setPauseIcon();
@@ -411,6 +472,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                     if (err2?.name === 'NotAllowedError') {
                         showTapToPlayOverlay(videoEl, () => {
                             hideSpinner();
+                            syncMuteUi(Boolean(videoEl.muted));
                             setPauseIcon();
                         });
                     }
@@ -427,8 +489,8 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         const isDirectAttempt = !String(src || '').includes('/api/stream-video');
         const hasFallback = candidateIdx + 1 < candidates.length;
         const waitMs = extendedOnce
-            ? 7000
-            : (hasFallback ? (isDirectAttempt ? 15000 : 17000) : 24000);
+            ? 6000
+            : (hasFallback ? (isDirectAttempt ? 7500 : 10000) : 20000);
         activeStallTimer = setTimeout(() => {
             if (seq !== playerLoadSeq) return;
             if (videoEl.readyState === 0 && !videoEl.error) {

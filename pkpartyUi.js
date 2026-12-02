@@ -137,7 +137,22 @@ export function normalizeMediaStreamUrl(raw) {
 export function shouldPreferProxy(cleanUrl) {
   if (!cleanUrl) return false;
   if (cleanUrl.includes('/api/stream-video')) return true;
-  return /^https?:\/\//i.test(cleanUrl);
+  if (/redetoons\.?|redetoon/i.test(cleanUrl)) return true;
+  if (/\.(?:m3u8|ts|flv)(\?|#|$)/i.test(cleanUrl)) return true;
+  if (/^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|$)/i.test(cleanUrl)) return true;
+  try {
+    const parsed = new URL(cleanUrl);
+    if (/awnagk\.gviudclrb\.com/i.test(parsed.hostname)) {
+      return !/^\/vod\/[^/?#]+_media\.(?:mp4|webm|mov|m4v)$/i.test(parsed.pathname);
+    }
+    if (parsed.protocol === 'https:') {
+      return Boolean(parsed.port && parsed.port !== '443');
+    }
+    if (parsed.protocol === 'http:') {
+      return Boolean(parsed.port && parsed.port !== '80');
+    }
+  } catch (_) {}
+  return true;
 }
 
 export function getMediaUrl(item) {

@@ -268,6 +268,12 @@ export function pkPkPartyEnhancementsPlugin() {
 
         let out = html;
 
+        // 0. Remove src="" on #mainIframe so hidden iframe never loads pkparty.html recursively
+        out = out.replace(
+          '<iframe id="mainIframe" src="" ',
+          '<iframe id="mainIframe" '
+        );
+
         // 1. Inject CSS into <head>
         out = out.replace('</head>', `${enhancementsCss}\n</head>`);
 

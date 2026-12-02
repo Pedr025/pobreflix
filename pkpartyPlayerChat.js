@@ -570,6 +570,13 @@ function getCrossHostHttpsFallbackUrl(cleanUrl) {
   return '';
 }
 
+function getPreferredDirectHttpsUrl(cleanUrl) {
+  if (!cleanUrl || cleanUrl.includes('/api/stream-video')) return '';
+  if (/redetoons\.?|redetoon/i.test(cleanUrl)) return '';
+  if (/\.(?:m3u8|ts|flv)(\?|#|$)/i.test(cleanUrl)) return '';
+  return getCrossHostHttpsFallbackUrl(cleanUrl) || getDirectHttpsFallbackUrl(cleanUrl);
+}
+
 function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
   const candidates = [];
   const pushUnique = (u) => {
@@ -588,6 +595,7 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
   const proxyRetryUrl = getProxyStreamUrl(normalized, true);
   const directHttpsUrl = getDirectHttpsFallbackUrl(normalized);
   const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(normalized);
+  const directHttpsPreferred = getPreferredDirectHttpsUrl(normalized);
 
   if (shouldPreferProxy(normalized)) {
     pushUnique(proxyUrl);
@@ -602,8 +610,7 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
       pushUnique(normalized);
     }
   } else {
-    pushUnique(primarySrc);
-    pushUnique(normalized);
+    pushUnique(directHttpsPreferred);
     pushUnique(proxyUrl);
     if (directHttpsUrl) {
       pushUnique(directHttpsUrl);
@@ -611,7 +618,11 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
     if (crossHostHttpsUrl) {
       pushUnique(crossHostHttpsUrl);
     }
-    pushUnique(proxyRetryUrl);
+    if (directHttpsPreferred && directHttpsPreferred !== normalized) {
+      pushUnique(getProxyStreamUrl(directHttpsPreferred, true));
+    } else {
+      pushUnique(proxyRetryUrl);
+    }
   }
 
   return candidates;
@@ -814,8 +825,8 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     const isDirectAttempt = !String(src || '').includes('/api/stream-video');
     const hasFallback = candidateIdx + 1 < sourceCandidates.length;
     const waitMs = extendedOnce
-      ? 7000
-      : (hasFallback ? (isDirectAttempt ? 15000 : 17000) : 24000);
+      ? 6000
+      : (hasFallback ? (isDirectAttempt ? 7500 : 10000) : 20000);
     activeStallTimer = setTimeout(() => {
       if (seq !== mediaLoadSeq) return;
       if (videoPlayer.readyState === 0 && !videoPlayer.error) {
@@ -1103,7 +1114,8 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
     }
     if (iframePlayer) {
       iframePlayer.style.display = 'none';
-      iframePlayer.src = '';
+      try { iframePlayer.src = 'about:blank'; } catch (_) {}
+      iframePlayer.removeAttribute('src');
     }
     destroyPlayerSync();
     destroyYtPlayer();
@@ -1175,7 +1187,8 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
       destroyYtPlayer();
       if (iframePlayer) {
         iframePlayer.style.display = 'none';
-        iframePlayer.src = '';
+        try { iframePlayer.src = 'about:blank'; } catch (_) {}
+        iframePlayer.removeAttribute('src');
       }
       if (iframeOverlay) iframeOverlay.classList.add('hidden');
       if (customControls) {
@@ -1217,7 +1230,8 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
       }
       if (iframePlayer) {
         iframePlayer.style.display = 'none';
-        iframePlayer.src = '';
+        try { iframePlayer.src = 'about:blank'; } catch (_) {}
+        iframePlayer.removeAttribute('src');
       }
       if (iframeOverlay) {
         iframeOverlay.classList.toggle('hidden', isAdminNow);
