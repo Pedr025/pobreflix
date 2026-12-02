@@ -942,6 +942,7 @@ export async function handleStreamVideoFetch(
 
     const isRedetoons = /redetoons\./i.test(targetUrl);
     const isAwnagk = /awnagk\.gviudclrb\.com/i.test(targetUrl);
+    const isFcoidok = /fcoidok\.cisantkdh\.com/i.test(targetUrl);
     let targetOrigin = "";
     try {
       targetOrigin = new URL(targetUrl).origin;
@@ -958,6 +959,22 @@ export async function handleStreamVideoFetch(
         }
         if (parsedTarget.protocol === "https:") {
           return targetUrl.replace(/^https:\/\//i, "http://").replace(/^(http:\/\/[^/:]+):443(?=\/|$)/i, "$1");
+        }
+      } catch {}
+      return "";
+    })();
+
+    const mirrorFallbackUrl = (() => {
+      try {
+        const parsedTarget = new URL(targetUrl);
+        if (!/^\/vod\/[^/?#]+_media\.(?:mp4|ts|m3u8|mkv|flv|webm|mov|m4v)$/i.test(parsedTarget.pathname)) {
+          return "";
+        }
+        if (isFcoidok) {
+          return `http://awnagk.gviudclrb.com${parsedTarget.pathname}${parsedTarget.search}`;
+        }
+        if (isAwnagk) {
+          return `https://fcoidok.cisantkdh.com${parsedTarget.pathname}${parsedTarget.search}`;
         }
       } catch {}
       return "";
@@ -1007,6 +1024,25 @@ export async function handleStreamVideoFetch(
       });
     }
 
+    if (mirrorFallbackUrl) {
+      rawAttempts.push({
+        url: mirrorFallbackUrl,
+        referer: null,
+        method: isHeadRequest ? "HEAD" : "GET",
+        range: forwardedRange || null,
+        userAgent: BROWSER_UA
+      });
+      if (isHeadRequest) {
+        rawAttempts.push({
+          url: mirrorFallbackUrl,
+          referer: null,
+          method: "GET",
+          range: "bytes=0-0",
+          userAgent: BROWSER_UA
+        });
+      }
+    }
+
     rawAttempts.push({
       url: targetUrl,
       referer: null,
@@ -1043,6 +1079,7 @@ export async function handleStreamVideoFetch(
     let response: Response | null = null;
     let resolvedFinalUrl = targetUrl;
     const unreachableAttemptUrls = new Set<string>();
+    let lastAttemptStatus = 0;
 
     for (let i = 0; i < attempts.length; i++) {
       const attempt = attempts[i];
@@ -1050,8 +1087,19 @@ export async function handleStreamVideoFetch(
       if (i > 0 && Date.now() - requestStartMs >= PROXY_BUDGET_MS) break;
       if (unreachableAttemptUrls.has(attempt.url)) continue;
 
+      if (
+        i > 0 &&
+        attempt.url === attempts[i - 1]?.url &&
+        (lastAttemptStatus === 502 || lastAttemptStatus === 503 || lastAttemptStatus === 504) &&
+        Date.now() - requestStartMs + 450 < PROXY_BUDGET_MS
+      ) {
+        await new Promise((r) => setTimeout(r, 350));
+        if (parentAbort?.aborted) break;
+      }
+
       try {
         let { response: candidate, finalUrl } = await fetchWithRedirects(attempt.url, attempt);
+        lastAttemptStatus = candidate?.status || 0;
 
         if (
           candidate &&

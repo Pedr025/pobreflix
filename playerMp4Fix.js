@@ -134,6 +134,19 @@ function getDirectHttpsFallbackUrl(cleanUrl) {
     return '';
 }
 
+function getCrossHostHttpsFallbackUrl(cleanUrl) {
+    try {
+        const parsed = new URL(cleanUrl);
+        if (
+            /awnagk\.gviudclrb\.com/i.test(parsed.hostname) &&
+            /^\/vod\/[^/?#]+_media\.(?:mp4|webm|mov|m4v)$/i.test(parsed.pathname)
+        ) {
+            return `https://fcoidok.cisantkdh.com${parsed.pathname}${parsed.search}`;
+        }
+    } catch (_) {}
+    return '';
+}
+
 function shouldPreferProxy(cleanUrl) {
     if (!cleanUrl) return false;
     if (cleanUrl.includes('/api/stream-video')) return true;
@@ -153,6 +166,7 @@ function buildSourceCandidates(cleanUrl) {
     const proxyUrl = getProxyStreamUrl(cleanUrl, false);
     const proxyRetryUrl = getProxyStreamUrl(cleanUrl, true);
     const directHttpsUrl = getDirectHttpsFallbackUrl(cleanUrl);
+    const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(cleanUrl);
 
     if (shouldPreferProxy(cleanUrl)) {
         pushUnique(proxyUrl);
@@ -160,6 +174,9 @@ function buildSourceCandidates(cleanUrl) {
             pushUnique(directHttpsUrl);
         }
         pushUnique(proxyRetryUrl);
+        if (crossHostHttpsUrl) {
+            pushUnique(crossHostHttpsUrl);
+        }
         if (!isHttpsPage && !isAwnagk) {
             pushUnique(cleanUrl);
         }
@@ -170,6 +187,9 @@ function buildSourceCandidates(cleanUrl) {
             pushUnique(directHttpsUrl);
         }
         pushUnique(proxyRetryUrl);
+        if (crossHostHttpsUrl) {
+            pushUnique(crossHostHttpsUrl);
+        }
     }
 
     return list;
@@ -177,7 +197,7 @@ function buildSourceCandidates(cleanUrl) {
 
 async function probeStreamKind(probeUrl) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
+    const timer = setTimeout(() => controller.abort(), 3500);
     try {
         const res = await fetch(probeUrl, {
             method: 'GET',
@@ -404,7 +424,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         clearStallTimer();
         const isDirectAttempt = !String(src || '').includes('/api/stream-video');
         const hasFallback = candidateIdx + 1 < candidates.length;
-        const waitMs = hasFallback ? (isDirectAttempt ? 4500 : 18000) : 24000;
+        const waitMs = hasFallback ? (isDirectAttempt ? 16000 : 18000) : 24000;
         activeStallTimer = setTimeout(() => {
             if (seq !== playerLoadSeq) return;
             if (videoEl.readyState === 0 && !videoEl.error) {
@@ -611,7 +631,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                 activeWaitingTimer = null;
                 if (seq !== playerLoadSeq) return;
                 if (!videoEl.paused && !videoEl.ended && videoEl.readyState < 3) {
-                    if (videoEl.currentTime < 0.5 && candidateIdx + 1 < candidates.length) {
+                    if (videoEl.readyState === 0 && candidateIdx + 1 < candidates.length) {
                         advanceCandidate(true);
                     } else {
                         hideSpinner();

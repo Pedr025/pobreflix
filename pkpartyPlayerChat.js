@@ -490,7 +490,7 @@ function getProxyStreamUrl(url, cacheBust = false) {
 
 async function probeStreamKind(probeUrl) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6500);
+  const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const res = await fetch(probeUrl, {
       method: 'GET',
@@ -557,6 +557,19 @@ function getDirectHttpsFallbackUrl(cleanUrl) {
   return '';
 }
 
+function getCrossHostHttpsFallbackUrl(cleanUrl) {
+  try {
+    const parsed = new URL(cleanUrl);
+    if (
+      /awnagk\.gviudclrb\.com/i.test(parsed.hostname) &&
+      /^\/vod\/[^/?#]+_media\.(?:mp4|webm|mov|m4v)$/i.test(parsed.pathname)
+    ) {
+      return `https://fcoidok.cisantkdh.com${parsed.pathname}${parsed.search}`;
+    }
+  } catch (_) {}
+  return '';
+}
+
 function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
   const candidates = [];
   const pushUnique = (u) => {
@@ -574,6 +587,7 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
   const proxyUrl = getProxyStreamUrl(normalized, false);
   const proxyRetryUrl = getProxyStreamUrl(normalized, true);
   const directHttpsUrl = getDirectHttpsFallbackUrl(normalized);
+  const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(normalized);
 
   if (shouldPreferProxy(normalized)) {
     pushUnique(proxyUrl);
@@ -581,6 +595,9 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
       pushUnique(directHttpsUrl);
     }
     pushUnique(proxyRetryUrl);
+    if (crossHostHttpsUrl) {
+      pushUnique(crossHostHttpsUrl);
+    }
     if (!isHttpsPage && !isAwnagk) {
       pushUnique(normalized);
     }
@@ -592,6 +609,9 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
       pushUnique(directHttpsUrl);
     }
     pushUnique(proxyRetryUrl);
+    if (crossHostHttpsUrl) {
+      pushUnique(crossHostHttpsUrl);
+    }
   }
 
   return candidates;
@@ -783,7 +803,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     clearStallTimer();
     const isDirectAttempt = !String(src || '').includes('/api/stream-video');
     const hasFallback = candidateIdx + 1 < sourceCandidates.length;
-    const waitMs = hasFallback ? (isDirectAttempt ? 4500 : 18000) : 24000;
+    const waitMs = hasFallback ? (isDirectAttempt ? 16000 : 18000) : 24000;
     activeStallTimer = setTimeout(() => {
       if (seq !== mediaLoadSeq) return;
       if (videoPlayer.readyState === 0) {
