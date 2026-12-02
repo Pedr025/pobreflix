@@ -422,17 +422,27 @@ function normalizeProxyTargetUrl(input: string): string {
     } catch {}
   }
   s = s.replace(/%20(?=https?:\/\/)/gi, " ");
-  const urlMatch = s.match(/https?:\/\/[^\s"'<>\\]+/i);
-  if (urlMatch?.[0]) {
-    s = urlMatch[0];
-  } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
-    s = `http://${s}`;
-  } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
-    s = `http://${s}`;
-  } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
-    s = `http://${s}`;
-  } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|mkv|flv)(?:[?#].*)?$/i.test(s)) {
-    s = `https://${s}`;
+  const vodMatch = s.match(
+    /https?:\/\/(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\/vod\/[a-z0-9_-]+_media\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#][^\s"'<>\\]*?(?=(?:https?:\/\/)|[\s"'<>\\]|$))?/i
+  );
+  if (vodMatch?.[0]) {
+    s = vodMatch[0];
+  } else {
+    const allUrls = s.match(/https?:\/\/[^\s"'<>\\]+?(?=(?:https?:\/\/)|[\s"'<>\\]|$)/gi) || [];
+    if (allUrls.length > 0) {
+      const mediaExtUrl = allUrls.find((u) => /\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#]|$)/i.test(u));
+      s = mediaExtUrl || allUrls[0];
+    } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
+      s = `http://${s}`;
+    } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
+      s = `http://${s}`;
+    } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
+      s = `http://${s}`;
+    } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|mkv|flv)(?:[?#].*)?$/i.test(s)) {
+      s = `https://${s}`;
+    } else {
+      return "";
+    }
   }
   s = s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, "").trim();
   if (/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?\b/i.test(s)) {
@@ -529,7 +539,7 @@ export async function handleStreamVideoFetch(
     await assertSafeExternalUrl(targetUrl, dnsLookup);
 
     const isPlaylist = /\.m3u8(\?|#|$)/i.test(targetUrl);
-    const UPSTREAM_TIMEOUT_MS = 7500;
+    const UPSTREAM_TIMEOUT_MS = inEdgeRuntime ? 7500 : 5500;
     const PROXY_BUDGET_MS = inEdgeRuntime ? 16500 : 17500;
     const MAX_PROXY_RANGE_BYTES = 4 * 1024 * 1024; // 4 MiB per HTTP 206 chunk
     const BROWSER_UA =

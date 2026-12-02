@@ -265,17 +265,19 @@ async function nodeFetchSingleHop(
   parentAbort: AbortSignal | undefined,
   timeoutMs: number
 ): Promise<{ response: Response; finalUrl: string }> {
+  const hopStartMs = Date.now();
   const hostname = target.hostname.replace(/^\[|\]$/g, "");
   const isIpLiteral = net.isIP(hostname) !== 0;
+  const primaryTimeoutMs = Math.min(timeoutMs, 5500);
 
   try {
-    return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, timeoutMs);
+    return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, primaryTimeoutMs);
   } catch (err: any) {
     if (parentAbort?.aborted) throw err;
 
     if (target.protocol === "https:" && isTlsHandshakeError(err)) {
       try {
-        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, timeoutMs, {
+        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 4500), {
           useLegacyTls: true
         });
       } catch (legacyErr: any) {
@@ -288,9 +290,9 @@ async function nodeFetchSingleHop(
     const msg = String(err?.message || "");
     const isNetworkTimeout = /ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNRESET|ECONNREFUSED|timeout/i.test(`${code} ${msg}`);
 
-    // Retry with forced IPv4 only for domain names that might have broken IPv6 dual-stack routing
-    if (!isIpLiteral && isNetworkTimeout) {
-      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 6500), {
+    // Retry with forced IPv4 only when total single-hop elapsed leaves room for alternate CDN mirror fallback
+    if (!isIpLiteral && isNetworkTimeout && Date.now() - hopStartMs < 7000) {
+      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 4500), {
         useLegacyTls: target.protocol === "https:",
         forceIpv4: true
       });

@@ -80,17 +80,31 @@ export function normalizeMediaUrl(input) {
     }
     s = s.replace(/%20(?=https?:\/\/)/gi, ' ');
 
-    const urlMatch = s.match(/https?:\/\/[^\s"'<>\\]+/i);
-    if (urlMatch?.[0]) {
-        s = urlMatch[0];
-    } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
-        s = `http://${s}`;
-    } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
-        s = `http://${s}`;
-    } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
-        s = `http://${s}`;
-    } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#].*)?$/i.test(s)) {
-        s = `https://${s}`;
+    if (s.startsWith('/api/stream-video')) {
+        return s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
+    }
+
+    const vodMatch = s.match(
+        /https?:\/\/(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\/vod\/[a-z0-9_-]+_media\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#][^\s"'<>\\]*?(?=(?:https?:\/\/)|[\s"'<>\\]|$))?/i
+    );
+    if (vodMatch?.[0]) {
+        s = vodMatch[0];
+    } else {
+        const allUrls = s.match(/https?:\/\/[^\s"'<>\\]+?(?=(?:https?:\/\/)|[\s"'<>\\]|$)/gi) || [];
+        if (allUrls.length > 0) {
+            const mediaExtUrl = allUrls.find((u) => /\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#]|$)/i.test(u));
+            s = mediaExtUrl || allUrls[0];
+        } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
+            s = `http://${s}`;
+        } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
+            s = `http://${s}`;
+        } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
+            s = `http://${s}`;
+        } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#].*)?$/i.test(s)) {
+            s = `https://${s}`;
+        } else {
+            return '';
+        }
     }
 
     s = s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
@@ -100,7 +114,16 @@ export function normalizeMediaUrl(input) {
     if (/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?\b/i.test(s)) {
         s = s.replace(/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?/i, 'http://awnagk.gviudclrb.com');
     }
-    return s;
+
+    try {
+        const parsed = new URL(s);
+        if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname || parsed.hostname.startsWith('.')) {
+            return '';
+        }
+        return parsed.href;
+    } catch (_) {
+        return '';
+    }
 }
 
 function getProxyStreamUrl(rawUrl, cacheBust = false) {
@@ -129,6 +152,22 @@ function getDirectHttpsFallbackUrl(cleanUrl) {
             return cleanUrl
                 .replace(/^http:\/\//i, 'https://')
                 .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, '$1');
+        }
+    } catch (_) {}
+    return '';
+}
+
+function getAlternateVodMirrorUrl(cleanUrl) {
+    try {
+        const parsed = new URL(cleanUrl);
+        if (!/^\/vod\/[^/?#]+_media\.(?:mp4|webm|mov|m4v|ts|m3u8|flv|mkv)$/i.test(parsed.pathname)) {
+            return '';
+        }
+        if (/awnagk\.gviudclrb\.com/i.test(parsed.hostname)) {
+            return `https://fcoidok.cisantkdh.com${parsed.pathname}${parsed.search}`;
+        }
+        if (/fcoidok\.cisantkdh\.com/i.test(parsed.hostname)) {
+            return `http://awnagk.gviudclrb.com${parsed.pathname}${parsed.search}`;
         }
     } catch (_) {}
     return '';
@@ -175,10 +214,14 @@ function buildSourceCandidates(cleanUrl) {
     const proxyRetryUrl = getProxyStreamUrl(cleanUrl, true);
     const directHttpsUrl = getDirectHttpsFallbackUrl(cleanUrl);
     const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(cleanUrl);
+    const alternateVodMirror = getAlternateVodMirrorUrl(cleanUrl);
     const directHttpsPreferred = getPreferredDirectHttpsUrl(cleanUrl);
 
     if (shouldPreferProxy(cleanUrl)) {
         pushUnique(proxyUrl);
+        if (alternateVodMirror) {
+            pushUnique(getProxyStreamUrl(alternateVodMirror, false));
+        }
         if (directHttpsUrl) {
             pushUnique(directHttpsUrl);
         }
@@ -191,6 +234,10 @@ function buildSourceCandidates(cleanUrl) {
         }
     } else {
         pushUnique(directHttpsPreferred);
+        if (alternateVodMirror && !isAwnagk) {
+            // When fcoidok direct HTTPS fails or stalls, try the alternate CacheFly CDN (awnagk) via proxy first
+            pushUnique(getProxyStreamUrl(alternateVodMirror, false));
+        }
         pushUnique(proxyUrl);
         if (directHttpsUrl) {
             pushUnique(directHttpsUrl);
@@ -317,9 +364,101 @@ function showTapToPlayOverlay(videoEl, onPlaySuccess) {
     host.appendChild(btn);
 }
 
+function hideFallbackNotice() {
+    const fb = document.getElementById('fallbackPlayer');
+    if (fb) fb.style.display = 'none';
+}
+
+function showFallbackNotice(message, onRetry) {
+    const fb = document.getElementById('fallbackPlayer');
+    if (!fb) return;
+    const h3 = fb.querySelector('h3');
+    const p = fb.querySelector('p');
+    const btn = document.getElementById('fallbackLinkBtn');
+    if (h3) h3.textContent = 'Vídeo Indisponível';
+    if (p) p.textContent = message || 'Não foi possível reproduzir este título no momento.';
+    if (btn) {
+        btn.textContent = 'Tentar novamente';
+        btn.style.display = typeof onRetry === 'function' ? 'inline-flex' : 'none';
+        btn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            hideFallbackNotice();
+            if (typeof onRetry === 'function') onRetry();
+        };
+    }
+    fb.style.zIndex = '15';
+    fb.style.top = '76px';
+    fb.style.bottom = '76px';
+    fb.style.background = 'rgba(0, 0, 0, 0.92)';
+    fb.style.display = 'flex';
+}
+
+async function diagnoseStreamFailure(cleanUrl, mediaError = null) {
+    if (!cleanUrl) {
+        return 'Este título está sem link de vídeo disponível no catálogo.';
+    }
+    if (/\.ts(\?|#|$)/i.test(cleanUrl)) {
+        const mpegts = await getMpegtsLib();
+        if (!mpegts?.isSupported?.()) {
+            return 'Este vídeo está em formato .TS incompatível com este navegador.';
+        }
+    }
+    const errCode = Number(mediaError?.code || 0);
+    const probeList = [getProxyStreamUrl(cleanUrl, false)];
+    const altMirror = getAlternateVodMirrorUrl(cleanUrl);
+    if (altMirror) probeList.push(getProxyStreamUrl(altMirror, false));
+
+    let lastStatus = 0;
+    let sawHtml = false;
+    for (const diagUrl of probeList) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        try {
+            let res = await fetch(diagUrl, {
+                method: 'GET',
+                headers: { Range: 'bytes=0-63' },
+                signal: controller.signal
+            });
+            if (res.status === 416 || res.status === 501 || res.status === 404) {
+                try { await res.body?.cancel?.(); } catch (_) {}
+                res = await fetch(diagUrl, { method: 'HEAD', signal: controller.signal });
+            }
+            const ctype = (res.headers.get('content-type') || '').toLowerCase();
+            if (res.ok && !ctype.includes('text/html')) {
+                try { await res.body?.cancel?.(); } catch (_) {}
+                lastStatus = res.status;
+                break;
+            }
+            lastStatus = res.status;
+            if (ctype.includes('text/html')) sawHtml = true;
+            try { await res.body?.cancel?.(); } catch (_) {}
+        } catch (_) {
+            // keep checking mirror or error code fallback
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    if (sawHtml || lastStatus === 403 || lastStatus === 401 || /redetoons\.?|redetoon/i.test(cleanUrl)) {
+        return 'O servidor externo deste vídeo bloqueou ou removeu o acesso no momento. Tente outro título!';
+    }
+    if (lastStatus >= 500 || lastStatus === 404 || lastStatus === 410) {
+        return `Este vídeo está temporariamente fora do ar no servidor (${lastStatus}). Tente outro título!`;
+    }
+    if (errCode === 3) {
+        return 'Erro ao decodificar este vídeo no navegador. Tente outro título!';
+    }
+    if (errCode === 4) {
+        return 'Formato de vídeo não suportado ou link indisponível neste navegador.';
+    }
+    return 'Não foi possível reproduzir este vídeo no momento. Tente novamente ou escolha outro título!';
+}
+
 export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     const seq = ++playerLoadSeq;
     destroyExtraPlayers();
+    hideFallbackNotice();
 
     const { bufferingSpinner, playPauseBtn, showToast } = ui;
     const hideSpinner = () => {
@@ -339,7 +478,9 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     if (!videoEl || !cleanUrl) {
         hideSpinner();
         setPlayIcon();
-        if (typeof showToast === 'function') showToast('Link de vídeo indisponível.');
+        const msg = 'Link de vídeo indisponível neste título do catálogo.';
+        if (typeof showToast === 'function') showToast(msg);
+        showFallbackNotice(msg, null);
         return;
     }
 
@@ -356,6 +497,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
 
     const candidates = buildSourceCandidates(cleanUrl);
     const directHttpsFallback = getDirectHttpsFallbackUrl(cleanUrl);
+    const alternateVodMirror = getAlternateVodMirrorUrl(cleanUrl);
     const directStreamFallback = directHttpsFallback || getCrossHostHttpsFallbackUrl(cleanUrl);
     let candidateIdx = 0;
     const probedUrls = new Set();
@@ -484,17 +626,27 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         }
     };
 
+    const reportTotalFailure = async (mediaErr = null) => {
+        if (seq !== playerLoadSeq) return;
+        const diagMsg = await diagnoseStreamFailure(cleanUrl, mediaErr);
+        if (seq !== playerLoadSeq) return;
+        hideSpinner();
+        setPlayIcon();
+        if (typeof showToast === 'function') showToast(diagMsg);
+        showFallbackNotice(diagMsg, () => attachResilientPlayerVideo(videoEl, rawStreamUrl, ui));
+    };
+
     const armMetadataWatchdog = (src, extendedOnce = false) => {
         clearStallTimer();
         const isDirectAttempt = !String(src || '').includes('/api/stream-video');
         const hasFallback = candidateIdx + 1 < candidates.length;
         const waitMs = extendedOnce
-            ? 6000
-            : (hasFallback ? (isDirectAttempt ? 7500 : 10000) : 20000);
+            ? 5500
+            : (hasFallback ? (isDirectAttempt ? 8000 : 10000) : 20000);
         activeStallTimer = setTimeout(() => {
             if (seq !== playerLoadSeq) return;
             if (videoEl.readyState === 0 && !videoEl.error) {
-                if (!extendedOnce && videoEl.networkState === 2 && !hasFallback) {
+                if (!extendedOnce && videoEl.networkState === 2) {
                     armMetadataWatchdog(src, true);
                     return;
                 }
@@ -528,6 +680,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         activeHls.attachMedia(videoEl);
         activeHls.on(Hls.Events.MANIFEST_PARSED, () => {
             if (seq !== playerLoadSeq) return;
+            hideFallbackNotice();
             hideSpinner();
             tryAutoplayWithMutedFallback();
         });
@@ -552,11 +705,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                 mountHls(candidates[candidateIdx]);
             } else {
                 destroyExtraPlayers();
-                hideSpinner();
-                setPlayIcon();
-                if (typeof showToast === 'function') {
-                    showToast('Não foi possível reproduzir este stream. Tente outro título!');
-                }
+                reportTotalFailure(videoEl.error);
             }
         });
         return true;
@@ -573,6 +722,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             videoEl.removeAttribute('src');
         } catch (_) {}
         const proxyTsUrl = tsUrlOverride || getProxyStreamUrl(cleanUrl, false);
+        const altProxyTsUrl = alternateVodMirror ? getProxyStreamUrl(alternateVodMirror, false) : '';
         try {
             showSpinner();
             const player = mpegts.createPlayer(
@@ -590,15 +740,15 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             const onTsErr = async () => {
                 if (activeMpegts !== player || seq !== playerLoadSeq) return;
                 destroyExtraPlayers();
+                if (altProxyTsUrl && proxyTsUrl !== altProxyTsUrl) {
+                    const ok = await startMpegts(kind, altProxyTsUrl);
+                    if (ok || seq !== playerLoadSeq) return;
+                }
                 if (directStreamFallback && proxyTsUrl !== directStreamFallback) {
                     const ok = await startMpegts(kind, directStreamFallback);
                     if (ok || seq !== playerLoadSeq) return;
                 }
-                hideSpinner();
-                setPlayIcon();
-                if (typeof showToast === 'function') {
-                    showToast('Não foi possível reproduzir este vídeo no momento.');
-                }
+                reportTotalFailure(videoEl.error);
             };
             if (mpegts.Events?.ERROR) player.on(mpegts.Events.ERROR, onTsErr);
             if (mpegts.Events?.ERROR !== 'error') player.on('error', onTsErr);
@@ -615,6 +765,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     const mountNativeUrl = (src) => {
         if (seq !== playerLoadSeq) return;
         removeAutoplayPrompts();
+        hideFallbackNotice();
         showSpinner();
         currentNativeSrc = src;
         armMetadataWatchdog(src);
@@ -641,13 +792,15 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         advancingCandidate = true;
         try {
             clearStallTimer();
-            const errCode = Number(videoEl.error?.code || 0);
+            const mediaErr = videoEl.error;
+            const errCode = Number(mediaErr?.code || 0);
             const failingUrl = currentNativeSrc || candidates[candidateIdx] || getProxyStreamUrl(cleanUrl, false);
             const hasMoreCandidates = candidateIdx + 1 < candidates.length;
 
-            // Probe disguised MPEG-TS / FLV / HLS streams without stalling candidate fallback when proxy fails/times out
+            // Only probe same-origin /api/stream-video URLs so external non-CORS CDNs don't waste ~1.8s on CORS errors
             const shouldProbeFailing =
                 !fromWatchdog &&
+                failingUrl.includes('/api/stream-video') &&
                 !failingUrl.includes('_r=') &&
                 (errCode === 3 || (errCode === 4 && (!hasMoreCandidates || candidateIdx === 0)));
 
@@ -665,15 +818,12 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
 
             if (fromWatchdog || errCode === 0) {
                 if (await tryProbeAndMountStream(getProxyStreamUrl(cleanUrl, false), 2500)) return;
-                if (directStreamFallback && (await tryProbeAndMountStream(directStreamFallback, 2500))) return;
+                if (alternateVodMirror && (await tryProbeAndMountStream(getProxyStreamUrl(alternateVodMirror, false), 2500))) return;
+                if (directStreamFallback && directStreamFallback.includes('/api/stream-video') && (await tryProbeAndMountStream(directStreamFallback, 2500))) return;
             }
             if (seq !== playerLoadSeq) return;
 
-            hideSpinner();
-            setPlayIcon();
-            if (typeof showToast === 'function') {
-                showToast('Não foi possível reproduzir este vídeo. Tente outro título!');
-            }
+            await reportTotalFailure(mediaErr);
         } finally {
             if (seq === playerLoadSeq) advancingCandidate = false;
         }
@@ -683,6 +833,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     const onReadyHide = () => {
         if (seq !== playerLoadSeq) return;
         clearStallTimer();
+        hideFallbackNotice();
         hideSpinner();
     };
     videoEl.addEventListener('loadedmetadata', onReadyHide);
@@ -692,6 +843,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     videoEl.addEventListener('playing', () => {
         if (seq !== playerLoadSeq) return;
         clearStallTimer();
+        hideFallbackNotice();
         hideSpinner();
         removeAutoplayPrompts();
         if (videoEl.muted) showUnmutePill(videoEl);
@@ -746,7 +898,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         showSpinner();
         (async () => {
             const probeTargets = [getProxyStreamUrl(cleanUrl, false)];
-            if (directStreamFallback) probeTargets.push(directStreamFallback);
+            if (alternateVodMirror) probeTargets.push(getProxyStreamUrl(alternateVodMirror, false));
             for (const targetUrl of probeTargets) {
                 if (seq !== playerLoadSeq) return;
                 probedUrls.add(targetUrl);

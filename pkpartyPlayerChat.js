@@ -557,6 +557,22 @@ function getDirectHttpsFallbackUrl(cleanUrl) {
   return '';
 }
 
+function getAlternateVodMirrorUrl(cleanUrl) {
+  try {
+    const parsed = new URL(cleanUrl);
+    if (!/^\/vod\/[^/?#]+_media\.(?:mp4|webm|mov|m4v|ts|m3u8|flv|mkv)$/i.test(parsed.pathname)) {
+      return '';
+    }
+    if (/awnagk\.gviudclrb\.com/i.test(parsed.hostname)) {
+      return `https://fcoidok.cisantkdh.com${parsed.pathname}${parsed.search}`;
+    }
+    if (/fcoidok\.cisantkdh\.com/i.test(parsed.hostname)) {
+      return `http://awnagk.gviudclrb.com${parsed.pathname}${parsed.search}`;
+    }
+  } catch (_) {}
+  return '';
+}
+
 function getCrossHostHttpsFallbackUrl(cleanUrl) {
   try {
     const parsed = new URL(cleanUrl);
@@ -595,10 +611,14 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
   const proxyRetryUrl = getProxyStreamUrl(normalized, true);
   const directHttpsUrl = getDirectHttpsFallbackUrl(normalized);
   const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(normalized);
+  const alternateVodMirror = getAlternateVodMirrorUrl(normalized);
   const directHttpsPreferred = getPreferredDirectHttpsUrl(normalized);
 
   if (shouldPreferProxy(normalized)) {
     pushUnique(proxyUrl);
+    if (alternateVodMirror) {
+      pushUnique(getProxyStreamUrl(alternateVodMirror, false));
+    }
     if (directHttpsUrl) {
       pushUnique(directHttpsUrl);
     }
@@ -611,6 +631,9 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
     }
   } else {
     pushUnique(directHttpsPreferred);
+    if (alternateVodMirror && !isAwnagk) {
+      pushUnique(getProxyStreamUrl(alternateVodMirror, false));
+    }
     pushUnique(proxyUrl);
     if (directHttpsUrl) {
       pushUnique(directHttpsUrl);
@@ -814,6 +837,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
 
   const normalizedOriginal = normalizeMediaStreamUrl(rawOriginalUrl) || String(rawOriginalUrl || '').trim();
   const directHttpsFallback = getDirectHttpsFallbackUrl(normalizedOriginal);
+  const alternateVodMirror = getAlternateVodMirrorUrl(normalizedOriginal);
   const directStreamFallback = directHttpsFallback || getCrossHostHttpsFallbackUrl(normalizedOriginal);
   const sourceCandidates = buildVideoSourceCandidates(rawOriginalUrl, srcToLoad);
   let candidateIdx = 0;
@@ -825,12 +849,12 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     const isDirectAttempt = !String(src || '').includes('/api/stream-video');
     const hasFallback = candidateIdx + 1 < sourceCandidates.length;
     const waitMs = extendedOnce
-      ? 6000
-      : (hasFallback ? (isDirectAttempt ? 7500 : 10000) : 20000);
+      ? 5500
+      : (hasFallback ? (isDirectAttempt ? 8000 : 10000) : 20000);
     activeStallTimer = setTimeout(() => {
       if (seq !== mediaLoadSeq) return;
       if (videoPlayer.readyState === 0 && !videoPlayer.error) {
-        if (!extendedOnce && videoPlayer.networkState === 2 && !hasFallback) {
+        if (!extendedOnce && videoPlayer.networkState === 2) {
           armMetadataWatchdog(src, true);
           return;
         }
@@ -979,6 +1003,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
       const shouldProbeFailing =
         rawOriginalUrl &&
         !fromWatchdog &&
+        failingUrl.includes('/api/stream-video') &&
         !failingUrl.includes('_r=') &&
         (errCode === 3 || (errCode === 4 && (!hasMoreCandidates || candidateIdx === 0)));
 
@@ -1010,7 +1035,11 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
           mpegtsTriedForSeq = seq;
           return;
         }
-        if (directStreamFallback && (await tryProbeAndMountStream(directStreamFallback, 2500))) {
+        if (alternateVodMirror && (await tryProbeAndMountStream(getProxyStreamUrl(alternateVodMirror), 2500))) {
+          mpegtsTriedForSeq = seq;
+          return;
+        }
+        if (directStreamFallback && directStreamFallback.includes('/api/stream-video') && (await tryProbeAndMountStream(directStreamFallback, 2500))) {
           mpegtsTriedForSeq = seq;
           return;
         }
@@ -1031,7 +1060,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     (async () => {
       const proxyUrl = getProxyStreamUrl(rawOriginalUrl);
       const probeTargets = [proxyUrl];
-      if (directStreamFallback) probeTargets.push(directStreamFallback);
+      if (alternateVodMirror) probeTargets.push(getProxyStreamUrl(alternateVodMirror));
       for (const targetUrl of probeTargets) {
         if (seq !== mediaLoadSeq) return;
         probedUrls.add(targetUrl);

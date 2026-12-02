@@ -112,17 +112,30 @@ export function normalizeMediaStreamUrl(raw) {
     } catch (_) {}
   }
   s = s.replace(/%20(?=https?:\/\/)/gi, ' ');
-  const urlMatch = s.match(/https?:\/\/[^\s"'<>\\]+/i);
-  if (urlMatch && urlMatch[0]) {
-    s = urlMatch[0];
-  } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
-    s = `http://${s}`;
-  } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
-    s = `http://${s}`;
-  } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
-    s = `http://${s}`;
-  } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|mkv|flv)(?:[?#].*)?$/i.test(s)) {
-    s = `https://${s}`;
+  if (s.startsWith('/api/stream-video')) {
+    return s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
+  }
+  const vodMatch = s.match(
+    /https?:\/\/(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\/vod\/[a-z0-9_-]+_media\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#][^\s"'<>\\]*?(?=(?:https?:\/\/)|[\s"'<>\\]|$))?/i
+  );
+  if (vodMatch && vodMatch[0]) {
+    s = vodMatch[0];
+  } else {
+    const allUrls = s.match(/https?:\/\/[^\s"'<>\\]+?(?=(?:https?:\/\/)|[\s"'<>\\]|$)/gi) || [];
+    if (allUrls.length > 0) {
+      const mediaExtUrl = allUrls.find((u) => /\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#]|$)/i.test(u));
+      s = mediaExtUrl || allUrls[0];
+    } else if (/^(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\//i.test(s)) {
+      s = `http://${s}`;
+    } else if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\//.test(s)) {
+      s = `http://${s}`;
+    } else if (/^[a-z0-9.-]+\.[a-z]{2,}:\d+\//i.test(s)) {
+      s = `http://${s}`;
+    } else if (/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/.+\.(?:mp4|m3u8|webm|mov|m4v|ts|mkv|flv)(?:[?#].*)?$/i.test(s)) {
+      s = `https://${s}`;
+    } else {
+      return '';
+    }
   }
   s = s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
   if (/^https?:\/\/awnagk\.gviudclrb\.com(?::\d+)?\b/i.test(s)) {
