@@ -832,10 +832,10 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         hideFallbackNotice();
         showSpinner();
         currentNativeSrc = src;
-        armMetadataWatchdog(src);
         try {
             videoEl.pause();
         } catch (_) {}
+        armMetadataWatchdog(src);
         videoEl.src = src;
         videoEl.load();
         tryAutoplayWithMutedFallback();
@@ -983,9 +983,16 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             if (unmuteBtn) unmuteBtn.remove();
         }
     });
-    videoEl.addEventListener('seeked', onReadyHide);
-    videoEl.addEventListener('pause', onReadyHide);
-    videoEl.addEventListener('ended', onReadyHide);
+    const onPauseOrEnded = () => {
+        if (seq !== playerLoadSeq) return;
+        hideSpinner();
+        if (videoEl.readyState >= 2) {
+            clearStallTimer();
+        }
+    };
+    videoEl.addEventListener('seeked', onPauseOrEnded);
+    videoEl.addEventListener('pause', onPauseOrEnded);
+    videoEl.addEventListener('ended', onPauseOrEnded);
 
     videoEl.addEventListener('error', () => {
         if (seq !== playerLoadSeq) return;

@@ -266,12 +266,14 @@ function setCachedMirrorHint(targetUrl: string, url: string, referer: string | n
   });
 }
 
-async function queryDohHost(host: string): Promise<string[]> {
-  const endpoints = [
-    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`,
-    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=AAAA`,
-    `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`
-  ];
+async function queryDohHost(host: string, inEdgeRuntime = false): Promise<string[]> {
+  const endpoints = inEdgeRuntime
+    ? [`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`]
+    : [
+        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`,
+        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=AAAA`,
+        `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`
+      ];
   const linked = createLinkedTimeoutSignal(undefined, 4000);
   try {
     const results = await Promise.allSettled(
@@ -309,7 +311,8 @@ async function queryDohHost(host: string): Promise<string[]> {
 
 async function resolveHostAddresses(
   host: string,
-  dnsLookup?: (host: string) => Promise<string[]>
+  dnsLookup?: (host: string) => Promise<string[]>,
+  inEdgeRuntime = false
 ): Promise<string[]> {
   const now = Date.now();
   const cached = dnsResolutionCache.get(host);
@@ -336,7 +339,7 @@ async function resolveHostAddresses(
     }
 
     if (addresses.length === 0) {
-      addresses = await queryDohHost(host);
+      addresses = await queryDohHost(host, inEdgeRuntime);
     }
 
     if (addresses.length > 0) {
@@ -361,7 +364,8 @@ async function resolveHostAddresses(
 
 export async function assertSafeExternalUrl(
   rawUrl: string,
-  dnsLookup?: (host: string) => Promise<string[]>
+  dnsLookup?: (host: string) => Promise<string[]>,
+  inEdgeRuntime = false
 ): Promise<URL> {
   let parsed: URL;
   try {
@@ -395,7 +399,7 @@ export async function assertSafeExternalUrl(
     return parsed;
   }
 
-  const addresses = await resolveHostAddresses(host, dnsLookup);
+  const addresses = await resolveHostAddresses(host, dnsLookup, inEdgeRuntime);
   if (!addresses || addresses.length === 0) {
     throw new Error("Não foi possível resolver o host.");
   }
@@ -575,7 +579,7 @@ export async function handleStreamVideoFetch(
     if (!/^https?:\/\//i.test(targetUrl)) {
       return jsonFetchResponse(400, { error: "URL de vídeo inválida." });
     }
-    await assertSafeExternalUrl(targetUrl, dnsLookup);
+    await assertSafeExternalUrl(targetUrl, dnsLookup, inEdgeRuntime);
 
     const isPlaylist = /\.m3u8(\?|#|$)/i.test(targetUrl);
     const UPSTREAM_TIMEOUT_MS = inEdgeRuntime ? 6500 : 5200;
@@ -640,20 +644,8 @@ export async function handleStreamVideoFetch(
           };
           if (inEdgeRuntime) {
             fetchOpts.cf = { cacheTtl: 0, cacheEverything: false };
-            fetchOpts.cache = "no-store";
           }
-          let r: Response;
-          try {
-            r = await fetch(u.toString(), fetchOpts);
-          } catch (cacheOptErr: any) {
-            if (inEdgeRuntime && fetchOpts.cache && cacheOptErr instanceof TypeError) {
-              delete fetchOpts.cache;
-              fetchOpts.cf = { cacheTtl: 0, cacheEverything: false };
-              r = await fetch(u.toString(), fetchOpts);
-            } else {
-              throw cacheOptErr;
-            }
-          }
+          const r = await fetch(u.toString(), fetchOpts);
           return { response: r, finalUrl: u.toString() };
         } catch (err: any) {
           if (linked.didTimeOut() && !(hopSignal || parentAbort)?.aborted) {
