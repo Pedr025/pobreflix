@@ -98,7 +98,9 @@ export function fixMojibake(str) {
 }
 
 export function normalizeMediaStreamUrl(raw) {
-  let s = String(raw || '').trim();
+  let s = String(raw || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim();
   if (!s) return '';
   s = s.replace(/&amp;/gi, '&');
   const iframeMatch = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
@@ -112,6 +114,9 @@ export function normalizeMediaStreamUrl(raw) {
     } catch (_) {}
   }
   s = s.replace(/%20(?=https?:\/\/)/gi, ' ');
+  if (s.startsWith('//') && s.length > 2) {
+    s = `https:${s}`;
+  }
   if (s.startsWith('/api/stream-video')) {
     return s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
   }
@@ -145,6 +150,30 @@ export function normalizeMediaStreamUrl(raw) {
     s = s.replace(/^(https:\/\/[^/:]+):443(?=\/|$)/i, '$1');
   }
   return safeHttpUrl(s, '');
+}
+
+const DIRECT_HOST_PENALTY_TTL_MS = 5 * 60 * 1000;
+
+export function isDirectHostPenalized(urlStr) {
+  if (!urlStr || String(urlStr).includes('/api/stream-video')) return false;
+  try {
+    const host = new URL(String(urlStr)).hostname.toLowerCase();
+    if (!host) return false;
+    const raw = sessionStorage.getItem(`pk_direct_penalty:${host}`);
+    if (!raw) return false;
+    if (Number(raw) > Date.now()) return true;
+    sessionStorage.removeItem(`pk_direct_penalty:${host}`);
+  } catch (_) {}
+  return false;
+}
+
+export function markDirectHostPenalized(urlStr) {
+  if (!urlStr || String(urlStr).includes('/api/stream-video')) return;
+  try {
+    const host = new URL(String(urlStr)).hostname.toLowerCase();
+    if (!host) return;
+    sessionStorage.setItem(`pk_direct_penalty:${host}`, String(Date.now() + DIRECT_HOST_PENALTY_TTL_MS));
+  } catch (_) {}
 }
 
 export function shouldPreferProxy(cleanUrl) {

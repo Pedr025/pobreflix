@@ -125,6 +125,8 @@ export function pkPlayerMp4FixPlugin() {
                 allMovies = Array.from(movieMap.values());`,
           `                // 1.5 Boot imediato se o filme já estiver em cache local ou playingNow
                 let earlyBooted = false;
+                let earlyBootedId = null;
+                let earlyBootedStreamUrl = '';
                 if (!canalId) {
                     try {
                         const cachedList = Array.from(movieMap.values());
@@ -133,8 +135,8 @@ export function pkPlayerMp4FixPlugin() {
                         const targetEarlyId = movieId || savedNow?.id;
                         if (targetEarlyId) {
                             const earlyMatch = cachedList.find(m => m && m.id == targetEarlyId) || (savedNow && savedNow.id == targetEarlyId ? savedNow : null);
-                            const hasPlayableUrl = Boolean(earlyMatch && (earlyMatch.player || earlyMatch.url || earlyMatch.video || earlyMatch.link || earlyMatch.embed_url || earlyMatch.embed || earlyMatch.stream || earlyMatch.stream_url));
-                            if (earlyMatch && hasPlayableUrl) {
+                            const earlyRawUrl = String(earlyMatch && (earlyMatch.player || earlyMatch.url || earlyMatch.video || earlyMatch.link || earlyMatch.embed_url || earlyMatch.embed || earlyMatch.stream || earlyMatch.stream_url) || '').trim();
+                            if (earlyMatch && earlyRawUrl) {
                                 allMovies = cachedList.length ? cachedList : [earlyMatch];
                                 if (!allMovies.some(m => m && m.id == earlyMatch.id)) allMovies.push(earlyMatch);
                                 allMovies.forEach(m => {
@@ -144,6 +146,8 @@ export function pkPlayerMp4FixPlugin() {
                                     }
                                 });
                                 earlyBooted = true;
+                                earlyBootedId = earlyMatch.id;
+                                earlyBootedStreamUrl = earlyRawUrl;
                                 loadMovie(earlyMatch.id);
                             }
                         }
@@ -199,9 +203,15 @@ export function pkPlayerMp4FixPlugin() {
                         if (saved) loadMovie(saved.id);
                         else window.location.href = 'catalogo.html';
                     }
-                } else if (currentMovie) {
-                    if (String(currentMovie.id || '').includes('_S')) renderEpisodes();
-                    else renderMovieShuffle();
+                } else {
+                    const freshMatch = earlyBootedId ? allMovies.find(m => m && m.id == earlyBootedId) : null;
+                    const freshRawUrl = String(freshMatch && (freshMatch.player || freshMatch.url || freshMatch.video || freshMatch.link || freshMatch.embed_url || freshMatch.embed || freshMatch.stream || freshMatch.stream_url) || '').trim();
+                    if (freshMatch && freshRawUrl && freshRawUrl !== earlyBootedStreamUrl && (!currentMovie || currentMovie.id == freshMatch.id)) {
+                        loadMovie(freshMatch.id);
+                    } else if (currentMovie) {
+                        if (String(currentMovie.id || '').includes('_S')) renderEpisodes();
+                        else renderMovieShuffle();
+                    }
                 }`
         );
 

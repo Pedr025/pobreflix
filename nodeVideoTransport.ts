@@ -28,7 +28,12 @@ let cachedLegacyInsecureAgent: https.Agent | null = null;
 
 function getHttpAgent(): http.Agent {
   if (!cachedHttpAgent) {
-    cachedHttpAgent = new http.Agent({ keepAlive: false });
+    cachedHttpAgent = new http.Agent({
+      keepAlive: true,
+      keepAliveMsecs: 15000,
+      maxSockets: 64,
+      maxFreeSockets: 16
+    });
   }
   return cachedHttpAgent;
 }
@@ -38,7 +43,10 @@ function getInsecureHttpsAgent(): https.Agent {
     cachedInsecureAgent = new https.Agent({
       rejectUnauthorized: false,
       checkServerIdentity: () => undefined,
-      keepAlive: false
+      keepAlive: true,
+      keepAliveMsecs: 15000,
+      maxSockets: 64,
+      maxFreeSockets: 16
     });
   }
   return cachedInsecureAgent;
@@ -51,7 +59,10 @@ function getLegacyInsecureHttpsAgent(): https.Agent {
     cachedLegacyInsecureAgent = new https.Agent({
       rejectUnauthorized: false,
       checkServerIdentity: () => undefined,
-      keepAlive: false,
+      keepAlive: true,
+      keepAliveMsecs: 15000,
+      maxSockets: 32,
+      maxFreeSockets: 8,
       minVersion: "TLSv1",
       ciphers: "DEFAULT:@SECLEVEL=0",
       secureOptions: legacyFlag | unsafeRenegotiation
@@ -92,6 +103,7 @@ function nodeRequestSingleAttempt(
     }
     const mod = isHttps ? https : http;
     let settled = false;
+    let socketConnected = false;
     let upstreamReq: http.ClientRequest | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -123,7 +135,8 @@ function nodeRequestSingleAttempt(
       if (!settled) {
         settled = true;
         cleanupConnect();
-        const timeoutErr = new Error("Upstream connect timeout");
+        const timeoutErr: any = new Error(socketConnected ? "Upstream socket timeout" : "Upstream connect timeout");
+        timeoutErr.socketConnected = socketConnected;
         try {
           upstreamReq?.destroy(timeoutErr);
         } catch {}
@@ -198,47 +211,102 @@ function nodeRequestSingleAttempt(
         return;
       }
 
-      let bodyStream: ReadableStream<Uint8Array>;
-      if (typeof (Readable as any).toWeb === "function") {
-        bodyStream = Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
-      } else {
-        bodyStream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            incoming.on("data", (chunk: Buffer | string) => {
-              try {
-                const bytes = typeof chunk === "string" ? Buffer.from(chunk) : new Uint8Array(chunk);
-                controller.enqueue(bytes);
-              } catch {}
-            });
-            incoming.on("end", () => {
+      const bodyStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          let streamClosed = false;
+          let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+          const clearIdle = () => {
+            if (idleTimer) {
+              clearTimeout(idleTimer);
+              idleTimer = null;
+            }
+          };
+
+          const resetIdle = () => {
+            clearIdle();
+            idleTimer = setTimeout(() => {
+              if (!streamClosed) {
+                streamClosed = true;
+                const stallErr = new Error("Upstream stream body idle timeout");
+                try {
+                  incoming.destroy(stallErr);
+                } catch {}
+                try {
+                  controller.error(stallErr);
+                } catch {}
+              }
+            }, 18000);
+          };
+
+          resetIdle();
+
+          incoming.on("data", (chunk: Buffer | string) => {
+            if (streamClosed) return;
+            resetIdle();
+            try {
+              const bytes = typeof chunk === "string" ? Buffer.from(chunk) : new Uint8Array(chunk);
+              controller.enqueue(bytes);
+            } catch {}
+          });
+          incoming.on("end", () => {
+            clearIdle();
+            if (!streamClosed) {
+              streamClosed = true;
               try {
                 controller.close();
               } catch {}
-            });
-            incoming.on("error", (streamErr) => {
+            }
+          });
+          incoming.on("error", (streamErr) => {
+            clearIdle();
+            if (!streamClosed) {
+              streamClosed = true;
               try {
                 controller.error(streamErr);
               } catch {}
-            });
-          },
-          cancel() {
-            try {
-              incoming.destroy();
-            } catch {}
-          }
-        });
-      }
+            }
+          });
+          incoming.on("close", () => {
+            clearIdle();
+            if (!streamClosed && !(incoming as any).complete) {
+              streamClosed = true;
+              try {
+                controller.error(new Error("Upstream connection closed prematurely"));
+              } catch {}
+            }
+          });
+        },
+        cancel() {
+          try {
+            incoming.destroy();
+          } catch {}
+        }
+      });
+
       resolve({
         response: new Response(bodyStream, { status, headers }),
         finalUrl: target.toString()
       });
     });
 
+    upstreamReq.on("socket", (sock) => {
+      if (!sock.connecting) {
+        socketConnected = true;
+      } else {
+        const markEvent = isHttps ? "secureConnect" : "connect";
+        sock.once(markEvent, () => {
+          socketConnected = true;
+        });
+      }
+    });
+
     upstreamReq.setTimeout(timeoutMs, () => {
       if (!settled) {
         settled = true;
         cleanupConnect();
-        const timeoutErr = new Error("Upstream socket timeout");
+        const timeoutErr: any = new Error("Upstream socket timeout");
+        timeoutErr.socketConnected = socketConnected;
         try {
           upstreamReq?.destroy(timeoutErr);
         } catch {}
@@ -246,8 +314,11 @@ function nodeRequestSingleAttempt(
       }
     });
 
-    upstreamReq.on("error", (err) => {
+    upstreamReq.on("error", (err: any) => {
       cleanupConnect();
+      if (err && typeof err === "object" && socketConnected) {
+        err.socketConnected = true;
+      }
       if (!settled) {
         settled = true;
         reject(err);
@@ -268,7 +339,7 @@ async function nodeFetchSingleHop(
   const hopStartMs = Date.now();
   const hostname = target.hostname.replace(/^\[|\]$/g, "");
   const isIpLiteral = net.isIP(hostname) !== 0;
-  const primaryTimeoutMs = Math.min(timeoutMs, 5500);
+  const primaryTimeoutMs = Math.min(timeoutMs, 5200);
 
   try {
     return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, primaryTimeoutMs);
@@ -277,7 +348,7 @@ async function nodeFetchSingleHop(
 
     if (target.protocol === "https:" && isTlsHandshakeError(err)) {
       try {
-        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 4500), {
+        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 3500), {
           useLegacyTls: true
         });
       } catch (legacyErr: any) {
@@ -290,9 +361,9 @@ async function nodeFetchSingleHop(
     const msg = String(err?.message || "");
     const isNetworkTimeout = /ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNRESET|ECONNREFUSED|timeout/i.test(`${code} ${msg}`);
 
-    // Retry with forced IPv4 only when total single-hop elapsed leaves room for alternate CDN mirror fallback
-    if (!isIpLiteral && isNetworkTimeout && Date.now() - hopStartMs < 7000) {
-      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 4500), {
+    // Retry with forced IPv4 only if TCP/TLS connection didn't succeed yet (skip redundant retry when already connected)
+    if (!isIpLiteral && !err?.socketConnected && isNetworkTimeout && Date.now() - hopStartMs < 5500) {
+      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 2600), {
         useLegacyTls: target.protocol === "https:",
         forceIpv4: true
       });
@@ -432,11 +503,17 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
     }
 
     activeReader = webResponse.body.getReader();
+    const expectedLenHeader = webResponse.headers.get("content-length");
+    const expectedLen = expectedLenHeader ? Number(expectedLenHeader) : 0;
+    let bytesWritten = 0;
+    let streamError: unknown = null;
+
     try {
       while (!clientClosed && !res.destroyed && !res.writableEnded) {
         const { done, value } = await activeReader.read();
         if (done || clientClosed || res.destroyed || res.writableEnded) break;
         if (value && value.byteLength > 0) {
+          bytesWritten += value.byteLength;
           const ok = res.write(Buffer.from(value));
           if (!ok && !clientClosed && !res.destroyed) {
             await new Promise<void>((resolve) => {
@@ -451,15 +528,26 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
           }
         }
       }
-    } catch {
-      // Ignore abort errors on client close/seek
+    } catch (readErr) {
+      streamError = readErr;
     } finally {
       if (activeReader) {
         activeReader.cancel().catch(() => {});
         activeReader = null;
       }
+      const isTruncated =
+        !clientClosed &&
+        (streamError !== null || (expectedLen > 0 && bytesWritten < expectedLen));
+
       if (!res.writableEnded && !res.destroyed) {
-        res.end();
+        if (isTruncated) {
+          // Destroy socket instead of sending clean EOF on truncated 206 chunks so <video> seamlessly Range-resumes
+          try {
+            res.destroy(streamError instanceof Error ? streamError : new Error("Truncated upstream video stream"));
+          } catch {}
+        } else {
+          res.end();
+        }
       }
     }
   } catch (err: any) {
@@ -471,7 +559,9 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       res.setHeader("Cache-Control", "no-store");
       sendJson(res, 500, { error: "Falha ao transmitir mídia." });
     } else if (!res.writableEnded && !res.destroyed) {
-      res.end();
+      try {
+        res.destroy(err instanceof Error ? err : new Error("Stream aborted"));
+      } catch {}
     }
   } finally {
     res.off("close", onResClose);

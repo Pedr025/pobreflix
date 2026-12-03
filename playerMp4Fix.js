@@ -66,7 +66,10 @@ export function destroyExtraPlayers() {
 }
 
 export function normalizeMediaUrl(input) {
-    let s = String(input || '').trim().replace(/&amp;/gi, '&');
+    let s = String(input || '')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .trim()
+        .replace(/&amp;/gi, '&');
     if (!s) return '';
 
     const iframeMatch = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
@@ -79,6 +82,9 @@ export function normalizeMediaUrl(input) {
         try { s = decodeURIComponent(s); } catch (_) {}
     }
     s = s.replace(/%20(?=https?:\/\/)/gi, ' ');
+    if (s.startsWith('//') && s.length > 2) {
+        s = `https:${s}`;
+    }
 
     if (s.startsWith('/api/stream-video')) {
         return s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
@@ -124,6 +130,30 @@ export function normalizeMediaUrl(input) {
     } catch (_) {
         return '';
     }
+}
+
+const DIRECT_HOST_PENALTY_TTL_MS = 5 * 60 * 1000;
+
+function isDirectHostPenalized(urlStr) {
+    if (!urlStr || urlStr.includes('/api/stream-video')) return false;
+    try {
+        const host = new URL(urlStr).hostname.toLowerCase();
+        if (!host) return false;
+        const raw = sessionStorage.getItem(`pk_direct_penalty:${host}`);
+        if (!raw) return false;
+        if (Number(raw) > Date.now()) return true;
+        sessionStorage.removeItem(`pk_direct_penalty:${host}`);
+    } catch (_) {}
+    return false;
+}
+
+function markDirectHostPenalized(urlStr) {
+    if (!urlStr || urlStr.includes('/api/stream-video')) return;
+    try {
+        const host = new URL(urlStr).hostname.toLowerCase();
+        if (!host) return;
+        sessionStorage.setItem(`pk_direct_penalty:${host}`, String(Date.now() + DIRECT_HOST_PENALTY_TTL_MS));
+    } catch (_) {}
 }
 
 function getProxyStreamUrl(rawUrl, cacheBust = false) {
@@ -217,7 +247,7 @@ function buildSourceCandidates(cleanUrl) {
     const alternateVodMirror = getAlternateVodMirrorUrl(cleanUrl);
     const directHttpsPreferred = getPreferredDirectHttpsUrl(cleanUrl);
 
-    if (shouldPreferProxy(cleanUrl)) {
+    if (shouldPreferProxy(cleanUrl) || isDirectHostPenalized(directHttpsPreferred)) {
         pushUnique(proxyUrl);
         if (alternateVodMirror) {
             pushUnique(getProxyStreamUrl(alternateVodMirror, false));
@@ -259,13 +289,27 @@ async function probeStreamKind(probeUrl, timeoutMs = 3500) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        const res = await fetch(probeUrl, {
+        let res = await fetch(probeUrl, {
             method: 'GET',
             headers: { Range: 'bytes=0-31' },
             signal: controller.signal
         });
-        if (!res.ok) return 'error';
+        if (res.status === 416 || res.status === 501) {
+            try { await res.body?.cancel?.(); } catch (_) {}
+            res = await fetch(probeUrl, {
+                method: 'GET',
+                signal: controller.signal
+            });
+        }
+        if (!res.ok) {
+            try { await res.body?.cancel?.(); } catch (_) {}
+            return 'error';
+        }
         const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html') && !/\.m3u8(\?|#|$)/i.test(probeUrl)) {
+            try { await res.body?.cancel?.(); } catch (_) {}
+            return 'error';
+        }
         let buf = new Uint8Array(0);
         if (res.body && typeof res.body.getReader === 'function') {
             const reader = res.body.getReader();
@@ -503,6 +547,16 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     const probedUrls = new Set();
     let currentNativeSrc = '';
     let advancingCandidate = false;
+    let resumeTimeSec = 0;
+
+    const getBufferedEnd = (v) => {
+        try {
+            if (v && v.buffered && v.buffered.length > 0) {
+                return v.buffered.end(v.buffered.length - 1);
+            }
+        } catch (_) {}
+        return 0;
+    };
 
     const syncMuteUi = (muted) => {
         try {
@@ -636,19 +690,29 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         showFallbackNotice(diagMsg, () => attachResilientPlayerVideo(videoEl, rawStreamUrl, ui));
     };
 
-    const armMetadataWatchdog = (src, extendedOnce = false) => {
+    const armMetadataWatchdog = (src, extendedOnce = false, startBufEnd = 0) => {
         clearStallTimer();
         const isDirectAttempt = !String(src || '').includes('/api/stream-video');
         const hasFallback = candidateIdx + 1 < candidates.length;
         const waitMs = extendedOnce
-            ? 5500
-            : (hasFallback ? (isDirectAttempt ? 8000 : 10000) : 20000);
+            ? (isDirectAttempt ? 2500 : 5000)
+            : (hasFallback ? (isDirectAttempt ? 5000 : 12000) : 20000);
         activeStallTimer = setTimeout(() => {
             if (seq !== playerLoadSeq) return;
-            if (videoEl.readyState === 0 && !videoEl.error) {
-                if (!extendedOnce && videoEl.networkState === 2) {
-                    armMetadataWatchdog(src, true);
+            // Stay armed until readyState >= 2 (loadeddata/canplay) — readyState === 1 (loadedmetadata) alone can freeze at 0:00 if mdat stalls!
+            if (videoEl.readyState >= 1 && document.getElementById('pkPlayerBlockedOverlay')) {
+                hideSpinner();
+                return;
+            }
+            if (videoEl.readyState < 2 && !videoEl.error) {
+                const curBufEnd = getBufferedEnd(videoEl);
+                const madeBufProgress = curBufEnd > startBufEnd + 0.05;
+                if (!extendedOnce && (madeBufProgress || (!isDirectAttempt && videoEl.networkState === 2))) {
+                    armMetadataWatchdog(src, true, curBufEnd);
                     return;
+                }
+                if (isDirectAttempt) {
+                    markDirectHostPenalized(src);
                 }
                 advanceCandidate(true);
             } else {
@@ -792,9 +856,16 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         advancingCandidate = true;
         try {
             clearStallTimer();
+            const curPos = Number(videoEl.currentTime || 0);
+            if (Number.isFinite(curPos) && curPos > 2) {
+                resumeTimeSec = curPos;
+            }
             const mediaErr = videoEl.error;
             const errCode = Number(mediaErr?.code || 0);
             const failingUrl = currentNativeSrc || candidates[candidateIdx] || getProxyStreamUrl(cleanUrl, false);
+            if (failingUrl && !failingUrl.includes('/api/stream-video')) {
+                markDirectHostPenalized(failingUrl);
+            }
             const hasMoreCandidates = candidateIdx + 1 < candidates.length;
 
             // Only probe same-origin /api/stream-video URLs so external non-CORS CDNs don't waste ~1.8s on CORS errors
@@ -829,14 +900,29 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         }
     };
 
-    // Hide spinner reliably across PC, iOS Safari, Android Chrome, and Smart TVs
+    // Hide spinner reliably across PC, iOS Safari, Android Chrome, and Smart TVs; only clear startup watchdog once frames actually decode (readyState >= 2)
+    const onMetadataLoaded = () => {
+        if (seq !== playerLoadSeq) return;
+        hideFallbackNotice();
+        if (resumeTimeSec > 2 && (!videoEl.currentTime || Math.abs(videoEl.currentTime - resumeTimeSec) > 1.5)) {
+            const targetResume = resumeTimeSec;
+            resumeTimeSec = 0;
+            try {
+                videoEl.currentTime = targetResume;
+            } catch (_) {}
+        }
+        if (videoEl.readyState >= 2) {
+            clearStallTimer();
+            hideSpinner();
+        }
+    };
     const onReadyHide = () => {
         if (seq !== playerLoadSeq) return;
         clearStallTimer();
         hideFallbackNotice();
         hideSpinner();
     };
-    videoEl.addEventListener('loadedmetadata', onReadyHide);
+    videoEl.addEventListener('loadedmetadata', onMetadataLoaded);
     videoEl.addEventListener('loadeddata', onReadyHide);
     videoEl.addEventListener('canplay', onReadyHide);
     videoEl.addEventListener('canplaythrough', onReadyHide);
@@ -850,31 +936,46 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     });
     videoEl.addEventListener('timeupdate', () => {
         if (seq !== playerLoadSeq) return;
-        if (!videoEl.paused && videoEl.readyState >= 3) {
+        if (!videoEl.paused && (videoEl.readyState >= 3 || videoEl.currentTime > 0.15)) {
             clearStallTimer();
+            if (activeWaitingTimer) {
+                clearTimeout(activeWaitingTimer);
+                activeWaitingTimer = null;
+            }
             hideSpinner();
         }
     });
-    videoEl.addEventListener('waiting', () => {
+
+    const scheduleMidStreamStallRecovery = () => {
         if (seq !== playerLoadSeq) return;
         if (activeWaitingTimer) {
             clearTimeout(activeWaitingTimer);
             activeWaitingTimer = null;
         }
         if (!videoEl.paused && !videoEl.ended && videoEl.readyState < 3) {
+            const snapTime = Number(videoEl.currentTime || 0);
+            const snapBuf = getBufferedEnd(videoEl);
             activeWaitingTimer = setTimeout(() => {
                 activeWaitingTimer = null;
                 if (seq !== playerLoadSeq) return;
                 if (!videoEl.paused && !videoEl.ended && videoEl.readyState < 3) {
-                    if (videoEl.readyState === 0 && candidateIdx + 1 < candidates.length) {
+                    const nowTime = Number(videoEl.currentTime || 0);
+                    const nowBuf = getBufferedEnd(videoEl);
+                    const noProgress = Math.abs(nowTime - snapTime) < 0.1 && nowBuf <= snapBuf + 0.2;
+                    if (noProgress && candidateIdx + 1 < candidates.length) {
                         advanceCandidate(true);
+                    } else if (!noProgress) {
+                        scheduleMidStreamStallRecovery();
                     } else {
                         hideSpinner();
                     }
                 }
-            }, 12000);
+            }, 10000);
         }
-    });
+    };
+
+    videoEl.addEventListener('waiting', scheduleMidStreamStallRecovery);
+    videoEl.addEventListener('stalled', scheduleMidStreamStallRecovery);
     videoEl.addEventListener('volumechange', () => {
         if (seq !== playerLoadSeq) return;
         if (!videoEl.muted) {

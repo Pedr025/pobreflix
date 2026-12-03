@@ -2,7 +2,7 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import dotenv from "dotenv";
-import { createApiApp } from "./serverApp.js";
+import { createApiApp } from "./serverApp.ts";
 
 dotenv.config();
 
@@ -10,12 +10,23 @@ async function startServer() {
   const app = createApiApp();
   const PORT = Number(process.env.PORT) || 3000;
 
+  app.use((req, res, next) => {
+    const reqPath = String(req.path || "").toLowerCase();
+    if (reqPath === "/canais" || reqPath === "/canais.html") {
+      return res.status(410).send("Gone");
+    }
+    next();
+  });
+
   if (process.env.NODE_ENV !== "production") {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
+    const vitePromise = (async () => {
+      const { createServer: createViteServer } = await import("vite");
+      return await createViteServer({
+        server: { middlewareMode: true },
+        appType: "spa",
+      });
+    })();
+
     app.use((req, _res, next) => {
       if (req.method === "GET" && req.path && !req.path.startsWith("/api/") && !req.path.includes(".")) {
         const seg = req.path === "/" ? "index" : req.path.replace(/^\/+|\/+$/g, "");
@@ -30,7 +41,15 @@ async function startServer() {
       }
       next();
     });
-    app.use(vite.middlewares);
+
+    app.use(async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));

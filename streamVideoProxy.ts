@@ -193,7 +193,8 @@ function isLikelyCloudflareIp(ipRaw: string): boolean {
 
 function createLinkedTimeoutSignal(
   parentSignal: AbortSignal | undefined,
-  timeoutMs: number
+  timeoutMs: number,
+  extraSignal?: AbortSignal | undefined
 ): { signal: AbortSignal; didTimeOut: () => boolean; cleanup: () => void } {
   const controller = new AbortController();
   let timedOut = false;
@@ -202,11 +203,12 @@ function createLinkedTimeoutSignal(
       controller.abort();
     } catch {}
   };
-  if (parentSignal) {
-    if (parentSignal.aborted) {
+  for (const sig of [parentSignal, extraSignal]) {
+    if (!sig) continue;
+    if (sig.aborted) {
       onParentAbort();
     } else {
-      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+      sig.addEventListener("abort", onParentAbort, { once: true });
     }
   }
   const timer = setTimeout(() => {
@@ -221,8 +223,8 @@ function createLinkedTimeoutSignal(
     didTimeOut: () => timedOut,
     cleanup: () => {
       clearTimeout(timer);
-      if (parentSignal) {
-        parentSignal.removeEventListener("abort", onParentAbort);
+      for (const sig of [parentSignal, extraSignal]) {
+        if (sig) sig.removeEventListener("abort", onParentAbort);
       }
     }
   };
@@ -232,6 +234,37 @@ const DNS_CACHE_TTL_MS = 300_000;
 const DNS_CACHE_MAX = 400;
 const dnsResolutionCache = new Map<string, { addresses: string[]; expiresAt: number }>();
 const dnsInFlightCache = new Map<string, Promise<string[]>>();
+
+const RESOLVED_MIRROR_CACHE_TTL_MS = 15 * 60 * 1000;
+const RESOLVED_MIRROR_CACHE_MAX = 400;
+const resolvedMirrorCache = new Map<
+  string,
+  { url: string; referer: string | null; userAgent: string; expiresAt: number }
+>();
+
+function getCachedMirrorHint(targetUrl: string) {
+  const cached = resolvedMirrorCache.get(targetUrl);
+  if (!cached) return null;
+  if (cached.expiresAt <= Date.now()) {
+    resolvedMirrorCache.delete(targetUrl);
+    return null;
+  }
+  return cached;
+}
+
+function setCachedMirrorHint(targetUrl: string, url: string, referer: string | null, userAgent: string) {
+  if (!targetUrl || !url) return;
+  if (resolvedMirrorCache.size >= RESOLVED_MIRROR_CACHE_MAX) {
+    const oldestKey = resolvedMirrorCache.keys().next().value;
+    if (oldestKey) resolvedMirrorCache.delete(oldestKey);
+  }
+  resolvedMirrorCache.set(targetUrl, {
+    url,
+    referer,
+    userAgent,
+    expiresAt: Date.now() + RESOLVED_MIRROR_CACHE_TTL_MS
+  });
+}
 
 async function queryDohHost(host: string): Promise<string[]> {
   const endpoints = [
@@ -410,7 +443,10 @@ function jsonFetchResponse(status: number, payload: unknown, extraHeaders?: Reco
 }
 
 function normalizeProxyTargetUrl(input: string): string {
-  let s = String(input || "").trim().replace(/&amp;/gi, "&");
+  let s = String(input || "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .trim()
+    .replace(/&amp;/gi, "&");
   const iframeMatch = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
   if (iframeMatch?.[1]) {
     s = iframeMatch[1].trim();
@@ -422,6 +458,9 @@ function normalizeProxyTargetUrl(input: string): string {
     } catch {}
   }
   s = s.replace(/%20(?=https?:\/\/)/gi, " ");
+  if (s.startsWith("//") && s.length > 2) {
+    s = `https:${s}`;
+  }
   const vodMatch = s.match(
     /https?:\/\/(?:awnagk\.gviudclrb\.com|fcoidok\.cisantkdh\.com)(?::\d+)?\/vod\/[a-z0-9_-]+_media\.(?:mp4|m3u8|webm|mov|m4v|ts|flv|mkv)(?:[?#][^\s"'<>\\]*?(?=(?:https?:\/\/)|[\s"'<>\\]|$))?/i
   );
@@ -539,9 +578,9 @@ export async function handleStreamVideoFetch(
     await assertSafeExternalUrl(targetUrl, dnsLookup);
 
     const isPlaylist = /\.m3u8(\?|#|$)/i.test(targetUrl);
-    const UPSTREAM_TIMEOUT_MS = inEdgeRuntime ? 7500 : 5500;
+    const UPSTREAM_TIMEOUT_MS = inEdgeRuntime ? 6500 : 5200;
     const PROXY_BUDGET_MS = inEdgeRuntime ? 16500 : 17500;
-    const MAX_PROXY_RANGE_BYTES = 4 * 1024 * 1024; // 4 MiB per HTTP 206 chunk
+    const MAX_PROXY_RANGE_BYTES = inEdgeRuntime ? 8 * 1024 * 1024 : 24 * 1024 * 1024;
     const BROWSER_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     const MEDIA_UA = "Lavf/60.16.100";
@@ -587,10 +626,11 @@ export async function handleStreamVideoFetch(
       failedHttpsUrls: Set<string>,
       fetchedNonSocketUrls: Set<string>,
       retriedSocketForUrl: Set<string>,
-      forceSocket = false
+      forceSocket = false,
+      hopSignal?: AbortSignal
     ): Promise<{ response: Response; finalUrl: string; usedUrl: URL; usedSocket: boolean }> => {
       const edgeFetchAttempt = async (u: URL): Promise<{ response: Response; finalUrl: string }> => {
-        const linked = createLinkedTimeoutSignal(parentAbort, UPSTREAM_TIMEOUT_MS);
+        const linked = createLinkedTimeoutSignal(hopSignal || parentAbort, UPSTREAM_TIMEOUT_MS);
         try {
           const fetchOpts: RequestInit & { cf?: Record<string, unknown> } = {
             method: reqMethod,
@@ -616,7 +656,7 @@ export async function handleStreamVideoFetch(
           }
           return { response: r, finalUrl: u.toString() };
         } catch (err: any) {
-          if (linked.didTimeOut() && !parentAbort?.aborted) {
+          if (linked.didTimeOut() && !(hopSignal || parentAbort)?.aborted) {
             const timeoutErr: any = new Error("Upstream fetch timeout");
             timeoutErr.skipHttpsUpgrade = true;
             throw timeoutErr;
@@ -631,8 +671,9 @@ export async function handleStreamVideoFetch(
         u: URL,
         forceSockOverride = forceSocket
       ): Promise<{ response: Response; finalUrl: string; usedSocket: boolean }> => {
+        const effectiveSignal = hopSignal || parentAbort;
         if (!inEdgeRuntime && transport?.nodeFetchSingleHop) {
-          const r = await transport.nodeFetchSingleHop(u, reqMethod, reqHeaders, parentAbort, UPSTREAM_TIMEOUT_MS);
+          const r = await transport.nodeFetchSingleHop(u, reqMethod, reqHeaders, effectiveSignal, UPSTREAM_TIMEOUT_MS);
           return { ...r, usedSocket: true };
         }
 
@@ -655,12 +696,12 @@ export async function handleStreamVideoFetch(
               u,
               reqMethod,
               reqHeaders,
-              parentAbort,
+              hopSignal || parentAbort,
               Math.min(UPSTREAM_TIMEOUT_MS, 7000)
             );
             return { ...sockRes, usedSocket: true };
           } catch (sockErr: any) {
-            if (parentAbort?.aborted) throw sockErr;
+            if ((hopSignal || parentAbort)?.aborted) throw sockErr;
             if (isRawIp || hasNonStandardPort || forceSockOverride) {
               const errMsg = `${sockErr?.code || ""} ${sockErr?.message || ""}`;
               if (
@@ -698,7 +739,7 @@ export async function handleStreamVideoFetch(
                   u,
                   reqMethod,
                   reqHeaders,
-                  parentAbort,
+                  hopSignal || parentAbort,
                   Math.min(UPSTREAM_TIMEOUT_MS, 7000)
                 );
                 const fSt = sockFallback.response.status;
@@ -752,14 +793,14 @@ export async function handleStreamVideoFetch(
 
           return { ...primary, usedSocket: false };
         } catch (fetchErr: any) {
-          if (parentAbort?.aborted) throw fetchErr;
+          if ((hopSignal || parentAbort)?.aborted) throw fetchErr;
           if (await canUseEdgeSocketFallback(u)) {
             retriedSocketForUrl.add(u.toString());
             const sockRes = await transport!.nodeRequestSingleAttempt!(
               u,
               reqMethod,
               reqHeaders,
-              parentAbort,
+              hopSignal || parentAbort,
               UPSTREAM_TIMEOUT_MS
             );
             return { ...sockRes, usedSocket: true };
@@ -779,9 +820,14 @@ export async function handleStreamVideoFetch(
         } catch {}
         return { ...res, usedUrl };
       } catch (primaryErr: any) {
-        if (parentAbort?.aborted || primaryErr?.skipHttpsUpgrade) throw primaryErr;
+        if ((hopSignal || parentAbort)?.aborted || primaryErr?.skipHttpsUpgrade) throw primaryErr;
 
         if (hopUrl.protocol === "https:") {
+          const primaryErrMsg = `${primaryErr?.code || ""} ${primaryErr?.message || ""}`;
+          const isHttpTimeout = Boolean(primaryErr?.socketConnected) && /timeout|ETIMEDOUT/i.test(primaryErrMsg);
+          if (isHttpTimeout || (/fcoidok\.cisantkdh\.com/i.test(hopUrl.hostname) && /timeout|ETIMEDOUT/i.test(primaryErrMsg))) {
+            throw primaryErr;
+          }
           failedHttpsUrls.add(hopUrl.toString());
           const httpFallback = hopUrl
             .toString()
@@ -843,9 +889,14 @@ export async function handleStreamVideoFetch(
 
     const sharedFailedHttpsUrls = new Set<string>();
 
+    const extractRootHost = (h: string) => {
+      const parts = h.toLowerCase().split(".").filter(Boolean);
+      return parts.length >= 2 ? parts.slice(-2).join(".") : h.toLowerCase();
+    };
+
     const fetchWithRedirects = async (
       startUrl: string,
-      opts: { referer?: string | null; method?: string; range?: string | null; userAgent?: string } = {}
+      opts: { referer?: string | null; method?: string; range?: string | null; userAgent?: string; signal?: AbortSignal } = {}
     ): Promise<{ response: Response | null; finalUrl: string }> => {
       let currentUrl = await assertSafeExternalUrl(startUrl, dnsLookup);
       let resp: Response | null = null;
@@ -856,6 +907,24 @@ export async function handleStreamVideoFetch(
       const failedHttpsUrls = sharedFailedHttpsUrls;
       const fetchedNonSocketUrls = new Set<string>();
       const retriedSocketForUrl = new Set<string>();
+      const cookieJar = new Map<string, string>();
+      const effectiveAbort = opts.signal || parentAbort;
+
+      const collectSetCookies = (headers: Headers) => {
+        const list: string[] =
+          typeof (headers as any).getSetCookie === "function"
+            ? ((headers as any).getSetCookie() as string[])
+            : headers.get("set-cookie")
+              ? [headers.get("set-cookie") as string]
+              : [];
+        for (const rawCookie of list) {
+          const kv = String(rawCookie || "").split(";")[0].trim();
+          const eq = kv.indexOf("=");
+          if (eq > 0) {
+            cookieJar.set(kv.slice(0, eq).trim(), kv.slice(eq + 1).trim());
+          }
+        }
+      };
 
       for (let hop = 0; hop <= maxRedirects; hop++) {
         const reqHeaders: Record<string, string> = {
@@ -869,6 +938,11 @@ export async function handleStreamVideoFetch(
         if (opts.range) {
           reqHeaders["Range"] = opts.range;
         }
+        if (cookieJar.size > 0) {
+          reqHeaders["Cookie"] = Array.from(cookieJar.entries())
+            .map(([k, v]) => `${k}=${v}`)
+            .join("; ");
+        }
 
         const hopResult = await fetchSingleHopWithSchemeFallback(
           currentUrl,
@@ -877,9 +951,11 @@ export async function handleStreamVideoFetch(
           failedHttpsUrls,
           fetchedNonSocketUrls,
           retriedSocketForUrl,
-          false
+          false,
+          effectiveAbort
         );
         resp = hopResult.response;
+        collectSetCookies(resp.headers);
         const effectiveHopUrl = hopResult.usedUrl;
         currentUrl = effectiveHopUrl;
         resolvedUrl = hopResult.finalUrl || currentUrl.toString();
@@ -895,10 +971,10 @@ export async function handleStreamVideoFetch(
           const safeLocation = location.trim().replace(/ /g, "%20");
           const nextUrlStr = new URL(safeLocation, currentUrl).toString();
           const prevOrigin = currentUrl.origin;
+          const prevRoot = extractRootHost(currentUrl.hostname);
           let nextUrlObj = await assertSafeExternalUrl(nextUrlStr, dnsLookup);
 
           if (nextUrlObj.protocol === "https:" && failedHttpsUrls.has(nextUrlObj.toString())) {
-            // If Cloudflare edge fetch on http:// redirected to a broken https:// URL, try socket once directly on http://
             const hopStr = effectiveHopUrl.toString();
             if (
               !hopResult.usedSocket &&
@@ -913,9 +989,11 @@ export async function handleStreamVideoFetch(
                 failedHttpsUrls,
                 fetchedNonSocketUrls,
                 retriedSocketForUrl,
-                true
+                true,
+                effectiveAbort
               );
               resp = sockHop.response;
+              collectSetCookies(resp.headers);
               currentUrl = sockHop.usedUrl;
               resolvedUrl = sockHop.finalUrl || currentUrl.toString();
               if (resp.status >= 300 && resp.status < 400) {
@@ -942,6 +1020,9 @@ export async function handleStreamVideoFetch(
             }
           }
 
+          if (extractRootHost(nextUrlObj.hostname) !== prevRoot) {
+            cookieJar.clear();
+          }
           currentUrl = nextUrlObj;
           resolvedUrl = currentUrl.toString();
           if (currentUrl.origin !== prevOrigin && !/redetoons\./i.test(currentUrl.hostname)) {
@@ -1114,20 +1195,243 @@ export async function handleStreamVideoFetch(
       }
     }
 
+    const cachedMirrorHint = getCachedMirrorHint(targetUrl);
+
     const seenKeys = new Set<string>();
-    const attempts = rawAttempts.filter((a) => {
+    const filteredAttempts = rawAttempts.filter((a) => {
       const k = `${a.url}|${a.referer || ""}|${a.method || "GET"}|${a.range || ""}|${a.userAgent || ""}`;
       if (seenKeys.has(k)) return false;
       seenKeys.add(k);
       return true;
     });
 
+    // If a working mirror was already verified recently for this exact URL, move it first for instant chunk delivery
+    const attempts = (() => {
+      if (!cachedMirrorHint || isHeadRequest) return filteredAttempts;
+      const hintIdx = filteredAttempts.findIndex((a) => a.url === cachedMirrorHint.url);
+      if (hintIdx <= 0) return filteredAttempts;
+      const hinted = { ...filteredAttempts[hintIdx] };
+      return [hinted, ...filteredAttempts.slice(0, hintIdx), ...filteredAttempts.slice(hintIdx + 1)];
+    })();
+
     let response: Response | null = null;
     let resolvedFinalUrl = targetUrl;
+    let winningAttempt: (typeof attempts)[number] | null = null;
     const unreachableAttemptUrls = new Set<string>();
     let lastAttemptStatus = 0;
 
-    for (let i = 0; i < attempts.length; i++) {
+    const executeAttemptWithRangeFallback = async (
+      attempt: (typeof attempts)[number],
+      signalOverride?: AbortSignal
+    ): Promise<{ response: Response | null; finalUrl: string }> => {
+      let { response: candidate, finalUrl } = await fetchWithRedirects(attempt.url, {
+        ...attempt,
+        signal: signalOverride
+      });
+
+      if (
+        candidate &&
+        candidate.status === 416 &&
+        wasRangeClamped &&
+        attempt.range === forwardedRange &&
+        rawRange &&
+        rawRange !== forwardedRange
+      ) {
+        try {
+          await candidate.body?.cancel?.();
+        } catch {}
+        const retryRes = await fetchWithRedirects(attempt.url, {
+          ...attempt,
+          range: rawRange,
+          signal: signalOverride
+        });
+        candidate = retryRes.response;
+        finalUrl = retryRes.finalUrl;
+      }
+
+      // Only drop Range header when upstream explicitly rejects Range (416 / 501 / 400) on offset 0
+      if (
+        candidate &&
+        !isHeadRequest &&
+        requestedStartOffset === 0 &&
+        Boolean(attempt.range) &&
+        (candidate.status === 416 || candidate.status === 501 || candidate.status === 400)
+      ) {
+        try {
+          await candidate.body?.cancel?.();
+        } catch {}
+        const unRangedRes = await fetchWithRedirects(attempt.url, {
+          ...attempt,
+          range: null,
+          signal: signalOverride
+        });
+        candidate = unRangedRes.response;
+        finalUrl = unRangedRes.finalUrl;
+      }
+
+      return { response: candidate, finalUrl };
+    };
+
+    const considerCandidate = async (
+      candidate: Response | null,
+      finalUrl: string,
+      attempt: (typeof attempts)[number]
+    ): Promise<boolean> => {
+      lastAttemptStatus = candidate?.status || 0;
+      if (isAcceptableResponse(candidate)) {
+        try {
+          if (response && response !== candidate) {
+            await response.body?.cancel?.();
+          }
+        } catch {}
+        response = candidate;
+        resolvedFinalUrl = finalUrl || attempt.url;
+        winningAttempt = attempt;
+        return true;
+      }
+      if (candidate) {
+        const ct = (candidate.headers.get("content-type") || "").toLowerCase();
+        const candidateIsHtml = ct.includes("text/html") && !isPlaylist;
+        const isUnranged200ForSeek =
+          requestedStartOffset > 0 &&
+          !isHeadRequest &&
+          !isPlaylist &&
+          candidate.status === 200 &&
+          !candidate.headers.get("content-range");
+        const isEdgeFcoidokBlock =
+          inEdgeRuntime &&
+          candidate.status === 403 &&
+          /fcoidok\.cisantkdh\.com/i.test(finalUrl || attempt.url);
+        if (
+          !response ||
+          (response.status >= 500 && candidate.status < 500 && !isEdgeFcoidokBlock) ||
+          (isUnranged200ForSeek && !candidateIsHtml)
+        ) {
+          try {
+            await response?.body?.cancel?.();
+          } catch {}
+          response = candidate;
+          resolvedFinalUrl = finalUrl || attempt.url;
+        } else {
+          try {
+            await candidate.body?.cancel?.();
+          } catch {}
+        }
+      }
+      return false;
+    };
+
+    // Hedged racing for distinct CDN mirrors when no cached hint pinned attempt[0]
+    let startSeqIdx = 0;
+    const distinctSecondIdx = attempts.findIndex((a, idx) => idx > 0 && a.url !== attempts[0]?.url);
+    if (!cachedMirrorHint && !isHeadRequest && distinctSecondIdx === 1) {
+      startSeqIdx = 2;
+      const a0 = attempts[0];
+      const a1 = attempts[1];
+      const raceCtrl0 = new AbortController();
+      const raceCtrl1 = new AbortController();
+      let onRaceAbortNotify: (() => void) | null = null;
+      const linkToParent = () => {
+        try { raceCtrl0.abort(); } catch {}
+        try { raceCtrl1.abort(); } catch {}
+        if (onRaceAbortNotify) onRaceAbortNotify();
+      };
+      if (parentAbort) {
+        if (parentAbort.aborted) linkToParent();
+        else parentAbort.addEventListener("abort", linkToParent, { once: true });
+      }
+
+      try {
+        await new Promise<void>((resolveRace, rejectRace) => {
+          let settledCount = 0;
+          let a1Started = false;
+          let winnerFound = false;
+          let raceFinished = false;
+          let fatalSecurityErr: any = null;
+          let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
+
+          const finishRace = () => {
+            if (raceFinished) return;
+            raceFinished = true;
+            if (hedgeTimer) {
+              clearTimeout(hedgeTimer);
+              hedgeTimer = null;
+            }
+            if (fatalSecurityErr) rejectRace(fatalSecurityErr);
+            else resolveRace();
+          };
+          onRaceAbortNotify = finishRace;
+          if (parentAbort?.aborted) {
+            finishRace();
+            return;
+          }
+
+          const runBranch = async (attempt: (typeof attempts)[number], ownCtrl: AbortController, peerCtrl: AbortController, isSecond: boolean) => {
+            try {
+              const res = await executeAttemptWithRangeFallback(attempt, ownCtrl.signal);
+              if (winnerFound || raceFinished || parentAbort?.aborted) {
+                try { await res.response?.body?.cancel?.(); } catch {}
+                return;
+              }
+              const won = await considerCandidate(res.response, res.finalUrl, attempt);
+              if (won && !winnerFound) {
+                winnerFound = true;
+                try { peerCtrl.abort(); } catch {}
+                finishRace();
+                return;
+              }
+              if (!isSecond && !a1Started && !parentAbort?.aborted) {
+                if (hedgeTimer) {
+                  clearTimeout(hedgeTimer);
+                  hedgeTimer = null;
+                }
+                startBranch1();
+              }
+            } catch (err: any) {
+              if (!winnerFound && !raceFinished && !parentAbort?.aborted && !ownCtrl.signal.aborted) {
+                const errMsg = String(err?.message || "");
+                if (/inválida|bloquead|credenciais|permitid|resolver/i.test(errMsg)) {
+                  fatalSecurityErr = err;
+                  winnerFound = true;
+                  try { peerCtrl.abort(); } catch {}
+                  finishRace();
+                  return;
+                }
+                unreachableAttemptUrls.add(attempt.url);
+                if (err?.skipHttpsUpgrade && altSchemeUrl && attempt.url === targetUrl) {
+                  unreachableAttemptUrls.add(altSchemeUrl);
+                }
+              }
+              if (!isSecond && !a1Started && !winnerFound && !parentAbort?.aborted) {
+                if (hedgeTimer) {
+                  clearTimeout(hedgeTimer);
+                  hedgeTimer = null;
+                }
+                startBranch1();
+              }
+            } finally {
+              settledCount += 1;
+              if (!winnerFound && ((a1Started && settledCount >= 2) || parentAbort?.aborted)) {
+                finishRace();
+              }
+            }
+          };
+
+          const startBranch1 = () => {
+            if (a1Started || winnerFound || raceFinished || parentAbort?.aborted) return;
+            a1Started = true;
+            runBranch(a1, raceCtrl1, raceCtrl0, true);
+          };
+
+          hedgeTimer = setTimeout(startBranch1, 1400);
+          runBranch(a0, raceCtrl0, raceCtrl1, false);
+        });
+      } finally {
+        if (parentAbort) parentAbort.removeEventListener("abort", linkToParent);
+      }
+    }
+
+    for (let i = startSeqIdx; i < attempts.length && !winningAttempt; i++) {
       const attempt = attempts[i];
       if (parentAbort?.aborted) break;
       if (i > 0 && Date.now() - requestStartMs >= PROXY_BUDGET_MS) break;
@@ -1144,74 +1448,9 @@ export async function handleStreamVideoFetch(
       }
 
       try {
-        let { response: candidate, finalUrl } = await fetchWithRedirects(attempt.url, attempt);
-        lastAttemptStatus = candidate?.status || 0;
-
-        if (
-          candidate &&
-          candidate.status === 416 &&
-          wasRangeClamped &&
-          attempt.range === forwardedRange &&
-          rawRange &&
-          rawRange !== forwardedRange
-        ) {
-          try {
-            await candidate.body?.cancel?.();
-          } catch {}
-          const retryRes = await fetchWithRedirects(attempt.url, { ...attempt, range: rawRange });
-          candidate = retryRes.response;
-          finalUrl = retryRes.finalUrl;
-        }
-
-        // Only drop Range header when upstream explicitly rejects Range (416 / 501 / 400) on offset 0
-        if (
-          candidate &&
-          !isHeadRequest &&
-          requestedStartOffset === 0 &&
-          Boolean(attempt.range) &&
-          (candidate.status === 416 || candidate.status === 501 || candidate.status === 400)
-        ) {
-          try {
-            await candidate.body?.cancel?.();
-          } catch {}
-          const unRangedRes = await fetchWithRedirects(attempt.url, { ...attempt, range: null });
-          candidate = unRangedRes.response;
-          finalUrl = unRangedRes.finalUrl;
-        }
-
-        if (isAcceptableResponse(candidate)) {
-          response = candidate;
-          resolvedFinalUrl = finalUrl || attempt.url;
+        const { response: candidate, finalUrl } = await executeAttemptWithRangeFallback(attempt);
+        if (await considerCandidate(candidate, finalUrl, attempt)) {
           break;
-        }
-        if (candidate) {
-          const ct = (candidate.headers.get("content-type") || "").toLowerCase();
-          const candidateIsHtml = ct.includes("text/html") && !isPlaylist;
-          const isUnranged200ForSeek =
-            requestedStartOffset > 0 &&
-            !isHeadRequest &&
-            !isPlaylist &&
-            candidate.status === 200 &&
-            !candidate.headers.get("content-range");
-          const isEdgeFcoidokBlock =
-            inEdgeRuntime &&
-            candidate.status === 403 &&
-            /fcoidok\.cisantkdh\.com/i.test(finalUrl || attempt.url);
-          if (
-            !response ||
-            (response.status >= 500 && candidate.status < 500 && !isEdgeFcoidokBlock) ||
-            (isUnranged200ForSeek && !candidateIsHtml)
-          ) {
-            try {
-              await response?.body?.cancel?.();
-            } catch {}
-            response = candidate;
-            resolvedFinalUrl = finalUrl || attempt.url;
-          } else {
-            try {
-              await candidate.body?.cancel?.();
-            } catch {}
-          }
         }
       } catch (attemptErr: any) {
         if (parentAbort?.aborted) break;
@@ -1224,6 +1463,17 @@ export async function handleStreamVideoFetch(
           unreachableAttemptUrls.add(altSchemeUrl);
         }
       }
+    }
+
+    if (winningAttempt) {
+      setCachedMirrorHint(
+        targetUrl,
+        winningAttempt.url,
+        winningAttempt.referer || null,
+        winningAttempt.userAgent || BROWSER_UA
+      );
+    } else if (cachedMirrorHint) {
+      resolvedMirrorCache.delete(targetUrl);
     }
 
     if (parentAbort?.aborted) {
@@ -1321,8 +1571,10 @@ export async function handleStreamVideoFetch(
       }
     }
 
-    if (!response.headers.get("accept-ranges")) {
-      outHeaders.set("Accept-Ranges", "bytes");
+    if (!outHeaders.get("accept-ranges")) {
+      const supportsRanges =
+        response.status === 206 || Boolean(response.headers.get("content-range"));
+      outHeaders.set("Accept-Ranges", supportsRanges ? "bytes" : "none");
     }
     outHeaders.set("Cache-Control", "private, no-store, no-transform");
     applyCorsHeaders(outHeaders);
