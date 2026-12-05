@@ -5,12 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "start": "node server.ts",
     "build": "vite build",
-    "cf:dev": "npm run build && wrangler dev --port 3000",
-    "deploy": "npm run build && wrangler deploy",
-    "cf:typegen": "wrangler types",
     "preview": "vite preview",
-    "clean": "rm -rf dist .wrangler",
+    "clean": "rm -rf dist .vercel",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
@@ -29,7 +27,8 @@
     "mpegts.js": "^1.8.2",
     "qrcode": "^1.5.4",
     "react": "^19.0.1",
-    "react-dom": "^19.0.1"
+    "react-dom": "^19.0.1",
+    "vite": "^6.2.3"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",

@@ -7,12 +7,12 @@ import {pkCourseBannerPlugin} from './viteCourseBannerPlugin';
 import {pkPlayerMp4FixPlugin} from './vitePlayerMp4FixPlugin';
 import {pkPkPartyEnhancementsPlugin} from './vitePkPartyEnhancementsPlugin';
 
-// Automatically include all .html files in root directory
+// Automatically include all .html files in root directory (excluding dynamic/blocked server routes)
 const getHtmlInputs = () => {
   const inputs: Record<string, string> = {};
   const files = fs.readdirSync(__dirname);
   files.forEach((file) => {
-    if (file.endsWith('.html')) {
+    if (file.endsWith('.html') && file !== 'rave.html' && file !== 'canais.html') {
       const name = file.replace(/\.html$/, '');
       inputs[name] = path.resolve(__dirname, file);
     }
@@ -1121,6 +1121,25 @@ function pkFindFriendsPlugin() {
   };
 }
 
+function pkRemoveMoreLiveChannelsPlugin() {
+  return {
+    name: 'pk-remove-more-live-channels',
+    transformIndexHtml: {
+      order: 'pre' as const,
+      handler(html: string) {
+        if (!html.includes('id="nfMoreWrap"')) return html;
+        return html.replace(
+          /(<div[^>]*\bid="nfMoreWrap"[^>]*>[\s\S]*?<div[^>]*class="nf-dropdown-menu[^"]*"[^>]*>)([\s\S]*?)(<\/div>)/i,
+          (_full, openPart: string, menuBody: string, closeDiv: string) =>
+            openPart +
+            menuBody.replace(/\s*<a\b[^>]*\bhref="canais\.html"[^>]*>[\s\S]*?<\/a>/i, '') +
+            closeDiv
+        );
+      },
+    },
+  };
+}
+
 function pkRemoveNatalSpotlightPlugin() {
   return {
     name: 'pk-remove-natal-spotlight',
@@ -1142,7 +1161,7 @@ function pkRemoveNatalSpotlightPlugin() {
 
 export default defineConfig(() => {
   return {
-    plugins: [pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
+    plugins: [pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
