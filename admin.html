@@ -189,6 +189,7 @@
                 <button onclick="switchTab('messages')" id="tabMessages" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0 flex items-center gap-1.5"><i class="fas fa-comments text-sky-400"></i> MENSAGENS</button>
                 <button onclick="switchTab('movie')" id="tabMovie" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0">FILMES</button>
                 <button onclick="switchTab('tv')" id="tabTV" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0">SÉRIES</button>
+                <button onclick="switchTab('iptv')" id="tabIptv" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0 flex items-center gap-1.5"><i class="fas fa-satellite-dish text-emerald-400"></i> IPTV / M3U</button>
                 <button onclick="switchTab('live')" id="tabLive" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0">AO VIVO</button>
                 <button onclick="switchTab('added')" id="tabAdded" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0">ADICIONADOS</button>
                 <button onclick="switchTab('friends')" id="tabFriends" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0">AMIZADES</button>
@@ -209,6 +210,137 @@
                     </form>
                 </div>
                 <div id="resultsList" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+            </div>
+
+            <!-- Importador IPTV / M3U (Só aparece na tab IPTV) -->
+            <div class="lg:col-span-7 space-y-6 hidden" id="iptvArea">
+                <div class="card p-6 rounded-2xl shadow-2xl space-y-5 border border-emerald-500/20">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                        <div>
+                            <h2 class="text-sm font-bold text-white uppercase tracking-widest flex items-center gap-2">
+                                <i class="fas fa-satellite-dish text-emerald-400"></i> Importar Lista IPTV (.TXT / .M3U)
+                            </h2>
+                            <p class="text-[11px] text-slate-400 mt-1">Converte links M3U/MP4 para o mesmo arquivo e formato usado por Filmes e Séries (filmes.json).</p>
+                        </div>
+                        <label class="cursor-pointer bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold px-3.5 py-2 rounded-xl flex items-center gap-2 transition-all shrink-0">
+                            <i class="fas fa-file-upload"></i> CARREGAR ARQUIVO .TXT / .M3U
+                            <input type="file" id="iptvFileInput" accept=".txt,.m3u,.m3u8,text/plain" class="hidden" onchange="handleIptvFileUpload(event)">
+                        </label>
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Conteúdo da Lista M3U / TXT</label>
+                            <button type="button" onclick="clearIptvInput()" class="text-[10px] text-slate-400 hover:text-red-400 font-bold uppercase tracking-wider transition-all cursor-pointer">Limpar</button>
+                        </div>
+                        <textarea id="iptvRawInput" oninput="scheduleIptvParse()" rows="7" placeholder="#EXTM3U&#10;#EXTINF:-1 tvg-name=&quot;+ A Noiva! (2026)&quot; tvg-logo=&quot;https://image.tmdb.org/...&quot; group-title=&quot;FILMES&quot;,+ A Noiva! (2026)&#10;http://imugosi.online/movie/...mp4" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl p-3 text-xs font-mono text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"></textarea>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-2.5">
+                            <div class="text-base font-extrabold text-white tabular-nums" id="iptvStatTotal">0</div>
+                            <div class="text-[10px] text-slate-400 font-semibold uppercase">Itens Prontos</div>
+                        </div>
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-2.5">
+                            <div class="text-base font-extrabold text-sky-400 tabular-nums" id="iptvStatMovies">0</div>
+                            <div class="text-[10px] text-slate-400 font-semibold uppercase">Filmes VOD</div>
+                        </div>
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-2.5">
+                            <div class="text-base font-extrabold text-purple-400 tabular-nums" id="iptvStatSeries">0</div>
+                            <div class="text-[10px] text-slate-400 font-semibold uppercase">Episódios</div>
+                        </div>
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-2.5">
+                            <div class="text-base font-extrabold text-amber-400 tabular-nums" id="iptvStatSkipped">0</div>
+                            <div class="text-[10px] text-slate-400 font-semibold uppercase">Ignorados (.ts)</div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 text-xs">
+                        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                            <input type="checkbox" id="iptvSkipLiveTs" checked onchange="parseIptvList()" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+                            <span>
+                                <strong class="text-slate-200 block">Ignorar canais ao vivo (.ts / /live/)</strong>
+                                <span class="text-[10px] text-slate-400">Mantém apenas filmes e episódios VOD (.mp4/.mkv/.m3u8).</span>
+                            </span>
+                        </label>
+                        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                            <input type="checkbox" id="iptvFetchTmdb" checked class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+                            <span>
+                                <strong class="text-slate-200 block">Buscar ID e Gênero no TMDB</strong>
+                                <span class="text-[10px] text-slate-400">Identifica ID real, gênero e metadados igual à aba Filmes.</span>
+                            </span>
+                        </label>
+                        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                            <input type="checkbox" id="iptvIncludeRave" checked class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+                            <span>
+                                <strong class="text-slate-200 block">Gerar campo Rave HTML</strong>
+                                <span class="text-[10px] text-slate-400">Formato 100% idêntico aos itens enviados manualmente.</span>
+                            </span>
+                        </label>
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Itens já existentes na base</label>
+                            <select id="iptvDuplicateMode" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                                <option value="update_and_add">Atualizar link (player) e adicionar novos</option>
+                                <option value="add_only">Manter existentes e adicionar apenas novos</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="iptvProgressWrap" class="hidden space-y-2 bg-slate-950/80 border border-emerald-500/30 rounded-xl p-3.5">
+                        <div class="flex items-center justify-between text-xs">
+                            <span id="iptvProgressText" class="text-emerald-300 font-semibold">Preparando...</span>
+                            <span id="iptvProgressPct" class="text-slate-400 font-mono">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                            <div id="iptvProgressBar" class="bg-gradient-to-r from-emerald-500 to-teal-400 h-full w-0 transition-all duration-150"></div>
+                        </div>
+                        <div class="flex justify-end gap-2 pt-1">
+                            <button type="button" id="iptvSkipTmdbBtn" onclick="skipTmdbAndContinueIptv()" class="hidden px-3 py-1.5 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold hover:bg-amber-600/30 transition cursor-pointer">
+                                Pular TMDB restante e salvar agora
+                            </button>
+                            <button type="button" onclick="cancelIptvUpload()" class="px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-500/40 text-red-300 text-[11px] font-bold hover:bg-red-600/30 transition cursor-pointer">
+                                Cancelar
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="iptvPreviewWrap" class="hidden space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Pré-visualização (primeiros 40 itens)</span>
+                            <span id="iptvPreviewNote" class="text-[10px] text-slate-500"></span>
+                        </div>
+                        <div id="iptvPreviewList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1"></div>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row gap-3 pt-1">
+                        <button type="button" onclick="parseIptvList(true)" class="sm:w-1/3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fas fa-list-check"></i> ANALISAR LISTA
+                        </button>
+                        <button type="button" id="btnIptvSubmit" onclick="submitIptvToGithub()" class="sm:w-2/3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-emerald-900/30 text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fab fa-github text-sm"></i> ENVIAR PARA GITHUB (FILMES.JSON)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Utilitário rápido para troca de domínio IPTV -->
+                <div class="card p-5 rounded-2xl shadow-xl space-y-3 border border-slate-800">
+                    <div>
+                        <h3 class="text-xs font-bold text-white uppercase tracking-widest flex items-center gap-2">
+                            <i class="fas fa-exchange-alt text-sky-400"></i> Trocar Domínio IPTV em Massa no Catálogo
+                        </h3>
+                        <p class="text-[11px] text-slate-400 mt-1">Se o servidor mudar de domínio no futuro, substitua todos os links salvos no filmes.json sem precisar re-enviar tudo.</p>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input type="text" id="iptvOldDomain" oninput="previewDomainReplaceCount()" placeholder="Domínio antigo (ex: http://imugosi.online)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-sky-500">
+                        <input type="text" id="iptvNewDomain" placeholder="Novo domínio (ex: http://novodominio.com)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-sky-500">
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <span id="iptvDomainMatchCount" class="text-[11px] text-slate-400">Informe o domínio antigo para verificar quantos itens correspondem.</span>
+                        <button type="button" onclick="applyIptvDomainMigration()" class="bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 px-4 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0">
+                            <i class="fas fa-sync-alt"></i> ATUALIZAR DOMÍNIO NO GITHUB
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <!-- Form Live (Só aparece na tab Live) -->
@@ -805,69 +937,13 @@
         }
 
         function safeEncodeBase64(str) {
-            try {
-                return btoa(unescape(encodeURIComponent(str)));
-            } catch (e) {
-                console.warn("Legacy encode failed, using Uint8Array fallback", e);
-                const bytes = new TextEncoder().encode(str);
-                let binary = '';
-                for (let i = 0; i < bytes.byteLength; i++) {
-                    binary += String.fromCharCode(bytes[i]);
-                }
-                return btoa(binary);
+            const bytes = new TextEncoder().encode(String(str || ""));
+            const CHUNK = 0x8000;
+            const parts = [];
+            for (let i = 0; i < bytes.length; i += CHUNK) {
+                parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
             }
-        }
-
-        function fixMojibake(str) {
-            if (!str) return '';
-            let result = String(str);
-            const win1252ToByte = {
-                0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87,
-                0x02C6: 0x88, 0x2030: 0x89, 0x0160: 0x8A, 0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E,
-                0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
-                0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C, 0x017E: 0x9E, 0x0178: 0x9F
-            };
-            try {
-                const len = result.length;
-                const bytes = new Uint8Array(len);
-                for (let i = 0; i < len; i++) {
-                    const code = result.charCodeAt(i);
-                    bytes[i] = win1252ToByte[code] || (code & 0xFF);
-                }
-                result = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-            } catch (e) {
-                const replacements = {
-                    '\u00C3\u00A1': '\u00E1',
-                    '\u00C3\u00A2': '\u00E2',
-                    '\u00C3\u00A3': '\u00E3',
-                    '\u00C3\u00A0': '\u00E0',
-                    '\u00C3\u00A9': '\u00E9',
-                    '\u00C3\u00AA': '\u00EA',
-                    '\u00C3\u00AD': '\u00ED',
-                    '\u00C3\u00B3': '\u00F3',
-                    '\u00C3\u00B4': '\u00F4',
-                    '\u00C3\u00B5': '\u00F5',
-                    '\u00C3\u00BA': '\u00FA',
-                    '\u00C3\u00A7': '\u00E7',
-                    '\u00C3\u0081': '\u00C1',
-                    '\u00C3\u0082': '\u00C2',
-                    '\u00C3\u0083': '\u00C3',
-                    '\u00C3\u0089': '\u00C9',
-                    '\u00C3\u008A': '\u00CA',
-                    '\u00C3\u008D': '\u00CD',
-                    '\u00C3\u0093': '\u00D3',
-                    '\u00C3\u0094': '\u00D4',
-                    '\u00C3\u0095': '\u00D5',
-                    '\u00C3\u009A': '\u00DA',
-                    '\u00C3\u0087': '\u00C7'
-                };
-                for (const [bad, good] of Object.entries(replacements)) {
-                    result = result.split(bad).join(good);
-                }
-            }
-            result = result.replace(/\s*-\s*(?:ðŸ•¸ï¸|ðŸ•¸|🕷️|🕸️)?\s*PK\s*$/gi, '');
-            result = result.replace(/\s*-\s*PK\s*$/gi, '');
-            return result.trim();
+            return btoa(parts.join(""));
         }
 
         function cleanRepoStr(str) {
@@ -1314,6 +1390,12 @@
             const activeCls = 'px-4 py-3.5 text-xs sm:text-sm font-bold tab-active shrink-0';
             document.getElementById('tabMovie').className = tab === 'movie' ? activeCls : inactiveCls;
             document.getElementById('tabTV').className = tab === 'tv' ? activeCls : inactiveCls;
+            const tabIptvEl = document.getElementById('tabIptv');
+            if (tabIptvEl) {
+                tabIptvEl.className = tab === 'iptv'
+                    ? 'px-4 py-3.5 text-xs sm:text-sm font-bold tab-active shrink-0 flex items-center gap-1.5'
+                    : 'px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0 flex items-center gap-1.5';
+            }
             document.getElementById('tabLive').className = tab === 'live' ? activeCls : inactiveCls;
             document.getElementById('tabAdded').className = tab === 'added' ? activeCls : inactiveCls;
             document.getElementById('tabWatchParty').className = tab === 'watchparty' ? activeCls : inactiveCls;
@@ -1329,7 +1411,9 @@
                 ? 'px-4 py-3.5 text-xs sm:text-sm font-bold tab-active shrink-0 flex items-center gap-1.5'
                 : 'px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0 flex items-center gap-1.5';
             
-            document.getElementById('searchArea').classList.toggle('hidden', tab === 'live' || tab === 'added' || tab === 'watchparty' || tab === 'messages' || tab === 'users' || tab === 'friends' || tab === 'course');
+            document.getElementById('searchArea').classList.toggle('hidden', tab === 'iptv' || tab === 'live' || tab === 'added' || tab === 'watchparty' || tab === 'messages' || tab === 'users' || tab === 'friends' || tab === 'course');
+            const iptvAreaEl = document.getElementById('iptvArea');
+            if (iptvAreaEl) iptvAreaEl.classList.toggle('hidden', tab !== 'iptv');
             document.getElementById('liveArea').classList.toggle('hidden', tab !== 'live');
             document.getElementById('addedArea').classList.toggle('hidden', tab !== 'added');
             document.getElementById('watchpartyArea').classList.toggle('hidden', tab !== 'watchparty');
@@ -1367,6 +1451,9 @@
                 if (typeof window.loadCourseStats === 'function') {
                     window.loadCourseStats();
                 }
+            }
+            if (tab !== 'course' && typeof window.teardownCourseRealtime === 'function') {
+                window.teardownCourseRealtime();
             }
         }
 
@@ -3139,47 +3226,29 @@ s.textContent = '▼';
                 } catch(e) {}
 
                 addLog(`Enviando atualização da base principal (${content.length} itens)...`, 'info');
-                let put = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
-                    method: 'PUT',
-                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        message: `Update Base: ${finalObj.nome} (${content.length} itens)`,
-                        content: safeEncodeBase64(JSON.stringify(content, null, 2)),
-                        sha: sha
-                    })
+                const payloadText = JSON.stringify(content, null, 2);
+                const commitRes = await commitCatalogFileToGithub({
+                    token,
+                    repo,
+                    path,
+                    textContent: payloadText,
+                    sha,
+                    message: `Update Base: ${finalObj.nome} (${content.length} itens)`,
+                    onRetryConflict: async () => {
+                        addLog('⚠️ Conflito de SHA detectado na base principal! Recuperando estado mais recente...', 'info');
+                        const retryResult = await fetchFileFromGithub(token, repo, path);
+                        let latestContent = retryResult.content || [];
+                        if (!Array.isArray(latestContent) || latestContent.length < content.length) {
+                            latestContent = content;
+                        }
+                        const idxRetry = latestContent.findIndex(x => String(x.id) === String(finalObj.id));
+                        if (idxRetry !== -1) latestContent[idxRetry] = finalObj;
+                        else latestContent.unshift(finalObj);
+                        githubData = latestContent;
+                        return { sha: retryResult.sha, textContent: JSON.stringify(latestContent, null, 2) };
+                    }
                 });
-
-                // Robust handling of SHA conflict on PUT main base
-                if (put.status === 409) {
-                    addLog('⚠️ Conflito de SHA detectado na base principal! Recuperando SHA mais recente...', 'info');
-                    const retryResult = await fetchFileFromGithub(token, repo, path);
-                    const latestSha = retryResult.sha;
-                    let latestContent = retryResult.content || [];
-
-                    if (!Array.isArray(latestContent) || latestContent.length < content.length) {
-                        latestContent = content;
-                    }
-                    
-                    const idxRetry = latestContent.findIndex(x => String(x.id) === String(finalObj.id));
-                    if (idxRetry !== -1) {
-                        latestContent[idxRetry] = finalObj;
-                    } else {
-                        latestContent.push(finalObj);
-                    }
-                    
-                    githubData = latestContent;
-                    addLog('Retentando salvar base principal com novo SHA...', 'info');
-                    put = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
-                        method: 'PUT',
-                        headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            message: `Update Base: ${finalObj.nome} (Retry SHA)`,
-                            content: safeEncodeBase64(JSON.stringify(latestContent, null, 2)),
-                            sha: latestSha
-                        })
-                    });
-                }
-
+                let put = commitRes;
                 if (put.ok) {
                     addLog('Base principal atualizada com sucesso!', 'success');
                     
@@ -3288,6 +3357,907 @@ s.textContent = '▼';
             c.scrollTop = c.scrollHeight;
         }
 
+        
+        async function commitCatalogFileToGithub({ token, repo, path, textContent, sha = null, message = 'Update catalog', onRetryConflict = null, logFn = addLog }) {
+            const cleanPath = String(path || 'filmes.json').replace(/^\/+/, '');
+            const utf8Bytes = new TextEncoder().encode(textContent).byteLength;
+            const CONTENTS_MAX_BYTES = 4 * 1024 * 1024;
+
+            const runGitDataCommit = async (currentText) => {
+                if (typeof logFn === 'function') {
+                    const mb = (new TextEncoder().encode(currentText).byteLength / (1024 * 1024)).toFixed(2);
+                    logFn(`Enviando base (${mb} MB) via GitHub Git Blobs API...`, 'info');
+                }
+                const ghHeaders = {
+                    'Authorization': `token ${token}`,
+                    'Content-Type': 'application/json'
+                };
+                const encodedB64 = safeEncodeBase64(currentText);
+                const blobRes = await fetch(`https://api.github.com/repos/${repo}/git/blobs`, {
+                    method: 'POST',
+                    headers: ghHeaders,
+                    body: JSON.stringify({ content: encodedB64, encoding: 'base64' })
+                });
+                if (!blobRes.ok) {
+                    const errBody = await blobRes.json().catch(() => ({}));
+                    throw new Error(`Falha ao criar blob no GitHub (${blobRes.status}): ${errBody.message || 'Erro'}`);
+                }
+                const blobData = await blobRes.json();
+                const blobSha = blobData.sha;
+
+                let defaultBranch = 'main';
+                try {
+                    const repoInfoRes = await fetch(`https://api.github.com/repos/${repo}`, { headers: { 'Authorization': `token ${token}` } });
+                    if (repoInfoRes.ok) {
+                        const repoInfo = await repoInfoRes.json();
+                        if (repoInfo.default_branch) defaultBranch = repoInfo.default_branch;
+                    }
+                } catch (_) {}
+
+                const pushTreeToBranch = async (branch) => {
+                    const refRes = await fetch(`https://api.github.com/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`, {
+                        headers: { 'Authorization': `token ${token}` }
+                    });
+                    if (!refRes.ok) {
+                        const errRef = await refRes.json().catch(() => ({}));
+                        throw new Error(`Branch "${branch}" não encontrada (${refRes.status}): ${errRef.message || 'Erro'}`);
+                    }
+                    const refData = await refRes.json();
+                    const headSha = refData.object.sha;
+
+                    const commitRes = await fetch(`https://api.github.com/repos/${repo}/git/commits/${headSha}`, {
+                        headers: { 'Authorization': `token ${token}` }
+                    });
+                    if (!commitRes.ok) throw new Error(`Erro ao ler commit atual (${commitRes.status})`);
+                    const commitData = await commitRes.json();
+                    const baseTreeSha = commitData.tree.sha;
+
+                    const treeRes = await fetch(`https://api.github.com/repos/${repo}/git/trees`, {
+                        method: 'POST',
+                        headers: ghHeaders,
+                        body: JSON.stringify({
+                            base_tree: baseTreeSha,
+                            tree: [{ path: cleanPath, mode: '100644', type: 'blob', sha: blobSha }]
+                        })
+                    });
+                    if (!treeRes.ok) {
+                        const errTree = await treeRes.json().catch(() => ({}));
+                        throw new Error(`Erro ao criar árvore Git (${treeRes.status}): ${errTree.message || 'Erro'}`);
+                    }
+                    const treeData = await treeRes.json();
+
+                    const newCommitRes = await fetch(`https://api.github.com/repos/${repo}/git/commits`, {
+                        method: 'POST',
+                        headers: ghHeaders,
+                        body: JSON.stringify({
+                            message,
+                            tree: treeData.sha,
+                            parents: [headSha]
+                        })
+                    });
+                    if (!newCommitRes.ok) {
+                        const errCommit = await newCommitRes.json().catch(() => ({}));
+                        throw new Error(`Erro ao criar commit (${newCommitRes.status}): ${errCommit.message || 'Erro'}`);
+                    }
+                    const newCommitData = await newCommitRes.json();
+
+                    return await fetch(`https://api.github.com/repos/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+                        method: 'PATCH',
+                        headers: ghHeaders,
+                        body: JSON.stringify({ sha: newCommitData.sha, force: false })
+                    });
+                };
+
+                let patchRes = await pushTreeToBranch(defaultBranch);
+                if (patchRes.status === 422 || patchRes.status === 409) {
+                    if (typeof logFn === 'function') logFn('⚠️ Branch atualizada concorrentemente, reenviando commit...', 'info');
+                    patchRes = await pushTreeToBranch(defaultBranch);
+                }
+                return patchRes;
+            };
+
+            if (utf8Bytes > CONTENTS_MAX_BYTES) {
+                return await runGitDataCommit(textContent);
+            }
+
+            let putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${cleanPath}`, {
+                method: 'PUT',
+                headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    message,
+                    content: safeEncodeBase64(textContent),
+                    ...(sha ? { sha } : {})
+                })
+            });
+
+            if (putRes.status === 409 && typeof onRetryConflict === 'function') {
+                const retry = await onRetryConflict();
+                if (retry && retry.textContent) {
+                    const retryBytes = new TextEncoder().encode(retry.textContent).byteLength;
+                    if (retryBytes > CONTENTS_MAX_BYTES) {
+                        return await runGitDataCommit(retry.textContent);
+                    }
+                    putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${cleanPath}`, {
+                        method: 'PUT',
+                        headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            message: `${message} (Retry SHA)`,
+                            content: safeEncodeBase64(retry.textContent),
+                            ...(retry.sha ? { sha: retry.sha } : {})
+                        })
+                    });
+                }
+            }
+
+            if (putRes.status === 413 || putRes.status === 422 || putRes.status === 502) {
+                return await runGitDataCommit(textContent);
+            }
+            return putRes;
+        }
+
+        // ============ IPTV M3U/TXT IMPORTER ============
+        let parsedIptvEntries = [];
+        let iptvParseTimer = null;
+        let iptvUploadCancelled = false;
+        let iptvSkipRemainingTmdb = false;
+
+        function scheduleIptvParse() {
+            if (iptvParseTimer) clearTimeout(iptvParseTimer);
+            iptvParseTimer = setTimeout(() => parseIptvList(false), 220);
+        }
+
+        function handleIptvFileUpload(ev) {
+            const file = ev && ev.target && ev.target.files ? ev.target.files[0] : null;
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const textarea = document.getElementById('iptvRawInput');
+                if (textarea) {
+                    textarea.value = String((e && e.target && e.target.result) || '');
+                    parseIptvList(true);
+                    if (typeof window.adminToast === 'function') {
+                        window.adminToast(`Arquivo "${file.name}" carregado com sucesso!`, 'success');
+                    }
+                }
+            };
+            reader.readAsText(file, 'utf-8');
+        }
+
+        function clearIptvInput() {
+            const textarea = document.getElementById('iptvRawInput');
+            const fileInput = document.getElementById('iptvFileInput');
+            if (textarea) textarea.value = '';
+            if (fileInput) fileInput.value = '';
+            parsedIptvEntries = [];
+            renderIptvStatsAndPreview(0);
+        }
+
+        function iptvHashHex(str) {
+            let h = 0x811c9dc5;
+            const s = String(str || '');
+            for (let i = 0; i < s.length; i++) {
+                h ^= s.charCodeAt(i);
+                h = Math.imul(h, 0x01000193);
+            }
+            return (h >>> 0).toString(16).padStart(8, '0');
+        }
+
+        function cleanIptvDisplayTitle(raw) {
+            let s = String(raw || '').replace(/\uFEFF/g, '').trim();
+            s = s.replace(/^[+\-*•]+\s+/, '');
+            s = s.replace(/\[(?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional)\]/gi, '');
+            return s.replace(/\s{2,}/g, ' ').trim();
+        }
+
+        function extractTitleForTmdbSearch(displayTitle) {
+            let s = cleanIptvDisplayTitle(displayTitle);
+            let year = '';
+            const yMatch = s.match(/\(\s*((?:19|20)\d{2})\s*\)\s*$/);
+            if (yMatch) {
+                year = yMatch[1];
+                s = s.slice(0, yMatch.index).trim();
+            }
+            const epMatch = s.match(/^(.*?)\s+(?:[ST](\d{1,2})\s*E(\d{1,3})|(\d{1,2})x(\d{1,3}))(?:\b.*)?$/i);
+            let seasonNum = null;
+            let episodeNum = null;
+            if (epMatch) {
+                s = epMatch[1].replace(/[\-:]+$/, '').trim();
+                seasonNum = parseInt(epMatch[2] || epMatch[4], 10);
+                episodeNum = parseInt(epMatch[3] || epMatch[5], 10);
+            }
+            return { searchTitle: s, year, seasonNum, episodeNum };
+        }
+
+        function normalizeIptvCategory(rawGroup, isSerie) {
+            if (isSerie) return 'Séries';
+            let g = String(rawGroup || '').trim();
+            if (!g) return 'Filmes';
+            if (g.includes('|')) g = g.split('|').pop().trim();
+            if (g.includes(':')) g = g.split(':').pop().trim();
+            const upper = g.toUpperCase();
+            const map = {
+                'FILMES': 'Filmes',
+                'LANÇAMENTOS': 'Filmes',
+                'LANCAMENTOS': 'Filmes',
+                'AÇÃO': 'Ação',
+                'ACAO': 'Ação',
+                'AVENTURA': 'Aventura',
+                'ANIMAÇÃO': 'Animação',
+                'ANIMACAO': 'Animação',
+                'INFANTIL': 'Animação',
+                'COMÉDIA': 'Comédia',
+                'COMEDIA': 'Comédia',
+                'DRAMA': 'Drama',
+                'TERROR': 'Terror',
+                'SUSPENSE': 'Thriller',
+                'ROMANCE': 'Romance',
+                'FICÇÃO': 'Ficção científica',
+                'FICCAO': 'Ficção científica',
+                'FANTASIA': 'Fantasia',
+                'CRIME': 'Crime',
+                'DOCUMENTÁRIO': 'Documentário',
+                'DOCUMENTARIO': 'Documentário',
+                'GUERRA': 'Guerra',
+                'FAROESTE': 'Faroeste',
+                'FAMÍLIA': 'Família',
+                'FAMILIA': 'Família'
+            };
+            if (map[upper]) return map[upper];
+            return g.charAt(0).toUpperCase() + g.slice(1).toLowerCase();
+        }
+
+        function upgradeIptvLogoUrl(rawLogo) {
+            const safe = safeHttpUrl(rawLogo, '');
+            if (!safe) return '';
+            if (/^https?:\/\/image\.tmdb\.org\/t\/p\/w(?:200|300|400)\//i.test(safe)) {
+                return safe.replace(/\/t\/p\/w(?:200|300|400)\//i, '/t/p/w500/').replace(/^http:\/\//i, 'https://');
+            }
+            return safe;
+        }
+
+        function parseIptvM3uText(rawText, skipLiveTs = true) {
+            const lines = String(rawText || '').split(/\r?\n/);
+            const entries = [];
+            let skippedCount = 0;
+            let pendingMeta = null;
+
+            const extractAttr = (line, attr) => {
+                const re = new RegExp(attr + '=["\x27]([^"\x27]*)["\x27]', 'i');
+                const m = line.match(re);
+                return m ? m[1].trim() : '';
+            };
+
+            const seenUrls = new Set();
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line) continue;
+
+                if (line.startsWith('#EXTINF')) {
+                    const commaIdx = line.indexOf(',');
+                    const commaTitle = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : '';
+                    const tvgName = extractAttr(line, 'tvg-name');
+                    const tvgLogo = extractAttr(line, 'tvg-logo');
+                    const groupTitle = extractAttr(line, 'group-title');
+                    pendingMeta = {
+                        rawTitle: tvgName || commaTitle,
+                        logo: tvgLogo,
+                        group: groupTitle
+                    };
+                    continue;
+                }
+
+                if (line.startsWith('#')) {
+                    continue;
+                }
+
+                if (/^https?:\/\//i.test(line)) {
+                    const streamUrl = safeHttpUrl(line, '');
+                    if (!streamUrl) {
+                        pendingMeta = null;
+                        continue;
+                    }
+
+                    const isLiveChannel = /\/live\//i.test(streamUrl) || /\.ts(?:[?#]|$)/i.test(streamUrl);
+                    if (skipLiveTs && isLiveChannel) {
+                        skippedCount++;
+                        pendingMeta = null;
+                        continue;
+                    }
+
+                    if (seenUrls.has(streamUrl)) {
+                        pendingMeta = null;
+                        continue;
+                    }
+                    seenUrls.add(streamUrl);
+
+                    const meta = pendingMeta || { rawTitle: '', logo: '', group: 'Filmes' };
+                    pendingMeta = null;
+
+                    const urlParts = streamUrl.split('/');
+                    const rawFileName = (urlParts[urlParts.length - 1] || '').split('?')[0].replace(/\.[a-z0-9]+$/i, '');
+                    let decodedFile = rawFileName;
+                    try { decodedFile = decodeURIComponent(rawFileName); } catch (_) {}
+                    const rawDisplay = meta.rawTitle || decodedFile || 'Filme IPTV';
+                    const { searchTitle, year, seasonNum, episodeNum } = extractTitleForTmdbSearch(rawDisplay);
+                    const cleanNome = cleanIptvDisplayTitle(rawDisplay).replace(/\(\s*(?:19|20)\d{2}\s*\)\s*$/, '').trim() || searchTitle || 'Título IPTV';
+                    const isSerie = Boolean((seasonNum && episodeNum) || /\/series\//i.test(streamUrl) || /s[eé]ries?/i.test(meta.group || ''));
+                    const fallbackBaseId = 'iptv-' + iptvHashHex((searchTitle || cleanNome).toLowerCase() + '|' + (isSerie ? 'tv' : 'movie') + '|' + year);
+                    const fallbackId = (isSerie && seasonNum && episodeNum)
+                        ? `${fallbackBaseId}_S${seasonNum}E${episodeNum}`
+                        : fallbackBaseId;
+
+                    const formattedSerieName = (isSerie && seasonNum && episodeNum)
+                        ? `${searchTitle || cleanNome} - T${seasonNum}E${episodeNum} - Episódio ${episodeNum}`
+                        : cleanNome;
+
+                    const upgradedLogo = upgradeIptvLogoUrl(meta.logo);
+                    entries.push({
+                        player: streamUrl,
+                        rawTitle: rawDisplay,
+                        nome: formattedSerieName,
+                        searchTitle: searchTitle || cleanNome,
+                        year,
+                        seasonNum,
+                        episodeNum,
+                        isSerie,
+                        capa: upgradedLogo || 'https://placehold.co/300x450/111116/e5e5e5?text=Sem+Capa',
+                        hasLogo: Boolean(upgradedLogo),
+                        categoria: normalizeIptvCategory(meta.group, isSerie),
+                        idade: 'L',
+                        fallbackId
+                    });
+                }
+            }
+
+            return { entries, skippedCount };
+        }
+
+        function renderIptvStatsAndPreview(skippedCount = 0) {
+            const totalEl = document.getElementById('iptvStatTotal');
+            const moviesEl = document.getElementById('iptvStatMovies');
+            const seriesEl = document.getElementById('iptvStatSeries');
+            const skippedEl = document.getElementById('iptvStatSkipped');
+            const previewWrap = document.getElementById('iptvPreviewWrap');
+            const previewList = document.getElementById('iptvPreviewList');
+            const previewNote = document.getElementById('iptvPreviewNote');
+
+            const seriesCount = parsedIptvEntries.filter(x => x.isSerie).length;
+            const moviesCount = parsedIptvEntries.length - seriesCount;
+
+            if (totalEl) totalEl.textContent = parsedIptvEntries.length.toLocaleString('pt-BR');
+            if (moviesEl) moviesEl.textContent = moviesCount.toLocaleString('pt-BR');
+            if (seriesEl) seriesEl.textContent = seriesCount.toLocaleString('pt-BR');
+            if (skippedEl) skippedEl.textContent = Number(skippedCount || 0).toLocaleString('pt-BR');
+
+            if (!previewWrap || !previewList) return;
+            if (parsedIptvEntries.length === 0) {
+                previewWrap.classList.add('hidden');
+                previewList.innerHTML = '';
+                return;
+            }
+
+            previewWrap.classList.remove('hidden');
+            if (previewNote) {
+                previewNote.textContent = parsedIptvEntries.length > 40
+                    ? `Mostrando 40 de ${parsedIptvEntries.length.toLocaleString('pt-BR')} itens`
+                    : `Total: ${parsedIptvEntries.length} itens`;
+            }
+
+            previewList.innerHTML = '';
+            const frag = document.createDocumentFragment();
+            parsedIptvEntries.slice(0, 40).forEach(entry => {
+                const card = document.createElement('div');
+                card.className = 'flex items-center gap-2.5 bg-slate-900/75 border border-slate-800 rounded-xl p-2';
+
+                const img = document.createElement('img');
+                img.src = safeHttpUrl(entry.capa, 'https://placehold.co/120x180/111116/e5e5e5?text=VOD');
+                img.className = 'w-10 h-14 object-cover rounded-lg flex-shrink-0 bg-slate-950';
+                img.loading = 'lazy';
+
+                const info = document.createElement('div');
+                info.className = 'min-w-0 flex-1';
+
+                const titleEl = document.createElement('p');
+                titleEl.className = 'text-xs font-bold text-white truncate';
+                titleEl.textContent = entry.nome;
+
+                const metaEl = document.createElement('p');
+                metaEl.className = 'text-[10px] text-slate-400 truncate';
+                metaEl.textContent = `${entry.categoria}${entry.year ? ' • ' + entry.year : ''} • ${entry.isSerie ? 'Série' : 'Filme'}`;
+
+                const urlEl = document.createElement('p');
+                urlEl.className = 'text-[10px] text-emerald-400/80 font-mono truncate';
+                urlEl.textContent = entry.player;
+
+                info.append(titleEl, metaEl, urlEl);
+                card.append(img, info);
+                frag.appendChild(card);
+            });
+            previewList.appendChild(frag);
+        }
+
+        function parseIptvList(notify = false) {
+            const rawEl = document.getElementById('iptvRawInput');
+            const skipEl = document.getElementById('iptvSkipLiveTs');
+            const rawText = rawEl ? rawEl.value : '';
+            const skipLiveTs = skipEl ? Boolean(skipEl.checked) : true;
+            const { entries, skippedCount } = parseIptvM3uText(rawText, skipLiveTs);
+            parsedIptvEntries = entries;
+            renderIptvStatsAndPreview(skippedCount);
+            if (notify && typeof window.adminToast === 'function') {
+                if (entries.length > 0) {
+                    window.adminToast(`${entries.length} itens prontos para envio (${skippedCount} canais .ts ignorados).`, 'info');
+                } else {
+                    window.adminToast('Nenhum link VOD válido encontrado na lista.', 'warning');
+                }
+            }
+            return entries;
+        }
+
+        async function lookupTmdbForIptvEntry(entry, cacheMap) {
+            const type = entry.isSerie ? 'tv' : 'movie';
+            const cacheKey = `${type}|${entry.searchTitle.toLowerCase()}|${entry.year || ''}`;
+            if (cacheMap.has(cacheKey)) {
+                return cacheMap.get(cacheKey);
+            }
+
+            const doSearch = async (useYear) => {
+                const yearParam = (useYear && entry.year)
+                    ? (type === 'movie' ? `&year=${encodeURIComponent(entry.year)}` : `&first_air_date_year=${encodeURIComponent(entry.year)}`)
+                    : '';
+                const url = `https://api.themoviedb.org/3/search/${type}?query=${encodeURIComponent(entry.searchTitle)}&language=pt-BR${yearParam}`;
+                const res = await fetch(url, {
+                    headers: { 'Authorization': `Bearer ${TMDB_TOKEN}`, 'Content-Type': 'application/json' }
+                });
+                if (res.status === 429) {
+                    await new Promise(r => setTimeout(r, 1200));
+                    return await doSearch(useYear);
+                }
+                if (!res.ok) return null;
+                const data = await res.json();
+                return data && data.results && data.results[0] ? data.results[0] : null;
+            };
+
+            let best = await doSearch(true);
+            if (!best && entry.year) {
+                best = await doSearch(false);
+            }
+
+            let resolved = null;
+            if (best && best.id) {
+                const genreId = Array.isArray(best.genre_ids) && best.genre_ids.length > 0 ? best.genre_ids[0] : 0;
+                const genreName = entry.isSerie ? 'Séries' : await getGenre(genreId);
+                resolved = {
+                    tmdbId: String(best.id),
+                    title: best.title || best.name || entry.searchTitle,
+                    capa: best.poster_path ? `https://image.tmdb.org/t/p/w500${best.poster_path}` : entry.capa,
+                    categoria: genreName && genreName !== 'Geral' ? genreName : entry.categoria,
+                    releaseDate: best.release_date || best.first_air_date || (entry.year ? `${entry.year}-01-01` : '2025-01-01')
+                };
+            }
+            cacheMap.set(cacheKey, resolved);
+            return resolved;
+        }
+
+        function cancelIptvUpload() {
+            iptvUploadCancelled = true;
+        }
+
+        function skipTmdbAndContinueIptv() {
+            iptvSkipRemainingTmdb = true;
+        }
+
+        async function submitIptvToGithub() {
+            const entries = parseIptvList(false);
+            if (!entries || entries.length === 0) {
+                window.adminToast('Cole ou carregue uma lista IPTV válida antes de enviar.', 'warning');
+                return;
+            }
+
+            let token = document.getElementById('githubToken').value.trim() || localStorage.getItem('gh_githubToken') || '';
+            let repo = document.getElementById('githubRepo').value.trim() || localStorage.getItem('gh_githubRepo') || '';
+            let path = document.getElementById('githubPath').value.trim() || localStorage.getItem('gh_githubPath') || 'filmes.json';
+            repo = cleanRepoStr(repo);
+            if (path.includes('/')) {
+                const parts = path.split('/').filter(Boolean);
+                const last = parts[parts.length - 1];
+                if (last && (last.endsWith('.json') || last.endsWith('.html'))) path = last;
+            }
+
+            if (!token || !repo || !path) {
+                const fields = document.getElementById('ghFields');
+                if (fields) fields.classList.remove('hidden');
+                openLog();
+                addLog('❌ Configure o GitHub (Token, Repositório e Caminho) na barra lateral antes de enviar.', 'error');
+                document.getElementById('modalTitle').innerText = 'Configuração Necessária';
+                document.getElementById('closeModalBtn').classList.remove('hidden');
+                return;
+            }
+
+            localStorage.setItem('gh_githubToken', token);
+            localStorage.setItem('gh_githubRepo', repo);
+            localStorage.setItem('gh_githubPath', path);
+
+            const useTmdb = Boolean(document.getElementById('iptvFetchTmdb') && document.getElementById('iptvFetchTmdb').checked);
+            const includeRave = Boolean(document.getElementById('iptvIncludeRave') && document.getElementById('iptvIncludeRave').checked);
+            const dupEl = document.getElementById('iptvDuplicateMode');
+            const duplicateMode = dupEl ? dupEl.value : 'update_and_add';
+
+            const confirmed = await window.adminConfirm(
+                `Deseja processar e enviar ${entries.length.toLocaleString('pt-BR')} itens da lista IPTV para "${path}" no GitHub (${duplicateMode === 'update_and_add' ? 'atualizando links existentes + novos' : 'somente novos'})?`
+            );
+            if (!confirmed) return;
+
+            const btn = document.getElementById('btnIptvSubmit');
+            const progressWrap = document.getElementById('iptvProgressWrap');
+            const progressBar = document.getElementById('iptvProgressBar');
+            const progressText = document.getElementById('iptvProgressText');
+            const progressPct = document.getElementById('iptvProgressPct');
+            const skipBtn = document.getElementById('iptvSkipTmdbBtn');
+
+            iptvUploadCancelled = false;
+            iptvSkipRemainingTmdb = false;
+            if (btn) btn.disabled = true;
+            if (progressWrap) progressWrap.classList.remove('hidden');
+            if (skipBtn) skipBtn.classList.toggle('hidden', !useTmdb);
+
+            const setProgress = (pct, msg) => {
+                const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+                if (progressBar) progressBar.style.width = clamped + '%';
+                if (progressPct) progressPct.textContent = clamped + '%';
+                if (progressText) progressText.textContent = msg;
+            };
+
+            try {
+                setProgress(2, 'Carregando base atual do GitHub...');
+                let result = await fetchFileFromGithub(token, repo, path);
+                let content = Array.isArray(result.content) ? result.content : [];
+                let sha = result.sha || null;
+
+                if (content.length === 0) {
+                    const fallbackPath = path === 'filme.json' ? 'filmes.json' : (path === 'filmes.json' ? 'filme.json' : null);
+                    if (fallbackPath) {
+                        try {
+                            const fb = await fetchFileFromGithub(token, repo, fallbackPath);
+                            if (Array.isArray(fb.content) && fb.content.length > 0) {
+                                content = fb.content;
+                                sha = fb.sha;
+                                path = fallbackPath;
+                                localStorage.setItem('gh_githubPath', path);
+                                if (document.getElementById('githubPath')) document.getElementById('githubPath').value = path;
+                            }
+                        } catch (_) {}
+                    }
+                }
+
+                let existingCache = Array.isArray(githubData) && githubData.length > 0 ? githubData : [];
+                if (existingCache.length === 0) {
+                    try {
+                        const c = localStorage.getItem('cached_filmes_db');
+                        if (c) {
+                            const parsedC = safeJsonParse(c, []);
+                            if (Array.isArray(parsedC) && parsedC.length > 0) existingCache = parsedC;
+                        }
+                    } catch (_) {}
+                }
+                if (existingCache.length > 0) {
+                    if (content.length === 0) {
+                        content = [...existingCache];
+                    } else if (content.length < existingCache.length) {
+                        const m = new Map();
+                        existingCache.forEach(x => { if (x && x.id) m.set(String(x.id), x); });
+                        content.forEach(x => { if (x && x.id) m.set(String(x.id), x); });
+                        content = Array.from(m.values());
+                    }
+                }
+
+                if (iptvUploadCancelled) {
+                    setProgress(0, 'Cancelado pelo usuário.');
+                    return;
+                }
+
+                const byIdMap = new Map();
+                const byTitleMap = new Map();
+                const normTitleKey = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+
+                content.forEach((item, idx) => {
+                    if (!item) return;
+                    if (item.id !== undefined && item.id !== null) byIdMap.set(String(item.id), idx);
+                    const k = normTitleKey(item.nome);
+                    if (k && !byTitleMap.has(k)) byTitleMap.set(k, idx);
+                });
+
+                const tmdbCache = new Map();
+                const tmdbMatches = new Array(entries.length).fill(null);
+
+                if (useTmdb) {
+                    const CONCURRENCY = 10;
+                    let cursor = 0;
+                    let doneCount = 0;
+                    const workers = Array.from({ length: Math.min(CONCURRENCY, entries.length) }, async () => {
+                        while (cursor < entries.length && !iptvUploadCancelled && !iptvSkipRemainingTmdb) {
+                            const idx = cursor++;
+                            const entry = entries[idx];
+                            const existingTitleIdx = byTitleMap.get(normTitleKey(entry.nome));
+                            if (existingTitleIdx !== undefined) {
+                                const ex = content[existingTitleIdx];
+                                tmdbMatches[idx] = {
+                                    tmdbId: String(ex.id).split('_')[0],
+                                    title: ex.nome,
+                                    capa: ex.capa,
+                                    categoria: ex.categoria,
+                                    releaseDate: '2025-01-01'
+                                };
+                            } else {
+                                try {
+                                    tmdbMatches[idx] = await lookupTmdbForIptvEntry(entry, tmdbCache);
+                                } catch (_) {
+                                    tmdbMatches[idx] = null;
+                                }
+                            }
+                            doneCount++;
+                            if (doneCount % 25 === 0 || doneCount === entries.length) {
+                                const pct = 5 + (doneCount / entries.length) * 65;
+                                setProgress(pct, `Buscando metadados no TMDB: ${doneCount.toLocaleString('pt-BR')} / ${entries.length.toLocaleString('pt-BR')}`);
+                            }
+                        }
+                    });
+                    await Promise.all(workers);
+                }
+
+                if (iptvUploadCancelled) {
+                    setProgress(0, 'Importação cancelada.');
+                    return;
+                }
+
+                if (skipBtn) skipBtn.classList.add('hidden');
+                setProgress(75, 'Montando objetos no padrão FILMES/SÉRIES...');
+
+                let addedCount = 0;
+                let updatedCount = 0;
+                let skippedExistingCount = 0;
+                const newItemsToPrepend = [];
+
+                for (let i = 0; i < entries.length; i++) {
+                    const entry = entries[i];
+                    const tmdb = tmdbMatches[i];
+                    const baseId = tmdb && tmdb.tmdbId ? String(tmdb.tmdbId) : entry.fallbackId.split('_')[0];
+                    const finalId = (entry.isSerie && entry.seasonNum && entry.episodeNum)
+                        ? `${baseId}_S${entry.seasonNum}E${entry.episodeNum}`
+                        : baseId;
+
+                    const resolvedTitle = tmdb && tmdb.title ? tmdb.title : entry.searchTitle;
+                    const finalNome = entry.isSerie
+                        ? (entry.seasonNum && entry.episodeNum
+                            ? `${resolvedTitle} - T${entry.seasonNum}E${entry.episodeNum} - ${resolvedTitle}`
+                            : (tmdb && tmdb.title ? tmdb.title : entry.nome))
+                        : (tmdb && tmdb.title ? tmdb.title : entry.nome);
+
+                    const finalCapa = entry.hasLogo ? entry.capa : ((tmdb && tmdb.capa) || entry.capa);
+                    const finalCategoria = entry.isSerie ? 'Séries' : ((tmdb && tmdb.categoria) || entry.categoria || 'Filmes');
+                    const releaseDate = (tmdb && tmdb.releaseDate) || (entry.year ? `${entry.year}-01-01` : '2025-01-01');
+
+                    let existingIdx = byIdMap.get(String(finalId));
+                    if (existingIdx === undefined && !entry.isSerie) {
+                        existingIdx = byTitleMap.get(normTitleKey(finalNome));
+                    }
+
+                    const cleanCanonicalId = String(baseId).replace(/[^a-zA-Z0-9_-]/g, '');
+                    const pathType = entry.isSerie ? 'serie' : 'filme';
+
+                    const builtRave = includeRave
+                        ? buildSafeRaveHtml({
+                            name: finalNome,
+                            capa: finalCapa,
+                            duration: entry.isSerie ? 'PT45M' : 'PT1H45M',
+                            displayDuration: entry.isSerie ? '45min' : '1h 45min',
+                            mp4: entry.player,
+                            uploadDate: `${releaseDate}T00:00:00+00:00`,
+                            canonicalPath: `v/${pathType}/${cleanCanonicalId}`,
+                            backHref: `https://redetoons.cards/${pathType}/${cleanCanonicalId}`
+                        })
+                        : undefined;
+
+                    const itemObj = {
+                        player: entry.player,
+                        id: finalId,
+                        nome: finalNome,
+                        capa: finalCapa,
+                        categoria: finalCategoria,
+                        idade: 'L',
+                        ...(builtRave ? { rave: builtRave } : {})
+                    };
+
+                    if (existingIdx !== undefined && existingIdx >= 0) {
+                        if (duplicateMode === 'update_and_add') {
+                            const prev = content[existingIdx] || {};
+                            content[existingIdx] = {
+                                ...prev,
+                                player: entry.player,
+                                id: prev.id || finalId,
+                                nome: prev.nome || finalNome,
+                                capa: prev.capa || finalCapa,
+                                categoria: prev.categoria || finalCategoria,
+                                idade: prev.idade || 'L',
+                                ...(prev.rave
+                                    ? { rave: prev.player ? prev.rave.split(prev.player).join(entry.player) : prev.rave }
+                                    : (builtRave ? { rave: builtRave } : {}))
+                            };
+                            updatedCount++;
+                        } else {
+                            skippedExistingCount++;
+                        }
+                    } else if (existingIdx === undefined) {
+                        byIdMap.set(String(finalId), -1);
+                        byTitleMap.set(normTitleKey(finalNome), -1);
+                        newItemsToPrepend.push(itemObj);
+                        addedCount++;
+                    }
+                }
+
+                const finalCatalog = [...newItemsToPrepend, ...content];
+                if (addedCount === 0 && updatedCount === 0) {
+                    setProgress(100, 'Nenhuma alteração necessária (todos os itens já existiam).');
+                    window.adminToast(`Todos os ${skippedExistingCount} itens já existem na base.`, 'info');
+                    return;
+                }
+
+                let jsonStr = JSON.stringify(finalCatalog, null, 2);
+                if (jsonStr.length > 24 * 1024 * 1024) {
+                    jsonStr = JSON.stringify(finalCatalog);
+                }
+
+                openLog();
+                addLog(`Base preparada: ${addedCount} novos, ${updatedCount} atualizados, ${skippedExistingCount} mantidos (Total: ${finalCatalog.length} itens).`, 'info');
+                setProgress(88, `Enviando ${finalCatalog.length.toLocaleString('pt-BR')} itens para o GitHub...`);
+
+                const res = await commitCatalogFileToGithub({
+                    token,
+                    repo,
+                    path,
+                    textContent: jsonStr,
+                    sha,
+                    message: `IPTV Import: +${addedCount} novos, ${updatedCount} atualizados (${finalCatalog.length} itens)`
+                });
+
+                if (!res.ok) {
+                    const errBody = await res.json().catch(() => ({}));
+                    throw new Error(`Erro ao gravar no GitHub (${res.status}): ${errBody.message || 'Falha desconhecida'}`);
+                }
+
+                githubData = finalCatalog;
+                try {
+                    const slimCache = finalCatalog.map(m => {
+                        if (!m || typeof m !== 'object') return m;
+                        const { rave, ...rest } = m;
+                        return rest;
+                    });
+                    localStorage.setItem('cached_filmes_db', JSON.stringify(slimCache));
+                } catch (_) {}
+
+                setProgress(100, `Concluído! +${addedCount} adicionados, ${updatedCount} atualizados.`);
+                addLog(`✅ SUCESSO TOTAL! ${addedCount} adicionados e ${updatedCount} atualizados em "${path}".`, 'success');
+                document.getElementById('modalTitle').innerText = 'Importação Concluída';
+                document.getElementById('closeModalBtn').classList.remove('hidden');
+                if (typeof renderAddedContent === 'function' && document.getElementById('addedArea') && !document.getElementById('addedArea').classList.contains('hidden')) {
+                    renderAddedContent();
+                }
+                const countLabel = document.getElementById('addedCount');
+                if (countLabel) countLabel.innerText = `${finalCatalog.length} itens carregados`;
+                window.adminToast(`Lista IPTV enviada! +${addedCount} novos e ${updatedCount} atualizados.`, 'success');
+            } catch (err) {
+                console.error(err);
+                setProgress(0, `Erro: ${err.message}`);
+                openLog();
+                addLog(`❌ ERRO: ${err.message}`, 'error');
+                document.getElementById('modalTitle').innerText = 'Erro na Importação';
+                document.getElementById('closeModalBtn').classList.remove('hidden');
+            } finally {
+                if (btn) btn.disabled = false;
+                if (skipBtn) skipBtn.classList.add('hidden');
+            }
+        }
+
+        function previewDomainReplaceCount() {
+            const oldEl = document.getElementById('iptvOldDomain');
+            const oldDom = (oldEl ? oldEl.value : '').trim().replace(/\/+$/, '');
+            const infoEl = document.getElementById('iptvDomainMatchCount');
+            if (!infoEl) return;
+            if (!oldDom) {
+                infoEl.textContent = 'Informe o domínio antigo para verificar quantos itens correspondem.';
+                return;
+            }
+            const list = Array.isArray(githubData) ? githubData : [];
+            const oldLower = oldDom.toLowerCase();
+            const count = list.filter(x => x && typeof x.player === 'string' && x.player.toLowerCase().includes(oldLower)).length;
+            infoEl.textContent = `${count.toLocaleString('pt-BR')} itens na base atual contêm "${oldDom}".`;
+        }
+
+        async function applyIptvDomainMigration() {
+            const oldEl = document.getElementById('iptvOldDomain');
+            const newEl = document.getElementById('iptvNewDomain');
+            const oldDom = (oldEl ? oldEl.value : '').trim().replace(/\/+$/, '');
+            const newDom = (newEl ? newEl.value : '').trim().replace(/\/+$/, '');
+            if (!oldDom || !newDom) {
+                window.adminToast('Preencha o domínio antigo e o novo domínio.', 'warning');
+                return;
+            }
+            if (!/^https?:\/\//i.test(newDom)) {
+                window.adminToast('O novo domínio deve começar com http:// ou https://', 'warning');
+                return;
+            }
+
+            let token = document.getElementById('githubToken').value.trim() || localStorage.getItem('gh_githubToken') || '';
+            let repo = document.getElementById('githubRepo').value.trim() || localStorage.getItem('gh_githubRepo') || '';
+            let path = document.getElementById('githubPath').value.trim() || localStorage.getItem('gh_githubPath') || 'filmes.json';
+            repo = cleanRepoStr(repo);
+            if (!token || !repo || !path) {
+                const fields = document.getElementById('ghFields');
+                if (fields) fields.classList.remove('hidden');
+                window.adminToast('Configure Token, Repositório e Caminho do GitHub na lateral.', 'error');
+                return;
+            }
+
+            openLog();
+            addLog(`Carregando "${path}" para substituir domínio "${oldDom}" -> "${newDom}"...`, 'info');
+            try {
+                const res = await fetchFileFromGithub(token, repo, path);
+                let content = Array.isArray(res.content) ? res.content : [];
+                if (content.length === 0 && Array.isArray(githubData) && githubData.length > 0) {
+                    content = [...githubData];
+                }
+                const escapedOld = oldDom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const reOld = new RegExp(escapedOld, 'gi');
+                let changed = 0;
+                for (let i = 0; i < content.length; i++) {
+                    const item = content[i];
+                    if (item && typeof item.player === 'string' && reOld.test(item.player)) {
+                        reOld.lastIndex = 0;
+                        item.player = item.player.replace(reOld, newDom);
+                        if (typeof item.rave === 'string') {
+                            reOld.lastIndex = 0;
+                            item.rave = item.rave.replace(reOld, newDom);
+                        }
+                        changed++;
+                    }
+                }
+                if (changed === 0) {
+                    addLog(`Nenhum item com "${oldDom}" encontrado em "${path}".`, 'error');
+                    document.getElementById('modalTitle').innerText = 'Nenhuma Alteração';
+                    document.getElementById('closeModalBtn').classList.remove('hidden');
+                    return;
+                }
+                if (!(await window.adminConfirm(`Foram encontrados ${changed} links com "${oldDom}". Atualizar todos para "${newDom}" e salvar no GitHub?`))) {
+                    closeModal();
+                    return;
+                }
+                let jsonStr = JSON.stringify(content, null, 2);
+                if (jsonStr.length > 24 * 1024 * 1024) jsonStr = JSON.stringify(content);
+                const putRes = await commitCatalogFileToGithub({
+                    token,
+                    repo,
+                    path,
+                    textContent: jsonStr,
+                    sha: res.sha,
+                    message: `IPTV Domain Migration: ${oldDom} -> ${newDom} (${changed} itens)`
+                });
+                if (!putRes.ok) {
+                    const errBody = await putRes.json().catch(() => ({}));
+                    throw new Error(`Erro (${putRes.status}): ${errBody.message || 'Falha'}`);
+                }
+                githubData = content;
+                addLog(`✅ ${changed} links atualizados com sucesso para "${newDom}"!`, 'success');
+                document.getElementById('modalTitle').innerText = 'Domínio Atualizado';
+                document.getElementById('closeModalBtn').classList.remove('hidden');
+                previewDomainReplaceCount();
+            } catch (err) {
+                addLog(`❌ Erro ao atualizar domínio: ${err.message}`, 'error');
+                document.getElementById('modalTitle').innerText = 'Erro';
+                document.getElementById('closeModalBtn').classList.remove('hidden');
+            }
+        }
+
         function closeModal() {
             document.getElementById('logModal').classList.add('hidden');
         }
@@ -3315,6 +4285,7 @@ s.textContent = '▼';
         let allMessagesData = [];
         let allFriendsData = [];
         let courseRealtimeChannel = null;
+        let courseRealtimeDebounceTimer = null;
         let isExplicitLoginInFlight = false;
         let authFlowGeneration = 0;
 
@@ -3363,11 +4334,17 @@ s.textContent = '▼';
         }
 
         function teardownCourseRealtime() {
+            if (courseRealtimeDebounceTimer) {
+                clearTimeout(courseRealtimeDebounceTimer);
+                courseRealtimeDebounceTimer = null;
+            }
             if (courseRealtimeChannel) {
                 supabase.removeChannel(courseRealtimeChannel).catch(() => {});
                 courseRealtimeChannel = null;
             }
         }
+        window.teardownCourseRealtime = teardownCourseRealtime;
+        window.addEventListener('pagehide', () => teardownCourseRealtime());
 
         async function getActiveAccessToken() {
             const { data } = await supabase.auth.getSession();
@@ -3384,25 +4361,71 @@ s.textContent = '▼';
             }
 
             if (path === '/api/admin/users' && method === 'GET') {
-                const { data, error } = await supabase.rpc('admin_list_users');
-                if (!error && Array.isArray(data)) {
-                    return { users: data };
+                const PAGE_SIZE = 1000;
+                const MAX_PAGES = 100;
+                const rpcUsers = [];
+                const seenRpcIds = new Set();
+                let rpcFirstError = null;
+                for (let page = 0; page < MAX_PAGES; page++) {
+                    const from = page * PAGE_SIZE;
+                    const to = from + PAGE_SIZE - 1;
+                    const { data: batch, error: batchErr } = await supabase.rpc('admin_list_users').range(from, to);
+                    if (batchErr) {
+                        if (page === 0) rpcFirstError = batchErr;
+                        break;
+                    }
+                    const rows = Array.isArray(batch) ? batch : [];
+                    for (const row of rows) {
+                        if (row?.id && !seenRpcIds.has(row.id)) {
+                            seenRpcIds.add(row.id);
+                            rpcUsers.push(row);
+                        }
+                    }
+                    if (rows.length < PAGE_SIZE) {
+                        return { users: rpcUsers };
+                    }
                 }
+                if (!rpcFirstError && rpcUsers.length > 0) {
+                    return { users: rpcUsers };
+                }
+                const fetchDirectProfilesPaged = async () => {
+                    const allRows = [];
+                    const seenIds = new Set();
+                    for (let page = 0; page < MAX_PAGES; page++) {
+                        const from = page * PAGE_SIZE;
+                        const to = from + PAGE_SIZE - 1;
+                        const { data: batch, error: batchErr } = await supabase
+                            .from('profiles')
+                            .select('id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at')
+                            .order('created_at', { ascending: false })
+                            .order('id', { ascending: false })
+                            .range(from, to);
+                        if (batchErr) {
+                            if (page === 0) return { data: null, error: batchErr };
+                            break;
+                        }
+                        const rows = Array.isArray(batch) ? batch : [];
+                        for (const row of rows) {
+                            if (row?.id && !seenIds.has(row.id)) {
+                                seenIds.add(row.id);
+                                allRows.push(row);
+                            }
+                        }
+                        if (rows.length < PAGE_SIZE) break;
+                    }
+                    return { data: allRows, error: null };
+                };
                 const targetUid = user?.id || currentAdminProfile?.id || null;
                 const [{ data: isAdminOk }, { data: directProfiles, error: directErr }] = await Promise.all([
                     targetUid
                         ? Promise.resolve(supabase.rpc('is_app_admin', { p_uid: targetUid })).catch(() => ({ data: false }))
                         : Promise.resolve({ data: false }),
-                    supabase
-                        .from('profiles')
-                        .select('id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at')
-                        .order('created_at', { ascending: false })
-                        .limit(2000)
+                    fetchDirectProfilesPaged()
                 ]);
                 if (!directErr && Array.isArray(directProfiles) && (isAdminOk === true || directProfiles.length > 1)) {
                     return { users: directProfiles };
                 }
-                throw error || directErr;
+                throw rpcFirstError || directErr;
             }
 
             if (path === '/api/admin/users/vip' && method === 'POST') {
@@ -4423,6 +5446,8 @@ s.textContent = '▼';
             renderUsersList();
         };
 
+        let renderUsersGeneration = 0;
+        let renderUsersRafId = 0;
         function renderUsersList() {
             const listEl = document.getElementById('adminUsersList');
             const countLabel = document.getElementById('usersCountLabel');
@@ -4452,8 +5477,13 @@ s.textContent = '▼';
                 return true;
             });
 
+            if (renderUsersRafId) {
+                cancelAnimationFrame(renderUsersRafId);
+                renderUsersRafId = 0;
+            }
+            const myRenderGen = ++renderUsersGeneration;
             if (countLabel) {
-                countLabel.innerText = `${filtered.length} usuário${filtered.length === 1 ? '' : 's'}`;
+                countLabel.innerText = `${filtered.length.toLocaleString('pt-BR')} usuário${filtered.length === 1 ? '' : 's'}`;
             }
 
             listEl.innerHTML = '';
@@ -4463,7 +5493,13 @@ s.textContent = '▼';
                 return;
             }
 
-            filtered.forEach(user => {
+            const usersByIdMap = new Map();
+            for (let i = 0; i < allUsersData.length; i++) {
+                const u = allUsersData[i];
+                if (u?.id) usersByIdMap.set(u.id, u);
+            }
+
+            const buildUserCard = (user) => {
                 const isVip = Boolean(user.vip);
                 const isVipDuo = Boolean(user.vip_duo);
                 const isBanned = Boolean(user.banned);
@@ -4476,7 +5512,7 @@ s.textContent = '▼';
 
                 let partnerName = user.partner_name || (user.partner_data && user.partner_data.displayName) || '';
                 if (!partnerName && user.partner_uid) {
-                    const partnerObj = allUsersData.find(u => u.id === user.partner_uid);
+                    const partnerObj = usersByIdMap.get(user.partner_uid);
                     if (partnerObj) {
                         partnerName = partnerObj.display_name || partnerObj.email || user.partner_uid;
                     }
@@ -4488,7 +5524,7 @@ s.textContent = '▼';
                 div.innerHTML = `
                     <div class="flex items-start justify-between gap-3">
                         <div class="flex items-center gap-3 min-w-0 flex-1">
-                            <img src="${escapeHtml(photo)}" class="w-10 h-10 rounded-full object-cover border border-slate-700 bg-slate-800 shrink-0" alt="Avatar">
+                            <img src="${escapeHtml(photo)}" loading="lazy" decoding="async" class="w-10 h-10 rounded-full object-cover border border-slate-700 bg-slate-800 shrink-0" alt="Avatar">
                             <div class="min-w-0 flex-1">
                                 <div class="flex items-center gap-2 flex-wrap">
                                     <span class="text-sm font-bold text-white truncate max-w-[200px]">${escapeHtml(displayNameRaw)}</span>
@@ -4532,9 +5568,26 @@ s.textContent = '▼';
                 div.querySelector('[data-action="vipduo"]')?.addEventListener('click', () => window.toggleUserVipDuo(user.id, !isVipDuo));
                 div.querySelector('[data-action="ban"]')?.addEventListener('click', () => window.toggleUserBan(user.id, !isBanned));
                 div.querySelector('[data-action="remove"]')?.addEventListener('click', () => window.removeUserAccount(user.id, user.email || user.display_name));
+                return div;
+            };
 
-                listEl.appendChild(div);
-            });
+            const CHUNK_SIZE = 250;
+            let cursor = 0;
+            const appendNextChunk = () => {
+                if (myRenderGen !== renderUsersGeneration) return;
+                const frag = document.createDocumentFragment();
+                const limit = Math.min(cursor + CHUNK_SIZE, filtered.length);
+                for (; cursor < limit; cursor++) {
+                    frag.appendChild(buildUserCard(filtered[cursor]));
+                }
+                listEl.appendChild(frag);
+                if (cursor < filtered.length) {
+                    renderUsersRafId = requestAnimationFrame(appendNextChunk);
+                } else {
+                    renderUsersRafId = 0;
+                }
+            };
+            appendNextChunk();
         }
 
         window.toggleUserVip = async function(uid, setVip) {
@@ -4694,13 +5747,27 @@ s.textContent = '▼';
             listEl.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center animate-pulse">Carregando amizades...</p>';
 
             try {
-                const [{ data: profiles, error: profErr }, { data: friendships, error: frErr }] = await Promise.all([
-                    supabase.from('profiles').select('id, display_name, photo_url, vip, vip_duo'),
-                    supabase.from('friendships').select('user_id, friend_id, created_at').order('created_at', { ascending: false })
-                ]);
-
-                if (profErr) throw profErr;
+                const { data: friendships, error: frErr } = await supabase
+                    .from('friendships')
+                    .select('user_id, friend_id, created_at')
+                    .order('created_at', { ascending: false })
+                    .limit(400);
                 if (frErr) throw frErr;
+                const refIdSet = new Set();
+                (friendships || []).forEach(row => {
+                    if (row.user_id) refIdSet.add(row.user_id);
+                    if (row.friend_id) refIdSet.add(row.friend_id);
+                });
+                const refIds = Array.from(refIdSet);
+                let profiles = [];
+                if (refIds.length > 0) {
+                    const { data: profData, error: profErr } = await supabase
+                        .from('profiles')
+                        .select('id, display_name, photo_url, vip, vip_duo')
+                        .in('id', refIds);
+                    if (profErr) throw profErr;
+                    profiles = profData || [];
+                }
 
                 const usersMap = new Map();
                 (profiles || []).forEach(p => usersMap.set(p.id, p));
@@ -4956,14 +6023,17 @@ s.textContent = '▼';
             fetchAndRenderCourseStats();
 
             if (!courseRealtimeChannel) {
+                const scheduleCourseStatsRefresh = () => {
+                    if (courseRealtimeDebounceTimer) clearTimeout(courseRealtimeDebounceTimer);
+                    courseRealtimeDebounceTimer = setTimeout(() => {
+                        courseRealtimeDebounceTimer = null;
+                        fetchAndRenderCourseStats();
+                    }, 500);
+                };
                 courseRealtimeChannel = supabase
                     .channel('admin-course-stats')
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'course_stats_summary' }, () => {
-                        fetchAndRenderCourseStats();
-                    })
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'course_stats_logs' }, () => {
-                        fetchAndRenderCourseStats();
-                    })
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'course_stats_summary' }, scheduleCourseStatsRefresh)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'course_stats_logs' }, scheduleCourseStatsRefresh)
                     .subscribe();
             }
         };
