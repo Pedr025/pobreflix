@@ -49,6 +49,7 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
     var iptvBlockedIds = new Set();
     var nonIptvIds = new Set();
     var storageFilterCache = Object.create(null);
+    var isInsideStorageHook = false;
 
     function safeLocalGet(key) {
         try {
@@ -74,34 +75,39 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
         );
     }
 
+    function cleanCredPart(v) {
+        var s = String(v == null ? '' : v).trim();
+        if (!s || s.length > 128 || /[\\s/\\\\@?#\\x00-\\x1f\\x7f]/.test(s)) return '';
+        return s;
+    }
+
     function hasValidManualCfgObj(cfg) {
         if (!cfg || typeof cfg !== 'object' || cfg.isVipAuto === true) return false;
-        var u = String(cfg.username == null ? '' : cfg.username).trim();
-        var p = String(cfg.password == null ? '' : cfg.password).trim();
+        var u = cleanCredPart(cfg.username);
+        var p = cleanCredPart(cfg.password);
         if (u && p) return true;
         var m3u = String(cfg.m3uUrl || cfg.playlistUrl || cfg.url || '').trim();
         return /^https?:\\/\\//i.test(m3u);
     }
 
-    function getCurrentUid() {
+    function getParsedAuthSession() {
         try {
             var rawAuth = safeLocalGet(AUTH_KEY);
-            if (!rawAuth) return '';
+            if (!rawAuth) return null;
             var parsed = JSON.parse(rawAuth);
-            var sess = (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
-            return (sess && sess.user && sess.user.id) ? String(sess.user.id).trim() : '';
+            return (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
         } catch (_) {
-            return '';
+            return null;
         }
+    }
+
+    function getCurrentUid() {
+        var sess = getParsedAuthSession();
+        return (sess && sess.user && sess.user.id) ? String(sess.user.id).trim() : '';
     }
 
     function isUserVip() {
         var uid = getCurrentUid();
-        try {
-            if (window.__pkIptv && typeof window.__pkIptv.isVipUser === 'function' && window.__pkIptv.isVipUser(uid)) {
-                return true;
-            }
-        } catch (_) {}
 
         try {
             var verifiedProfile = window.__pkVerifiedAuthResult && window.__pkVerifiedAuthResult.profile;
@@ -135,32 +141,30 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
         return false;
     }
 
-    function hasConfiguredIptvInProfile() {
-        var uid = getCurrentUid();
-        try {
-            if (window.__pkIptv && typeof window.__pkIptv.hasManualIptvConfig === 'function' && window.__pkIptv.hasManualIptvConfig(uid)) {
-                return true;
-            }
-        } catch (_) {}
+    function getManualCfgObj() {
+        var sess = getParsedAuthSession();
+        var uid = (sess && sess.user && sess.user.id) ? String(sess.user.id).trim() : '';
 
         if (uid) {
             try {
                 var rawCfg = safeLocalGet(USER_IPTV_PREFIX + uid);
-                if (rawCfg && hasValidManualCfgObj(JSON.parse(rawCfg))) return true;
+                if (rawCfg) {
+                    var parsedCfg = JSON.parse(rawCfg);
+                    if (hasValidManualCfgObj(parsedCfg)) return parsedCfg;
+                }
             } catch (_) {}
         }
 
         try {
-            var rawAuth = safeLocalGet(AUTH_KEY);
-            if (rawAuth) {
-                var authParsed = JSON.parse(rawAuth);
-                var sess = (authParsed && authParsed.currentSession) ? authParsed.currentSession : authParsed;
-                var metaCfg = sess && sess.user && sess.user.user_metadata && sess.user.user_metadata.pk_iptv_config;
-                if (hasValidManualCfgObj(metaCfg)) return true;
-            }
+            var metaCfg = sess && sess.user && sess.user.user_metadata && sess.user.user_metadata.pk_iptv_config;
+            if (hasValidManualCfgObj(metaCfg)) return metaCfg;
         } catch (_) {}
 
-        return false;
+        return null;
+    }
+
+    function hasConfiguredIptvInProfile() {
+        return Boolean(getManualCfgObj());
     }
 
     function hasIptvAccess() {
@@ -179,12 +183,20 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
         if (XTREAM_URL_RE.test(s)) return true;
         if (TS_EXT_RE.test(s)) return true;
         if (PANEL_QUERY_RE.test(s)) return true;
+        if (s.indexOf('imugosi.') !== -1 || s.indexOf('egecalu.') !== -1) return true;
 
-        try {
-            if (window.__pkIptv && typeof window.__pkIptv.isIptvStreamUrl === 'function' && window.__pkIptv.isIptvStreamUrl(s)) {
-                return true;
-            }
-        } catch (_) {}
+        if (
+            s.indexOf('awnagk.gviudclrb.com') !== -1 ||
+            s.indexOf('fcoidok.cisantkdh.com') !== -1 ||
+            s.indexOf('redetoons.fun') !== -1 ||
+            s.indexOf('redetoons.cards') !== -1 ||
+            s.indexOf('hugh.cdn.rumble.cloud') !== -1 ||
+            s.indexOf('1a-1791.com') !== -1 ||
+            s.indexOf('youtube.com') !== -1 ||
+            s.indexOf('youtu.be') !== -1
+        ) {
+            return false;
+        }
 
         try {
             var u = new URL(s);
@@ -209,12 +221,6 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
 
         var fbStr = String(item.fallbackId || '').trim().toLowerCase();
         if (fbStr.indexOf('iptv') === 0) return true;
-
-        try {
-            if (window.__pkIptv && typeof window.__pkIptv.isIptvCatalogItem === 'function' && window.__pkIptv.isIptvCatalogItem(item)) {
-                return true;
-            }
-        } catch (_) {}
 
         for (var i = 0; i < STREAM_KEYS.length; i++) {
             var raw = item[STREAM_KEYS[i]];
@@ -246,7 +252,8 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
     function trackItemIds(item, iptvFlag) {
         if (!item || typeof item !== 'object' || item.id == null) return;
         var fullId = String(item.id);
-        var baseId = fullId.split('_')[0];
+        var uIdx = fullId.indexOf('_');
+        var baseId = uIdx !== -1 ? fullId.slice(0, uIdx) : fullId;
         if (iptvFlag) {
             if (!nonIptvIds.has(fullId)) iptvBlockedIds.add(fullId);
             if (!nonIptvIds.has(baseId)) iptvBlockedIds.add(baseId);
@@ -263,16 +270,18 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
         var fullId = String(rawId).trim();
         if (!fullId) return false;
         if (fullId.toLowerCase().indexOf('iptv') === 0) return true;
-        var baseId = fullId.split('_')[0];
+        var uIdx = fullId.indexOf('_');
+        var baseId = uIdx !== -1 ? fullId.slice(0, uIdx) : fullId;
         if (nonIptvIds.has(fullId) || nonIptvIds.has(baseId)) return false;
         return iptvBlockedIds.has(fullId) || iptvBlockedIds.has(baseId);
     }
 
     function filterCatalogItems(list) {
         if (!Array.isArray(list)) return [];
-        var allowed = hasIptvAccess();
+        var manualCfg = getManualCfgObj();
+        var vip = isUserVip();
 
-        if (!allowed) {
+        if (!vip && !manualCfg) {
             var clean = [];
             for (var i = 0; i < list.length; i++) {
                 var item = list[i];
@@ -286,11 +295,12 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
             return clean;
         }
 
-        try {
-            if (window.__pkIptv && typeof window.__pkIptv.filterCatalog === 'function') {
-                return window.__pkIptv.filterCatalog(list);
-            }
-        } catch (_) {}
+        if (manualCfg && window.__pkIptv && typeof window.__pkIptv.filterCatalog === 'function') {
+            try {
+                return window.__pkIptv.filterCatalog(list, manualCfg);
+            } catch (_) {}
+        }
+
         return list;
     }
 
@@ -323,6 +333,11 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
                 return promise;
             }
 
+            // Pure VIP without manual IPTV override: pass response straight through with zero JSON overhead
+            if (isUserVip() && !getManualCfgObj()) {
+                return promise;
+            }
+
             return promise.then(function (res) {
                 if (!res || !res.ok) return res;
                 return res.text().then(function (rawText) {
@@ -341,10 +356,13 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
 
                         var parsed = JSON.parse(trimmed);
                         if (!Array.isArray(parsed)) {
+                            var objHeaders = new Headers(res.headers);
+                            objHeaders.delete('content-length');
+                            objHeaders.delete('content-encoding');
                             return new Response(rawText, {
                                 status: res.status,
                                 statusText: res.statusText,
-                                headers: res.headers
+                                headers: objHeaders
                             });
                         }
 
@@ -374,86 +392,106 @@ const IPTV_CONTENT_GATE_SCRIPT = `<script id="pkIptvContentGate">
         };
     }
 
-    // 2. Intercept localStorage reads so cached IPTV entries never leak when user is not VIP and has no Meu Perfil IPTV config
+    // 2. Intercept localStorage reads only for catalog/progress/list keys (zero recursion)
     Storage.prototype.getItem = function (key) {
         var raw = origStorageGetItem.call(this, key);
-        if (this !== window.localStorage || raw == null || typeof key !== 'string') {
+        if (isInsideStorageHook || raw == null || typeof key !== 'string') {
+            return raw;
+        }
+        try {
+            if (this !== window.localStorage) {
+                return raw;
+            }
+        } catch (_) {
             return raw;
         }
 
-        if (key === 'cached_filmes_db' || key.indexOf('cached_githubData_') === 0) {
-            var access = hasIptvAccess();
-            var manualCfgKey = '';
-            if (access && !isUserVip()) {
-                try {
-                    var mCfg = window.__pkIptv && window.__pkIptv.getManualUserIptvConfig ? window.__pkIptv.getManualUserIptvConfig() : null;
-                    if (mCfg) manualCfgKey = (mCfg.username || '') + '|' + (mCfg.host || '');
-                } catch (_) {}
-            }
-            var cacheSig = (access ? '1' : '0') + ':' + manualCfgKey + ':' + raw.length + ':' + raw.slice(0, 64);
-            var cachedEntry = storageFilterCache[key];
-            if (cachedEntry && cachedEntry.sig === cacheSig) {
-                return cachedEntry.value;
-            }
-            try {
-                var parsedDb = JSON.parse(raw);
-                if (Array.isArray(parsedDb)) {
-                    var outDb = filterCatalogItems(parsedDb);
-                    var outStr = JSON.stringify(outDb);
-                    storageFilterCache[key] = { sig: cacheSig, value: outStr };
-                    return outStr;
+        var isCatalogCacheKey = key === 'cached_filmes_db' || key.indexOf('cached_githubData_') === 0;
+        var isProgressKey = key.indexOf('progress_') === 0;
+        var isUserListKey = key === 'playingNow' || key === 'myWatchlist' || key === 'myLikedTitles';
+        if (!isCatalogCacheKey && !isProgressKey && !isUserListKey) {
+            return raw;
+        }
+
+        isInsideStorageHook = true;
+        try {
+            if (isCatalogCacheKey) {
+                var manualCfg = getManualCfgObj();
+                var vip = isUserVip();
+                if (vip && !manualCfg) {
+                    return raw;
                 }
-            } catch (_) {}
+                var access = vip || Boolean(manualCfg);
+                var manualCfgKey = manualCfg ? ((manualCfg.username || '') + '|' + (manualCfg.host || '')) : '';
+                var cacheSig = (access ? '1' : '0') + ':' + manualCfgKey + ':' + raw.length + ':' + raw.slice(0, 64);
+                var cachedEntry = storageFilterCache[key];
+                if (cachedEntry && cachedEntry.sig === cacheSig) {
+                    return cachedEntry.value;
+                }
+                try {
+                    var parsedDb = JSON.parse(raw);
+                    if (Array.isArray(parsedDb)) {
+                        var outDb = filterCatalogItems(parsedDb);
+                        var outStr = JSON.stringify(outDb);
+                        storageFilterCache[key] = { sig: cacheSig, value: outStr };
+                        return outStr;
+                    }
+                } catch (_) {}
+                return raw;
+            }
+
+            if (!hasIptvAccess()) {
+                if (isProgressKey) {
+                    var progId = key.slice('progress_'.length);
+                    if (isBlockedIptvId(progId)) return null;
+                    try {
+                        var progObj = JSON.parse(raw);
+                        if (progObj && typeof progObj === 'object' && (isIptvItem(progObj) || isBlockedIptvId(progObj.id))) {
+                            return null;
+                        }
+                    } catch (_) {}
+                    return raw;
+                }
+
+                if (key === 'playingNow') {
+                    try {
+                        var playingObj = JSON.parse(raw);
+                        if (playingObj && typeof playingObj === 'object' && (isIptvItem(playingObj) || isBlockedIptvId(playingObj.id))) {
+                            return null;
+                        }
+                    } catch (_) {}
+                    return raw;
+                }
+
+                if (key === 'myWatchlist' || key === 'myLikedTitles') {
+                    try {
+                        var arr = JSON.parse(raw);
+                        if (Array.isArray(arr)) {
+                            var filteredArr = arr.filter(function (entry) {
+                                if (entry && typeof entry === 'object') {
+                                    return !isIptvItem(entry) && !isBlockedIptvId(entry.id);
+                                }
+                                return !isBlockedIptvId(entry);
+                            });
+                            return JSON.stringify(filteredArr);
+                        }
+                    } catch (_) {}
+                }
+            }
+
             return raw;
+        } finally {
+            isInsideStorageHook = false;
         }
-
-        if (!hasIptvAccess()) {
-            if (key.indexOf('progress_') === 0) {
-                var progId = key.slice('progress_'.length);
-                if (isBlockedIptvId(progId)) return null;
-                try {
-                    var progObj = JSON.parse(raw);
-                    if (progObj && typeof progObj === 'object' && (isIptvItem(progObj) || isBlockedIptvId(progObj.id))) {
-                        return null;
-                    }
-                } catch (_) {}
-                return raw;
-            }
-
-            if (key === 'playingNow') {
-                try {
-                    var playingObj = JSON.parse(raw);
-                    if (playingObj && typeof playingObj === 'object' && (isIptvItem(playingObj) || isBlockedIptvId(playingObj.id))) {
-                        return null;
-                    }
-                } catch (_) {}
-                return raw;
-            }
-
-            if (key === 'myWatchlist' || key === 'myLikedTitles') {
-                try {
-                    var arr = JSON.parse(raw);
-                    if (Array.isArray(arr)) {
-                        var filteredArr = arr.filter(function (entry) {
-                            if (entry && typeof entry === 'object') {
-                                return !isIptvItem(entry) && !isBlockedIptvId(entry.id);
-                            }
-                            return !isBlockedIptvId(entry);
-                        });
-                        return JSON.stringify(filteredArr);
-                    }
-                } catch (_) {}
-            }
-        }
-
-        return raw;
     };
 
     // Invalidate localStorage read cache whenever cached_filmes_db is updated
     Storage.prototype.setItem = function (key, value) {
-        if (this === window.localStorage && typeof key === 'string' && storageFilterCache[key]) {
-            delete storageFilterCache[key];
-        }
+        try {
+            if (this === window.localStorage && typeof key === 'string' && storageFilterCache[key]) {
+                delete storageFilterCache[key];
+            }
+        } catch (_) {}
         return origStorageSetItem.call(this, key, value);
     };
 
