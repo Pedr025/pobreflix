@@ -6,7 +6,8 @@ export interface VideoProxyTransport {
     method: string,
     reqHeaders: Record<string, string>,
     parentAbort: AbortSignal | undefined,
-    timeoutMs: number
+    timeoutMs: number,
+    opts?: { noKeepAlive?: boolean }
   ) => Promise<{ response: Response; finalUrl: string }>;
   nodeRequestSingleAttempt?: (
     target: URL,
@@ -14,7 +15,7 @@ export interface VideoProxyTransport {
     reqHeaders: Record<string, string>,
     parentAbort: AbortSignal | undefined,
     timeoutMs: number,
-    opts?: { useLegacyTls?: boolean; forceIpv4?: boolean }
+    opts?: { useLegacyTls?: boolean; forceIpv4?: boolean; noKeepAlive?: boolean }
   ) => Promise<{ response: Response; finalUrl: string }>;
 }
 
@@ -342,6 +343,21 @@ async function resolveHostAddresses(
       addresses = await queryDohHost(host, inEdgeRuntime);
     }
 
+    if (addresses.length === 0) {
+      await new Promise((r) => setTimeout(r, 150));
+      if (dnsLookup) {
+        try {
+          const retryRecords = await dnsLookup(host);
+          if (Array.isArray(retryRecords) && retryRecords.length > 0) {
+            addresses = retryRecords.filter((addr) => detectIpVersion(addr) !== 0);
+          }
+        } catch {}
+      }
+      if (addresses.length === 0) {
+        addresses = await queryDohHost(host, inEdgeRuntime);
+      }
+    }
+
     if (addresses.length > 0) {
       if (dnsResolutionCache.size >= DNS_CACHE_MAX) {
         const firstKey = dnsResolutionCache.keys().next().value;
@@ -414,10 +430,11 @@ export async function assertSafeExternalUrl(
 function inferVideoMimeType(urlStr: string): string {
   const lower = urlStr.toLowerCase().split("?")[0].split("#")[0];
   if (lower.endsWith(".m3u8")) return "application/vnd.apple.mpegurl";
-  if (lower.endsWith(".webm")) return "video/webm";
+  if (lower.endsWith(".webm") || lower.endsWith(".mkv")) return "video/webm";
   if (lower.endsWith(".ogv") || lower.endsWith(".ogg")) return "video/ogg";
   if (lower.endsWith(".mov")) return "video/quicktime";
   if (lower.endsWith(".ts")) return "video/mp2t";
+  if (lower.endsWith(".flv")) return "video/x-flv";
   return "video/mp4";
 }
 
@@ -529,8 +546,11 @@ function rewriteM3u8Manifest(manifestText: string, baseManifestUrl: string): str
 function isRetryableEdgeBlockStatus(status: number, contentType: string, isPlaylist: boolean): boolean {
   return (
     status === 403 ||
+    status === 429 ||
+    status === 500 ||
     status === 502 ||
     status === 503 ||
+    status === 504 ||
     status === 520 ||
     status === 521 ||
     status === 522 ||
@@ -584,8 +604,8 @@ export async function handleStreamVideoFetch(
     const reqMode = (reqUrl.searchParams.get("mode") || "").trim().toLowerCase();
     const isPlaylist = /\.m3u8(\?|#|$)/i.test(targetUrl);
     const isVercelRuntime = typeof process !== "undefined" && Boolean(process.env?.VERCEL);
-    const UPSTREAM_TIMEOUT_MS = inEdgeRuntime ? 6500 : 5200;
-    const PROXY_BUDGET_MS = inEdgeRuntime ? 16500 : 17500;
+    const UPSTREAM_TIMEOUT_MS = inEdgeRuntime ? 7500 : 8500;
+    const PROXY_BUDGET_MS = inEdgeRuntime ? 18500 : 24000;
     const MAX_PROXY_RANGE_BYTES = inEdgeRuntime
       ? 8 * 1024 * 1024
       : isVercelRuntime
@@ -594,6 +614,7 @@ export async function handleStreamVideoFetch(
     const BROWSER_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     const MEDIA_UA = "Lavf/60.16.100";
+    const VLC_UA = "VLC/3.0.20 LibVLC/3.0.20";
 
     const rawRange = (request.headers.get("range") || "").trim();
     let requestedStartOffset = 0;
@@ -637,7 +658,8 @@ export async function handleStreamVideoFetch(
       fetchedNonSocketUrls: Set<string>,
       retriedSocketForUrl: Set<string>,
       forceSocket = false,
-      hopSignal?: AbortSignal
+      hopSignal?: AbortSignal,
+      noKeepAlive = false
     ): Promise<{ response: Response; finalUrl: string; usedUrl: URL; usedSocket: boolean }> => {
       const edgeFetchAttempt = async (u: URL): Promise<{ response: Response; finalUrl: string }> => {
         const linked = createLinkedTimeoutSignal(hopSignal || parentAbort, UPSTREAM_TIMEOUT_MS);
@@ -671,7 +693,9 @@ export async function handleStreamVideoFetch(
       ): Promise<{ response: Response; finalUrl: string; usedSocket: boolean }> => {
         const effectiveSignal = hopSignal || parentAbort;
         if (!inEdgeRuntime && transport?.nodeFetchSingleHop) {
-          const r = await transport.nodeFetchSingleHop(u, reqMethod, reqHeaders, effectiveSignal, UPSTREAM_TIMEOUT_MS);
+          const r = await transport.nodeFetchSingleHop(u, reqMethod, reqHeaders, effectiveSignal, UPSTREAM_TIMEOUT_MS, {
+            noKeepAlive
+          });
           return { ...r, usedSocket: true };
         }
 
@@ -894,7 +918,14 @@ export async function handleStreamVideoFetch(
 
     const fetchWithRedirects = async (
       startUrl: string,
-      opts: { referer?: string | null; method?: string; range?: string | null; userAgent?: string; signal?: AbortSignal } = {}
+      opts: {
+        referer?: string | null;
+        method?: string;
+        range?: string | null;
+        userAgent?: string;
+        signal?: AbortSignal;
+        noKeepAlive?: boolean;
+      } = {}
     ): Promise<{ response: Response | null; finalUrl: string; blockedByWafAfterRedirect?: boolean }> => {
       let currentUrl = await assertSafeExternalUrl(startUrl, dnsLookup);
       let resp: Response | null = null;
@@ -943,7 +974,7 @@ export async function handleStreamVideoFetch(
             .join("; ");
         }
 
-        const hopResult = await fetchSingleHopWithSchemeFallback(
+        let hopResult = await fetchSingleHopWithSchemeFallback(
           currentUrl,
           reqMethod,
           reqHeaders,
@@ -951,8 +982,38 @@ export async function handleStreamVideoFetch(
           fetchedNonSocketUrls,
           retriedSocketForUrl,
           false,
-          effectiveAbort
+          effectiveAbort,
+          Boolean(opts.noKeepAlive)
         );
+        // Retry a post-redirect edge hop once with a fresh socket if upstream returned transient 500/502/503/504/429
+        if (
+          hop > 0 &&
+          (hopResult.response.status === 500 ||
+            hopResult.response.status === 502 ||
+            hopResult.response.status === 503 ||
+            hopResult.response.status === 504 ||
+            hopResult.response.status === 429) &&
+          Date.now() - requestStartMs + 1500 < PROXY_BUDGET_MS &&
+          !effectiveAbort?.aborted
+        ) {
+          try {
+            await hopResult.response.body?.cancel?.();
+          } catch {}
+          await new Promise((r) => setTimeout(r, 260));
+          if (!effectiveAbort?.aborted) {
+            hopResult = await fetchSingleHopWithSchemeFallback(
+              currentUrl,
+              reqMethod,
+              reqHeaders,
+              failedHttpsUrls,
+              fetchedNonSocketUrls,
+              retriedSocketForUrl,
+              true,
+              effectiveAbort,
+              true
+            );
+          }
+        }
         resp = hopResult.response;
         collectSetCookies(resp.headers);
         const effectiveHopUrl = hopResult.usedUrl;
@@ -1152,6 +1213,7 @@ export async function handleStreamVideoFetch(
       method?: string;
       range?: string | null;
       userAgent?: string;
+      noKeepAlive?: boolean;
     }> = [];
 
     const pushTargetPrimaryAttempts = () => {
@@ -1204,12 +1266,33 @@ export async function handleStreamVideoFetch(
     }
 
     if (!isAwnagk && !isFcoidok) {
+      if (!isRedetoons) {
+        // Try media player UAs (Lavf / VLC) early on IPTV & external VOD hosts before Referer spoofing
+        rawAttempts.push({
+          url: targetUrl,
+          referer: null,
+          method: isHeadRequest ? "HEAD" : "GET",
+          range: forwardedRange || null,
+          userAgent: MEDIA_UA,
+          noKeepAlive: true
+        });
+        rawAttempts.push({
+          url: targetUrl,
+          referer: null,
+          method: isHeadRequest ? "HEAD" : "GET",
+          range: forwardedRange || null,
+          userAgent: VLC_UA,
+          noKeepAlive: true
+        });
+      }
+
       rawAttempts.push({
         url: targetUrl,
         referer: isRedetoons ? "https://redetoons.cards/" : targetOrigin ? `${targetOrigin}/` : null,
         method: "GET",
         range: forwardedRange || null,
-        userAgent: BROWSER_UA
+        userAgent: BROWSER_UA,
+        noKeepAlive: true
       });
 
       if (isRedetoons) {
@@ -1220,28 +1303,8 @@ export async function handleStreamVideoFetch(
           range: forwardedRange || null,
           userAgent: BROWSER_UA
         });
-      }
-
-      rawAttempts.push({
-        url: targetUrl,
-        referer: null,
-        method: "GET",
-        range: forwardedRange || null,
-        userAgent: MEDIA_UA
-      });
-    }
-
-    if (altSchemeUrl) {
-      rawAttempts.push({
-        url: altSchemeUrl,
-        referer: null,
-        method: "GET",
-        range: forwardedRange || null,
-        userAgent: BROWSER_UA
-      });
-      if (!isAwnagk && !isFcoidok) {
         rawAttempts.push({
-          url: altSchemeUrl,
+          url: targetUrl,
           referer: null,
           method: "GET",
           range: forwardedRange || null,
@@ -1250,29 +1313,73 @@ export async function handleStreamVideoFetch(
       }
     }
 
+    if (altSchemeUrl) {
+      rawAttempts.push({
+        url: altSchemeUrl,
+        referer: null,
+        method: "GET",
+        range: forwardedRange || null,
+        userAgent: BROWSER_UA,
+        noKeepAlive: true
+      });
+      if (!isAwnagk && !isFcoidok) {
+        rawAttempts.push({
+          url: altSchemeUrl,
+          referer: null,
+          method: "GET",
+          range: forwardedRange || null,
+          userAgent: MEDIA_UA,
+          noKeepAlive: true
+        });
+      }
+    }
+
+    if (!isAwnagk && !isFcoidok && !isRedetoons) {
+      rawAttempts.push({
+        url: targetUrl,
+        referer: null,
+        method: "GET",
+        range: requestedStartOffset === 0 ? null : forwardedRange || null,
+        userAgent: VLC_UA,
+        noKeepAlive: true
+      });
+    }
+
     const cachedMirrorHint = getCachedMirrorHint(targetUrl);
 
     const seenKeys = new Set<string>();
     const filteredAttempts = rawAttempts.filter((a) => {
-      const k = `${a.url}|${a.referer || ""}|${a.method || "GET"}|${a.range || ""}|${a.userAgent || ""}`;
+      const k = `${a.url}|${a.referer || ""}|${a.method || "GET"}|${a.range || ""}|${a.userAgent || ""}|${a.noKeepAlive ? 1 : 0}`;
       if (seenKeys.has(k)) return false;
       seenKeys.add(k);
       return true;
     });
 
-    // If a working mirror was already verified recently for this exact URL, move it first for instant chunk delivery
+    // If a working mirror & UA were already verified recently for this exact URL, move that exact combo first
     const attempts = (() => {
       if (!cachedMirrorHint || isHeadRequest) return filteredAttempts;
-      const hintIdx = filteredAttempts.findIndex((a) => a.url === cachedMirrorHint.url);
+      let hintIdx = filteredAttempts.findIndex(
+        (a) =>
+          a.url === cachedMirrorHint.url &&
+          (a.userAgent || BROWSER_UA) === cachedMirrorHint.userAgent &&
+          (a.referer || null) === cachedMirrorHint.referer
+      );
+      if (hintIdx < 0) {
+        hintIdx = filteredAttempts.findIndex((a) => a.url === cachedMirrorHint.url);
+      }
       if (hintIdx <= 0) return filteredAttempts;
-      const hinted = { ...filteredAttempts[hintIdx] };
+      const hinted = {
+        ...filteredAttempts[hintIdx],
+        referer: cachedMirrorHint.referer,
+        userAgent: cachedMirrorHint.userAgent || filteredAttempts[hintIdx].userAgent
+      };
       return [hinted, ...filteredAttempts.slice(0, hintIdx), ...filteredAttempts.slice(hintIdx + 1)];
     })();
 
     let response: Response | null = null;
     let resolvedFinalUrl = targetUrl;
     let winningAttempt: (typeof attempts)[number] | null = null;
-    const unreachableAttemptUrls = new Set<string>();
+    const permanentUnreachableUrls = new Set<string>();
     let lastAttemptStatus = 0;
 
     const executeAttemptWithRangeFallback = async (
@@ -1286,7 +1393,7 @@ export async function handleStreamVideoFetch(
 
       if (
         candidate &&
-        candidate.status === 416 &&
+        (candidate.status === 416 || candidate.status === 500 || candidate.status === 501 || candidate.status === 400) &&
         wasRangeClamped &&
         attempt.range === forwardedRange &&
         rawRange &&
@@ -1298,6 +1405,7 @@ export async function handleStreamVideoFetch(
         const retryRes = await fetchWithRedirects(attempt.url, {
           ...attempt,
           range: rawRange,
+          noKeepAlive: true,
           signal: signalOverride
         });
         candidate = retryRes.response;
@@ -1305,13 +1413,19 @@ export async function handleStreamVideoFetch(
         blockedByWafAfterRedirect = retryRes.blockedByWafAfterRedirect;
       }
 
-      // Only drop Range header when upstream explicitly rejects Range (416 / 501 / 400) on offset 0
+      // Drop Range header when upstream rejects Range (416 / 501 / 400) or throws 500/502/503 (or 403 on small probe range) at offset 0
+      const isTinyProbeRange = Boolean(attempt.range && /^bytes=0-(?:0|31|63)$/i.test(attempt.range));
       if (
         candidate &&
         !isHeadRequest &&
         requestedStartOffset === 0 &&
         Boolean(attempt.range) &&
-        (candidate.status === 416 || candidate.status === 501 || candidate.status === 400)
+        (candidate.status === 416 ||
+          candidate.status === 501 ||
+          candidate.status === 400 ||
+          candidate.status === 500 ||
+          candidate.status === 502 ||
+          (candidate.status === 403 && isTinyProbeRange))
       ) {
         try {
           await candidate.body?.cancel?.();
@@ -1319,6 +1433,7 @@ export async function handleStreamVideoFetch(
         const unRangedRes = await fetchWithRedirects(attempt.url, {
           ...attempt,
           range: null,
+          noKeepAlive: true,
           signal: signalOverride
         });
         candidate = unRangedRes.response;
@@ -1454,9 +1569,8 @@ export async function handleStreamVideoFetch(
                   finishRace();
                   return;
                 }
-                unreachableAttemptUrls.add(attempt.url);
                 if (err?.skipHttpsUpgrade && altSchemeUrl && attempt.url === targetUrl) {
-                  unreachableAttemptUrls.add(altSchemeUrl);
+                  permanentUnreachableUrls.add(altSchemeUrl);
                 }
               }
               if (!isSecond && !a1Started && !winnerFound && !parentAbort?.aborted) {
@@ -1492,15 +1606,21 @@ export async function handleStreamVideoFetch(
       const attempt = attempts[i];
       if (parentAbort?.aborted) break;
       if (i > 0 && Date.now() - requestStartMs >= PROXY_BUDGET_MS) break;
-      if (unreachableAttemptUrls.has(attempt.url)) continue;
+      if (permanentUnreachableUrls.has(attempt.url)) continue;
 
       if (
         i > 0 &&
         attempt.url === attempts[i - 1]?.url &&
-        (lastAttemptStatus === 502 || lastAttemptStatus === 503 || lastAttemptStatus === 504) &&
-        Date.now() - requestStartMs + 450 < PROXY_BUDGET_MS
+        (lastAttemptStatus === 500 ||
+          lastAttemptStatus === 502 ||
+          lastAttemptStatus === 503 ||
+          lastAttemptStatus === 504 ||
+          lastAttemptStatus === 429 ||
+          lastAttemptStatus === 0) &&
+        Date.now() - requestStartMs + 550 < PROXY_BUDGET_MS
       ) {
-        await new Promise((r) => setTimeout(r, 350));
+        const delayMs = lastAttemptStatus === 500 || lastAttemptStatus === 429 ? 420 : 320;
+        await new Promise((r) => setTimeout(r, delayMs));
         if (parentAbort?.aborted) break;
       }
 
@@ -1519,9 +1639,9 @@ export async function handleStreamVideoFetch(
         if (/inválida|bloquead|credenciais|permitid|resolver/i.test(errMsg)) {
           throw attemptErr;
         }
-        unreachableAttemptUrls.add(attempt.url);
+        lastAttemptStatus = 0;
         if (attemptErr?.skipHttpsUpgrade && altSchemeUrl) {
-          unreachableAttemptUrls.add(altSchemeUrl);
+          permanentUnreachableUrls.add(altSchemeUrl);
         }
       }
     }
@@ -1618,6 +1738,7 @@ export async function handleStreamVideoFetch(
       upstreamType.includes("binary/octet-stream") ||
       upstreamType.includes("text/plain") ||
       upstreamType.includes("application/mp4") ||
+      upstreamType.includes("matroska") ||
       upstreamType.includes("force-download") ||
       !upstreamType.includes("/")
     ) {
@@ -1648,11 +1769,15 @@ export async function handleStreamVideoFetch(
     }
 
     if (responseLooksLikePlaylist && !rawRange) {
-      const rawText = await response.text();
-      const outText = rawText.trimStart().startsWith("#EXTM3U")
-        ? rewriteM3u8Manifest(rawText, resolvedFinalUrl)
-        : rawText;
-      return new Response(outText, { status: outStatus, headers: outHeaders });
+      try {
+        const rawText = await response.text();
+        const outText = rawText.trimStart().startsWith("#EXTM3U")
+          ? rewriteM3u8Manifest(rawText, resolvedFinalUrl)
+          : rawText;
+        return new Response(outText, { status: outStatus, headers: outHeaders });
+      } catch {
+        return jsonFetchResponse(502, { error: "Falha ao ler playlist M3U8 de origem." });
+      }
     }
 
     return new Response(response.body, { status: outStatus, headers: outHeaders });

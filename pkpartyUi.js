@@ -180,7 +180,8 @@ export function shouldPreferProxy(cleanUrl) {
   if (!cleanUrl) return false;
   if (cleanUrl.includes('/api/stream-video')) return true;
   if (/redetoons\.?|redetoon/i.test(cleanUrl)) return true;
-  if (/\.(?:m3u8|ts|flv)(\?|#|$)/i.test(cleanUrl)) return true;
+  if (/\.(?:m3u8|ts|flv|mkv)(\?|#|$)/i.test(cleanUrl)) return true;
+  if (/\/(?:movie|series|live)\//i.test(cleanUrl)) return true;
   if (/^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|$)/i.test(cleanUrl)) return true;
   try {
     const parsed = new URL(cleanUrl);
@@ -191,7 +192,7 @@ export function shouldPreferProxy(cleanUrl) {
       return Boolean(parsed.port && parsed.port !== '443');
     }
     if (parsed.protocol === 'http:') {
-      return Boolean(parsed.port && parsed.port !== '80');
+      return true;
     }
   } catch (_) {}
   return true;

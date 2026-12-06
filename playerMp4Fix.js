@@ -159,13 +159,14 @@ function markDirectHostPenalized(urlStr) {
 function getProxyStreamUrl(rawUrl, cacheBust = false) {
     const clean = String(rawUrl || '').trim();
     if (!clean) return '';
+    const bustToken = cacheBust === true ? `${Date.now()}` : cacheBust ? `${Date.now()}_${cacheBust}` : '';
     if (clean.includes('/api/stream-video')) {
-        const stripped = clean.replace(/[&?]_r=\d+/g, '');
-        if (!cacheBust) return stripped;
-        return stripped + (stripped.includes('?') ? '&' : '?') + `_r=${Date.now()}`;
+        const stripped = clean.replace(/[&?]_r=[^&]+/g, '');
+        if (!bustToken) return stripped;
+        return stripped + (stripped.includes('?') ? '&' : '?') + `_r=${bustToken}`;
     }
     const base = `/api/stream-video?url=${encodeURIComponent(clean)}`;
-    return cacheBust ? `${base}&_r=${Date.now()}` : base;
+    return bustToken ? `${base}&_r=${bustToken}` : base;
 }
 
 function getDirectHttpsFallbackUrl(cleanUrl) {
@@ -216,18 +217,32 @@ function getCrossHostHttpsFallbackUrl(cleanUrl) {
     return '';
 }
 
+function isLikelyIptvVodUrl(cleanUrl) {
+    return /\/(?:movie|series|live)\//i.test(cleanUrl) || /\.mkv(\?|#|$)/i.test(cleanUrl);
+}
+
 function getPreferredDirectHttpsUrl(cleanUrl) {
     if (!cleanUrl || cleanUrl.includes('/api/stream-video')) return '';
     if (/redetoons\.?|redetoon/i.test(cleanUrl)) return '';
-    if (/\.(?:m3u8|ts|flv)(\?|#|$)/i.test(cleanUrl)) return '';
-    return getCrossHostHttpsFallbackUrl(cleanUrl) || getDirectHttpsFallbackUrl(cleanUrl);
+    if (/\.(?:m3u8|ts|flv|mkv)(\?|#|$)/i.test(cleanUrl)) return '';
+    const crossHost = getCrossHostHttpsFallbackUrl(cleanUrl);
+    if (crossHost) return crossHost;
+    try {
+        const parsed = new URL(cleanUrl);
+        // Never attempt direct HTTPS on plain HTTP IPTV links (most IPTV panels don't support CORS/TLS on port 443)
+        if (parsed.protocol === 'http:') return '';
+        if (isLikelyIptvVodUrl(cleanUrl)) return '';
+    } catch (_) {
+        return '';
+    }
+    return getDirectHttpsFallbackUrl(cleanUrl);
 }
 
 function shouldPreferProxy(cleanUrl) {
     if (!cleanUrl) return false;
     if (cleanUrl.includes('/api/stream-video')) return true;
-    // Use server proxy first when the stream requires Referer/CORS rewriting, TS/HLS demuxing, raw IP/port bridging,
-    // or has no direct HTTPS mirror/endpoint.
+    // Use server proxy first when the stream is http:// (IPTV), requires Referer/CORS rewriting, TS/HLS/MKV handling,
+    // raw IP/port bridging, or has no verified direct HTTPS endpoint.
     if (!getPreferredDirectHttpsUrl(cleanUrl)) return true;
     return false;
 }
@@ -241,7 +256,8 @@ function buildSourceCandidates(cleanUrl) {
     const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
     const isAwnagk = /awnagk\.gviudclrb\.com/i.test(cleanUrl);
     const proxyUrl = getProxyStreamUrl(cleanUrl, false);
-    const proxyRetryUrl = getProxyStreamUrl(cleanUrl, true);
+    const proxyRetry1 = getProxyStreamUrl(cleanUrl, 1);
+    const proxyRetry2 = getProxyStreamUrl(cleanUrl, 2);
     const directHttpsUrl = getDirectHttpsFallbackUrl(cleanUrl);
     const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(cleanUrl);
     const alternateVodMirror = getAlternateVodMirrorUrl(cleanUrl);
@@ -252,13 +268,14 @@ function buildSourceCandidates(cleanUrl) {
         if (alternateVodMirror) {
             pushUnique(getProxyStreamUrl(alternateVodMirror, false));
         }
-        if (directHttpsUrl) {
-            pushUnique(directHttpsUrl);
-        }
+        pushUnique(proxyRetry1);
         if (crossHostHttpsUrl) {
             pushUnique(crossHostHttpsUrl);
         }
-        pushUnique(proxyRetryUrl);
+        if (directHttpsUrl && !isLikelyIptvVodUrl(cleanUrl)) {
+            pushUnique(directHttpsUrl);
+        }
+        pushUnique(proxyRetry2);
         if (!isHttpsPage && !isAwnagk) {
             pushUnique(cleanUrl);
         }
@@ -269,35 +286,43 @@ function buildSourceCandidates(cleanUrl) {
             pushUnique(getProxyStreamUrl(alternateVodMirror, false));
         }
         pushUnique(proxyUrl);
+        pushUnique(proxyRetry1);
         if (directHttpsUrl) {
             pushUnique(directHttpsUrl);
         }
         if (crossHostHttpsUrl) {
             pushUnique(crossHostHttpsUrl);
         }
-        if (directHttpsPreferred && directHttpsPreferred !== cleanUrl) {
-            pushUnique(getProxyStreamUrl(directHttpsPreferred, true));
-        } else {
-            pushUnique(proxyRetryUrl);
-        }
+        pushUnique(proxyRetry2);
     }
 
     return list;
 }
 
-async function probeStreamKind(probeUrl, timeoutMs = 3500) {
+async function probeStreamKind(probeUrl, timeoutMs = 4500) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        let res = await fetch(probeUrl, {
+        const target = probeUrl.includes('/api/stream-video') && !probeUrl.includes('_r=')
+            ? getProxyStreamUrl(probeUrl, 'probe')
+            : probeUrl;
+        let res = await fetch(target, {
             method: 'GET',
+            cache: 'no-store',
             headers: { Range: 'bytes=0-31' },
             signal: controller.signal
         });
-        if (res.status === 416 || res.status === 501) {
+        if (res.status === 416 || res.status === 501 || res.status >= 500) {
             try { await res.body?.cancel?.(); } catch (_) {}
-            res = await fetch(probeUrl, {
+            if (res.status >= 500) {
+                await new Promise((r) => setTimeout(r, 320));
+            }
+            const retryTarget = probeUrl.includes('/api/stream-video')
+                ? getProxyStreamUrl(probeUrl, 'probe2')
+                : probeUrl;
+            res = await fetch(retryTarget, {
                 method: 'GET',
+                cache: 'no-store',
                 signal: controller.signal
             });
         }
@@ -440,39 +465,91 @@ function showFallbackNotice(message, onRetry) {
 
 async function diagnoseStreamFailure(cleanUrl, mediaError = null) {
     if (!cleanUrl) {
-        return 'Este título está sem link de vídeo disponível no catálogo.';
+        return { ok: false, message: 'Este título está sem link de vídeo disponível no catálogo.' };
     }
     if (/\.ts(\?|#|$)/i.test(cleanUrl)) {
         const mpegts = await getMpegtsLib();
         if (!mpegts?.isSupported?.()) {
-            return 'Este vídeo está em formato .TS incompatível com este navegador.';
+            return { ok: false, message: 'Este vídeo está em formato .TS incompatível com este navegador.' };
         }
     }
     const errCode = Number(mediaError?.code || 0);
-    const probeList = [getProxyStreamUrl(cleanUrl, false)];
+    const probeList = [getProxyStreamUrl(cleanUrl, 'diag1')];
     const altMirror = getAlternateVodMirrorUrl(cleanUrl);
-    if (altMirror) probeList.push(getProxyStreamUrl(altMirror, false));
+    if (altMirror) probeList.push(getProxyStreamUrl(altMirror, 'diag_alt'));
 
     let lastStatus = 0;
     let sawHtml = false;
     for (const diagUrl of probeList) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 4500);
+        const timer = setTimeout(() => controller.abort(), 7000);
         try {
             let res = await fetch(diagUrl, {
                 method: 'GET',
+                cache: 'no-store',
                 headers: { Range: 'bytes=0-63' },
                 signal: controller.signal
             });
-            if (res.status === 416 || res.status === 501 || res.status === 404) {
+            if (res.status === 416 || res.status === 501 || res.status === 404 || res.status >= 500) {
                 try { await res.body?.cancel?.(); } catch (_) {}
-                res = await fetch(diagUrl, { method: 'HEAD', signal: controller.signal });
+                if (res.status >= 500) {
+                    await new Promise((r) => setTimeout(r, 450));
+                }
+                const cleanOrigForRetry = diagUrl === probeList[1] && altMirror ? altMirror : cleanUrl;
+                res = await fetch(getProxyStreamUrl(cleanOrigForRetry, 'diag2'), {
+                    method: 'GET',
+                    cache: 'no-store',
+                    signal: controller.signal
+                });
+                if (res.status === 416 || res.status === 501 || res.status === 404) {
+                    try { await res.body?.cancel?.(); } catch (_) {}
+                    res = await fetch(getProxyStreamUrl(cleanOrigForRetry, 'diag3'), {
+                        method: 'HEAD',
+                        cache: 'no-store',
+                        signal: controller.signal
+                    });
+                }
             }
             const ctype = (res.headers.get('content-type') || '').toLowerCase();
             if (res.ok && !ctype.includes('text/html')) {
-                try { await res.body?.cancel?.(); } catch (_) {}
-                lastStatus = res.status;
-                break;
+                let detectedKind = 'native';
+                if (ctype.includes('mp2t')) detectedKind = 'mpegts';
+                else if (ctype.includes('x-flv')) detectedKind = 'flv';
+                else if (ctype.includes('mpegurl') || ctype.includes('m3u8')) detectedKind = 'hls';
+                if (res.body && typeof res.body.getReader === 'function') {
+                    const reader = res.body.getReader();
+                    try {
+                        const { value } = await reader.read();
+                        if (value && value.byteLength > 0) {
+                            if (value[0] === 0x47) detectedKind = 'mpegts';
+                            else if (value.byteLength >= 3 && value[0] === 0x46 && value[1] === 0x4c && value[2] === 0x56) detectedKind = 'flv';
+                            else if (
+                                value.byteLength >= 7 &&
+                                value[0] === 0x23 &&
+                                value[1] === 0x45 &&
+                                value[2] === 0x58 &&
+                                value[3] === 0x54 &&
+                                value[4] === 0x4d &&
+                                value[5] === 0x33 &&
+                                value[6] === 0x55
+                            ) {
+                                detectedKind = 'hls';
+                            }
+                        }
+                    } catch (_) {
+                    } finally {
+                        reader.cancel().catch(() => {});
+                    }
+                } else {
+                    try { await res.body?.cancel?.(); } catch (_) {}
+                }
+                const recoveredBase = diagUrl === probeList[1] && altMirror ? altMirror : cleanUrl;
+                return {
+                    ok: true,
+                    kind: detectedKind,
+                    url: getProxyStreamUrl(recoveredBase, 'rec'),
+                    message: ''
+                };
             }
             lastStatus = res.status;
             if (ctype.includes('text/html')) sawHtml = true;
@@ -485,18 +562,27 @@ async function diagnoseStreamFailure(cleanUrl, mediaError = null) {
     }
 
     if (sawHtml || lastStatus === 403 || lastStatus === 401 || /redetoons\.?|redetoon/i.test(cleanUrl)) {
-        return 'O servidor externo deste vídeo bloqueou ou removeu o acesso no momento. Tente outro título!';
+        return {
+            ok: false,
+            message: 'O servidor externo deste vídeo bloqueou ou removeu o acesso no momento. Tente outro título!'
+        };
     }
     if (lastStatus >= 500 || lastStatus === 404 || lastStatus === 410) {
-        return `Este vídeo está temporariamente fora do ar no servidor (${lastStatus}). Tente outro título!`;
+        return {
+            ok: false,
+            message: `Este vídeo está temporariamente fora do ar no servidor (${lastStatus}). Tente outro título!`
+        };
     }
     if (errCode === 3) {
-        return 'Erro ao decodificar este vídeo no navegador. Tente outro título!';
+        return { ok: false, message: 'Erro ao decodificar este vídeo no navegador. Tente outro título!' };
     }
     if (errCode === 4) {
-        return 'Formato de vídeo não suportado ou link indisponível neste navegador.';
+        return { ok: false, message: 'Formato de vídeo não suportado ou link indisponível neste navegador.' };
     }
-    return 'Não foi possível reproduzir este vídeo no momento. Tente novamente ou escolha outro título!';
+    return {
+        ok: false,
+        message: 'Não foi possível reproduzir este vídeo no momento. Tente novamente ou escolha outro título!'
+    };
 }
 
 export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
@@ -548,6 +634,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     let currentNativeSrc = '';
     let advancingCandidate = false;
     let resumeTimeSec = 0;
+    let autoRecoveredOnce = false;
 
     const getBufferedEnd = (v) => {
         try {
@@ -682,8 +769,16 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
 
     const reportTotalFailure = async (mediaErr = null) => {
         if (seq !== playerLoadSeq) return;
-        const diagMsg = await diagnoseStreamFailure(cleanUrl, mediaErr);
+        const diag = await diagnoseStreamFailure(cleanUrl, mediaErr);
         if (seq !== playerLoadSeq) return;
+        if (diag.ok && diag.url && !autoRecoveredOnce) {
+            autoRecoveredOnce = true;
+            if (diag.kind === 'hls' && (await mountHls(diag.url))) return;
+            if ((diag.kind === 'mpegts' || diag.kind === 'flv') && (await startMpegts(diag.kind, diag.url))) return;
+            mountNativeUrl(diag.url);
+            return;
+        }
+        const diagMsg = diag.message || 'Não foi possível reproduzir este vídeo no momento. Tente novamente ou escolha outro título!';
         hideSpinner();
         setPlayIcon();
         if (typeof showToast === 'function') showToast(diagMsg);
@@ -730,15 +825,22 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         try {
             videoEl.pause();
             videoEl.removeAttribute('src');
+            videoEl.load();
         } catch (_) {}
         showSpinner();
         let hlsMediaRecoverTried = false;
-        let hlsNetRecoverTried = false;
+        let hlsNetRecoverCount = 0;
         activeHls = new Hls({
             enableWorker: false,
             lowLatencyMode: false,
             manifestLoadingTimeOut: 15000,
-            levelLoadingTimeOut: 15000
+            levelLoadingTimeOut: 15000,
+            manifestLoadingMaxRetry: 4,
+            manifestLoadingRetryDelay: 700,
+            levelLoadingMaxRetry: 4,
+            levelLoadingRetryDelay: 700,
+            fragLoadingMaxRetry: 4,
+            fragLoadingRetryDelay: 700
         });
         activeHls.loadSource(hlsSrc);
         activeHls.attachMedia(videoEl);
@@ -757,16 +859,23 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                     return;
                 } catch (_) {}
             }
-            if (data.type === Hls.ErrorTypes?.NETWORK_ERROR && !hlsNetRecoverTried && activeHls) {
-                hlsNetRecoverTried = true;
-                try {
-                    activeHls.startLoad();
-                    return;
-                } catch (_) {}
+            if (data.type === Hls.ErrorTypes?.NETWORK_ERROR && hlsNetRecoverCount < 2 && activeHls) {
+                hlsNetRecoverCount += 1;
+                setTimeout(() => {
+                    if (seq !== playerLoadSeq || !activeHls) return;
+                    try {
+                        activeHls.startLoad();
+                    } catch (_) {}
+                }, hlsNetRecoverCount * 450);
+                return;
             }
             if (candidateIdx + 1 < candidates.length) {
                 candidateIdx += 1;
-                mountHls(candidates[candidateIdx]);
+                const nextHlsSrc = candidates[candidateIdx];
+                setTimeout(() => {
+                    if (seq !== playerLoadSeq) return;
+                    mountHls(nextHlsSrc);
+                }, 450);
             } else {
                 destroyExtraPlayers();
                 reportTotalFailure(videoEl.error);
@@ -784,6 +893,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         try {
             videoEl.pause();
             videoEl.removeAttribute('src');
+            videoEl.load();
         } catch (_) {}
         const proxyTsUrl = tsUrlOverride || getProxyStreamUrl(cleanUrl, false);
         const altProxyTsUrl = alternateVodMirror ? getProxyStreamUrl(alternateVodMirror, false) : '';
@@ -804,6 +914,12 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             const onTsErr = async () => {
                 if (activeMpegts !== player || seq !== playerLoadSeq) return;
                 destroyExtraPlayers();
+                if (!proxyTsUrl.includes('_r=')) {
+                    await new Promise((r) => setTimeout(r, 550));
+                    if (seq !== playerLoadSeq) return;
+                    const ok = await startMpegts(kind, getProxyStreamUrl(cleanUrl, 1));
+                    if (ok || seq !== playerLoadSeq) return;
+                }
                 if (altProxyTsUrl && proxyTsUrl !== altProxyTsUrl) {
                     const ok = await startMpegts(kind, altProxyTsUrl);
                     if (ok || seq !== playerLoadSeq) return;
@@ -841,7 +957,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         tryAutoplayWithMutedFallback();
     };
 
-    const tryProbeAndMountStream = async (targetUrl, timeoutMs = 3500) => {
+    const tryProbeAndMountStream = async (targetUrl, timeoutMs = 4500) => {
         if (!targetUrl || probedUrls.has(targetUrl)) return false;
         probedUrls.add(targetUrl);
         const kind = await probeStreamKind(targetUrl, timeoutMs);
@@ -866,6 +982,13 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             if (failingUrl && !failingUrl.includes('/api/stream-video')) {
                 markDirectHostPenalized(failingUrl);
             }
+            // Abort current failing connection cleanly so single-connection IPTV panels release the slot before next candidate
+            currentNativeSrc = '';
+            try {
+                videoEl.pause();
+                videoEl.removeAttribute('src');
+                videoEl.load();
+            } catch (_) {}
             const hasMoreCandidates = candidateIdx + 1 < candidates.length;
 
             // Only probe same-origin /api/stream-video URLs so external non-CORS CDNs don't waste ~1.8s on CORS errors
@@ -873,24 +996,31 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                 !fromWatchdog &&
                 failingUrl.includes('/api/stream-video') &&
                 !failingUrl.includes('_r=') &&
-                (errCode === 3 || (errCode === 4 && (!hasMoreCandidates || candidateIdx === 0)));
+                errCode === 3;
 
             if (shouldProbeFailing) {
-                const probeTimeout = errCode === 3 || !hasMoreCandidates ? 3500 : 1800;
+                const probeTimeout = !hasMoreCandidates ? 4500 : 2500;
                 if (await tryProbeAndMountStream(failingUrl, probeTimeout)) return;
             }
             if (seq !== playerLoadSeq) return;
 
             if (candidateIdx + 1 < candidates.length) {
                 candidateIdx += 1;
-                mountNativeUrl(candidates[candidateIdx]);
+                const nextUrl = candidates[candidateIdx];
+                if (nextUrl.includes('_r=')) {
+                    showSpinner();
+                    const backoffMs = nextUrl.includes('_2') ? 1050 : 550;
+                    await new Promise((r) => setTimeout(r, backoffMs));
+                    if (seq !== playerLoadSeq) return;
+                }
+                mountNativeUrl(nextUrl);
                 return;
             }
 
             if (fromWatchdog || errCode === 0) {
-                if (await tryProbeAndMountStream(getProxyStreamUrl(cleanUrl, false), 2500)) return;
-                if (alternateVodMirror && (await tryProbeAndMountStream(getProxyStreamUrl(alternateVodMirror, false), 2500))) return;
-                if (directStreamFallback && directStreamFallback.includes('/api/stream-video') && (await tryProbeAndMountStream(directStreamFallback, 2500))) return;
+                if (await tryProbeAndMountStream(getProxyStreamUrl(cleanUrl, 'p1'), 3500)) return;
+                if (alternateVodMirror && (await tryProbeAndMountStream(getProxyStreamUrl(alternateVodMirror, 'p2'), 3500))) return;
+                if (directStreamFallback && directStreamFallback.includes('/api/stream-video') && (await tryProbeAndMountStream(directStreamFallback, 3500))) return;
             }
             if (!probedUrls.has('__resolved_https_redirect__')) {
                 probedUrls.add('__resolved_https_redirect__');
@@ -899,7 +1029,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                     if (resolveRes.ok) {
                         const resolveData = await resolveRes.json();
                         const resolvedHttps = resolveData?.httpsUrl;
-                        if (resolvedHttps && !candidates.includes(resolvedHttps)) {
+                        if (resolvedHttps && !candidates.includes(resolvedHttps) && !isLikelyIptvVodUrl(cleanUrl)) {
                             candidates.push(resolvedHttps);
                             candidateIdx = candidates.length - 1;
                             mountNativeUrl(resolvedHttps);

@@ -83,13 +83,20 @@ async function nodeDnsLookup(host: string): Promise<string[]> {
   return Array.isArray(records) ? records.map((r) => r.address).filter(Boolean) : [];
 }
 
+function isTransientSocketError(err: any): boolean {
+  const combined = `${err?.code || ""} ${err?.cause?.code || ""} ${err?.message || ""} ${err?.cause?.message || ""}`;
+  return /(ECONNRESET|EPIPE|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ERR_HTTP_|HPE_|socket hang up|premature|timeout)/i.test(
+    combined
+  );
+}
+
 function nodeRequestSingleAttempt(
   target: URL,
   method: string,
   reqHeaders: Record<string, string>,
   parentAbort: AbortSignal | undefined,
   timeoutMs: number,
-  opts: { useLegacyTls?: boolean; forceIpv4?: boolean } = {}
+  opts: { useLegacyTls?: boolean; forceIpv4?: boolean; noKeepAlive?: boolean } = {}
 ): Promise<{ response: Response; finalUrl: string }> {
   return new Promise((resolve, reject) => {
     if (parentAbort?.aborted) {
@@ -104,6 +111,7 @@ function nodeRequestSingleAttempt(
     const mod = isHttps ? https : http;
     let settled = false;
     let socketConnected = false;
+    let reusedKeepAlive = false;
     let upstreamReq: http.ClientRequest | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -137,6 +145,7 @@ function nodeRequestSingleAttempt(
         cleanupConnect();
         const timeoutErr: any = new Error(socketConnected ? "Upstream socket timeout" : "Upstream connect timeout");
         timeoutErr.socketConnected = socketConnected;
+        timeoutErr.reusedKeepAlive = reusedKeepAlive;
         try {
           upstreamReq?.destroy(timeoutErr);
         } catch {}
@@ -144,18 +153,24 @@ function nodeRequestSingleAttempt(
       }
     }, timeoutMs);
 
-    const agent = isWorkers
-      ? false
-      : isHttps
-        ? opts.useLegacyTls
-          ? getLegacyInsecureHttpsAgent()
-          : getInsecureHttpsAgent()
-        : getHttpAgent();
+    const agent =
+      isWorkers || opts.noKeepAlive
+        ? false
+        : isHttps
+          ? opts.useLegacyTls
+            ? getLegacyInsecureHttpsAgent()
+            : getInsecureHttpsAgent()
+          : getHttpAgent();
+
+    const finalHeaders: Record<string, string> = { ...reqHeaders };
+    if (opts.noKeepAlive && !finalHeaders["Connection"] && !finalHeaders["connection"]) {
+      finalHeaders["Connection"] = "close";
+    }
 
     const hostname = target.hostname.replace(/^\[|\]$/g, "");
     const requestOptions: https.RequestOptions = {
       method,
-      headers: reqHeaders,
+      headers: finalHeaders,
       insecureHTTPParser: true,
       agent,
       ...(opts.forceIpv4 ? { family: 4 } : {}),
@@ -293,6 +308,9 @@ function nodeRequestSingleAttempt(
     upstreamReq.on("socket", (sock) => {
       if (!sock.connecting) {
         socketConnected = true;
+        if (!opts.noKeepAlive) {
+          reusedKeepAlive = true;
+        }
       } else {
         const markEvent = isHttps ? "secureConnect" : "connect";
         sock.once(markEvent, () => {
@@ -307,6 +325,7 @@ function nodeRequestSingleAttempt(
         cleanupConnect();
         const timeoutErr: any = new Error("Upstream socket timeout");
         timeoutErr.socketConnected = socketConnected;
+        timeoutErr.reusedKeepAlive = reusedKeepAlive;
         try {
           upstreamReq?.destroy(timeoutErr);
         } catch {}
@@ -316,8 +335,9 @@ function nodeRequestSingleAttempt(
 
     upstreamReq.on("error", (err: any) => {
       cleanupConnect();
-      if (err && typeof err === "object" && socketConnected) {
-        err.socketConnected = true;
+      if (err && typeof err === "object") {
+        if (socketConnected) err.socketConnected = true;
+        if (reusedKeepAlive) err.reusedKeepAlive = true;
       }
       if (!settled) {
         settled = true;
@@ -334,22 +354,26 @@ async function nodeFetchSingleHop(
   method: string,
   reqHeaders: Record<string, string>,
   parentAbort: AbortSignal | undefined,
-  timeoutMs: number
+  timeoutMs: number,
+  opts: { noKeepAlive?: boolean } = {}
 ): Promise<{ response: Response; finalUrl: string }> {
   const hopStartMs = Date.now();
   const hostname = target.hostname.replace(/^\[|\]$/g, "");
   const isIpLiteral = net.isIP(hostname) !== 0;
-  const primaryTimeoutMs = Math.min(timeoutMs, 5200);
+  const primaryTimeoutMs = Math.min(timeoutMs, 8500);
 
   try {
-    return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, primaryTimeoutMs);
+    return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, primaryTimeoutMs, {
+      noKeepAlive: opts.noKeepAlive
+    });
   } catch (err: any) {
     if (parentAbort?.aborted) throw err;
 
     if (target.protocol === "https:" && isTlsHandshakeError(err)) {
       try {
-        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 3500), {
-          useLegacyTls: true
+        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 5500), {
+          useLegacyTls: true,
+          noKeepAlive: true
         });
       } catch (legacyErr: any) {
         if (parentAbort?.aborted) throw legacyErr;
@@ -359,17 +383,41 @@ async function nodeFetchSingleHop(
 
     const code = String(err?.code || "");
     const msg = String(err?.message || "");
-    const isNetworkTimeout = /ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNRESET|ECONNREFUSED|timeout/i.test(`${code} ${msg}`);
+    const isTransient = isTransientSocketError(err);
 
-    // Retry with forced IPv4 only if TCP/TLS connection didn't succeed yet (skip redundant retry when already connected)
-    if (!isIpLiteral && !err?.socketConnected && isNetworkTimeout && Date.now() - hopStartMs < 5500) {
-      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 2600), {
+    // Retry immediately on a fresh non-keep-alive socket when a reused pooled socket fails or upstream resets early
+    if (
+      !opts.noKeepAlive &&
+      (err?.reusedKeepAlive || /ECONNRESET|EPIPE|HPE_|socket hang up|premature/i.test(`${code} ${msg}`)) &&
+      Date.now() - hopStartMs < 7500
+    ) {
+      try {
+        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 6500), {
+          useLegacyTls: target.protocol === "https:" && isTlsHandshakeError(err),
+          noKeepAlive: true
+        });
+      } catch (freshErr: any) {
+        if (parentAbort?.aborted) throw freshErr;
+        err = freshErr;
+      }
+    }
+
+    const codeAfter = String(err?.code || "");
+    const msgAfter = String(err?.message || "");
+    const isNetworkTimeout = /ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNRESET|ECONNREFUSED|timeout/i.test(
+      `${codeAfter} ${msgAfter}`
+    );
+
+    // Retry with forced IPv4 + fresh socket if initial TCP/TLS connect failed
+    if (!isIpLiteral && (!err?.socketConnected || err?.reusedKeepAlive) && (isNetworkTimeout || isTransient) && Date.now() - hopStartMs < 8500) {
+      return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 4500), {
         useLegacyTls: target.protocol === "https:",
-        forceIpv4: true
+        forceIpv4: true,
+        noKeepAlive: true
       });
     }
 
-    if (isIpLiteral && /ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|timeout/i.test(`${code} ${msg}`)) {
+    if (isIpLiteral && /ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|timeout/i.test(`${codeAfter} ${msgAfter}`)) {
       (err as any).skipHttpsUpgrade = true;
     }
 
@@ -461,22 +509,45 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
 
   try {
     const rawUrl = extractRawUrlFromRequest(req);
-    const fullPath =
+    const rawCandidatePath =
       (req as any).originalUrl ||
       req.url ||
       (rawUrl ? `/api/stream-video?url=${encodeURIComponent(rawUrl)}` : "/api/stream-video");
+    const safePath = rawCandidatePath.startsWith("/") ? rawCandidatePath : `/${rawCandidatePath}`;
     const reqHeaders = new Headers();
+    const SKIP_REQ_HEADERS = new Set([
+      "host",
+      "connection",
+      "keep-alive",
+      "transfer-encoding",
+      "upgrade",
+      "proxy-connection",
+      "content-length"
+    ]);
     for (const [k, v] of Object.entries(req.headers)) {
-      if (v === undefined) continue;
-      if (Array.isArray(v)) {
-        v.forEach((item) => reqHeaders.append(k, item));
-      } else {
-        reqHeaders.set(k, v);
-      }
+      if (v === undefined || SKIP_REQ_HEADERS.has(k.toLowerCase())) continue;
+      try {
+        if (Array.isArray(v)) {
+          v.forEach((item) => {
+            try {
+              reqHeaders.append(k, String(item));
+            } catch {}
+          });
+        } else {
+          reqHeaders.set(k, String(v));
+        }
+      } catch {}
     }
 
-    const webRequest = new Request(`http://localhost${fullPath.startsWith("/") ? fullPath : `/${fullPath}`}`, {
-      method: req.method || "GET",
+    let requestTargetUrl = `http://localhost${safePath}`;
+    try {
+      new URL(requestTargetUrl);
+    } catch {
+      requestTargetUrl = `http://localhost/api/stream-video?url=${encodeURIComponent(rawUrl)}`;
+    }
+
+    const webRequest = new Request(requestTargetUrl, {
+      method: req.method === "HEAD" ? "HEAD" : "GET",
       headers: reqHeaders,
       signal: abortController.signal
     });
