@@ -276,10 +276,10 @@
                             </span>
                         </label>
                         <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                            <input type="checkbox" id="iptvFetchTmdb" onchange="iptvUserTouchedTmdb = true" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+                            <input type="checkbox" id="iptvFetchTmdb" checked onchange="iptvUserTouchedTmdb = true" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
                             <span>
-                                <strong class="text-slate-200 block">Buscar ID e Gênero no TMDB</strong>
-                                <span class="text-[10px] text-slate-400">Opcional. Deixe desmarcado em listas gigantes (+10 mil) para enviar em segundos usando os dados do M3U.</span>
+                                <strong class="text-slate-200 block">Buscar ID e Gênero no TMDB (Rápido)</strong>
+                                <span class="text-[10px] text-slate-400">Busca deduplicada por título/série + cache local para máxima velocidade.</span>
                             </span>
                         </label>
                         <label class="flex items-start gap-2.5 cursor-pointer select-none">
@@ -290,27 +290,28 @@
                             </span>
                         </label>
                         <div>
-                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Itens já existentes na base</label>
+                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Itens já existentes no GitHub</label>
                             <select id="iptvDuplicateMode" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                                <option value="skip_existing" selected>Pular os que já estão no GitHub (Mais Rápido)</option>
                                 <option value="update_and_add">Atualizar link (player) e adicionar novos</option>
-                                <option value="add_only">Manter existentes e adicionar apenas novos</option>
+                                <option value="add_only">Verificar por lote e adicionar apenas novos</option>
                             </select>
                         </div>
                         <div>
-                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Tamanho do Lote (por sessão)</label>
+                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Salvar automaticamente a cada</label>
                             <select id="iptvBatchSize" onchange="refreshIptvSessionUi()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500">
-                                <option value="5000">5.000 itens por lote</option>
-                                <option value="10000" selected>10.000 itens por lote (Recomendado)</option>
+                                <option value="5000" selected>5.000 itens (Automático - Recomendado)</option>
+                                <option value="10000">10.000 itens por lote</option>
                                 <option value="25000">25.000 itens por lote</option>
                                 <option value="50000">50.000 itens por lote</option>
                                 <option value="0">Tudo de uma vez (listas pequenas)</option>
                             </select>
                         </div>
                         <div class="sm:col-span-2">
-                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Modo de Envio em Lotes</label>
+                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Modo de Envio</label>
                             <select id="iptvBatchExecution" onchange="refreshIptvSessionUi()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500">
-                                <option value="auto" selected>Contínuo: salvar todos os lotes de 10k em sequência automática</option>
-                                <option value="single">Por sessão: salvar 1 lote (10k) e pausar para você continuar depois</option>
+                                <option value="auto" selected>Contínuo: salvar a cada 5k automaticamente no GitHub sem fechar nada</option>
+                                <option value="single">Por sessão: salvar 1 lote e pausar para continuar depois</option>
                             </select>
                         </div>
                     </div>
@@ -318,7 +319,7 @@
                     <div id="iptvTurboNotice" class="hidden flex items-start gap-2.5 bg-sky-950/40 border border-sky-500/30 rounded-xl px-3.5 py-2.5 text-[11px] text-sky-200">
                         <i class="fas fa-bolt text-sky-400 mt-0.5 shrink-0"></i>
                         <div id="iptvTurboNoticeText">
-                            Modo Turbo ativo para lista grande: envio em lotes seguros para evitar erros de memória/string.
+                            Modo Turbo ativo: salva automaticamente no GitHub a cada 5.000 novos itens, pulando o que já existe.
                         </div>
                     </div>
 
@@ -334,14 +335,15 @@
                         </button>
                     </div>
 
-                    <div id="iptvProgressWrap" class="hidden space-y-2 bg-slate-950/80 border border-emerald-500/30 rounded-xl p-3.5">
-                        <div class="flex items-center justify-between text-xs">
-                            <span id="iptvProgressText" class="text-emerald-300 font-semibold">Preparando...</span>
-                            <span id="iptvProgressPct" class="text-slate-400 font-mono">0%</span>
+                    <div id="iptvProgressWrap" class="hidden space-y-2.5 bg-slate-950/85 border border-emerald-500/30 rounded-xl p-3.5">
+                        <div class="flex items-center justify-between text-xs gap-2">
+                            <span id="iptvProgressText" class="text-emerald-300 font-semibold truncate">Preparando...</span>
+                            <span id="iptvProgressPct" class="text-slate-400 font-mono shrink-0">0%</span>
                         </div>
                         <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
                             <div id="iptvProgressBar" class="bg-gradient-to-r from-emerald-500 to-teal-400 h-full w-0 transition-all duration-150"></div>
                         </div>
+                        <div id="iptvLiveLog" class="hidden max-h-36 overflow-y-auto bg-slate-900/80 border border-slate-800 rounded-lg p-2.5 space-y-1 text-[11px] font-mono"></div>
                         <div class="flex justify-end gap-2 pt-1">
                             <button type="button" id="iptvSkipTmdbBtn" onclick="skipTmdbAndContinueIptv()" class="hidden px-3 py-1.5 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold hover:bg-amber-600/30 transition cursor-pointer">
                                 Pular TMDB restante e salvar agora
@@ -4010,6 +4012,7 @@ s.textContent = '▼';
             }
             if (fileInput) fileInput.value = '';
             if (progressWrap) progressWrap.classList.add('hidden');
+            clearIptvLiveLog();
             if (turboNotice) turboNotice.classList.add('hidden');
             if (btnSubmit) btnSubmit.disabled = false;
             if (btnAnalyze) btnAnalyze.disabled = false;
@@ -4031,26 +4034,59 @@ s.textContent = '▼';
 
         function cleanIptvDisplayTitle(raw) {
             let s = String(raw || '').replace(/\uFEFF/g, '').trim();
-            s = s.replace(/^[+\-*•]+\s+/, '');
-            s = s.replace(/\[(?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional)\]/gi, '');
+            s = s.replace(/^[+\-*•|\s]+/, '');
+            s = s.replace(/\[[^\]]*(?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional|h264|h265|hevc|1080p|720p)[^\]]*\]/gi, '');
+            s = s.replace(/\((?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional|1080p|720p)\)/gi, '');
             return s.replace(/\s{2,}/g, ' ').trim();
         }
 
-        function extractTitleForTmdbSearch(displayTitle) {
+        function extractTitleForTmdbSearch(displayTitle, isSerieHint = false) {
             let s = cleanIptvDisplayTitle(displayTitle);
             let year = '';
-            const yMatch = s.match(/\(\s*((?:19|20)\d{2})\s*\)\s*$/);
-            if (yMatch) {
-                year = yMatch[1];
-                s = s.slice(0, yMatch.index).trim();
+            const yEndMatch = s.match(/\(\s*((?:19|20)\d{2})\s*\)\s*$/);
+            if (yEndMatch) {
+                year = yEndMatch[1];
+                s = s.slice(0, yEndMatch.index).trim();
             }
-            const epMatch = s.match(/^(.*?)\s+(?:[ST](\d{1,2})\s*E(\d{1,3})|(\d{1,2})x(\d{1,3}))(?:\b.*)?$/i);
             let seasonNum = null;
             let episodeNum = null;
+
+            const epMatch = s.match(/^(.*?)\s*(?:[-–:|]\s*)?(?:[ST](\d{1,2})\s*[-.\s]*E(\d{1,3})|(\d{1,2})x(\d{1,3}))(?:\b.*)?$/i);
+            const tempEpMatch = !epMatch ? s.match(/^(.*?)\s*(?:[-–:|]\s*)?(?:temporada|temp\.?)\s*(\d{1,2})\s*(?:epis[oó]dio|ep\.?)\s*(\d{1,3})(?:\b.*)?$/i) : null;
+            const epOnlyMatch = (!epMatch && !tempEpMatch) ? s.match(/^(.*?)\s*(?:[-–:|]\s*)?(?:epis[oó]dio|ep\.?)\s*(\d{1,3})(?:\b.*)?$/i) : null;
+
             if (epMatch) {
-                s = epMatch[1].replace(/[\-:]+$/, '').trim();
+                s = epMatch[1].replace(/[-–:|]+$/, '').trim();
                 seasonNum = parseInt(epMatch[2] || epMatch[4], 10);
                 episodeNum = parseInt(epMatch[3] || epMatch[5], 10);
+            } else if (tempEpMatch) {
+                s = tempEpMatch[1].replace(/[-–:|]+$/, '').trim();
+                seasonNum = parseInt(tempEpMatch[2], 10);
+                episodeNum = parseInt(tempEpMatch[3], 10);
+            } else if (epOnlyMatch) {
+                s = epOnlyMatch[1].replace(/[-–:|]+$/, '').trim();
+                seasonNum = 1;
+                episodeNum = parseInt(epOnlyMatch[2], 10);
+            } else if (isSerieHint) {
+                const trailEp = s.match(/^(.*?)\s*(?:[-–:|]\s*|\s+)(\d{1,3})$/);
+                if (trailEp && trailEp[1].trim().length >= 2) {
+                    const num = parseInt(trailEp[2], 10);
+                    if (num > 0 && num < 1900) {
+                        s = trailEp[1].trim();
+                        seasonNum = 1;
+                        episodeNum = num;
+                    }
+                }
+            }
+
+            if (!year) {
+                const yMidMatch = s.match(/\(\s*((?:19|20)\d{2})\s*\)\s*$/);
+                if (yMidMatch) {
+                    year = yMidMatch[1];
+                    s = s.slice(0, yMidMatch.index).trim();
+                }
+            } else {
+                s = s.replace(/\(\s*(?:19|20)\d{2}\s*\)\s*$/, '').trim();
             }
             return { searchTitle: s, year, seasonNum, episodeNum };
         }
@@ -4110,11 +4146,15 @@ s.textContent = '▼';
                 const RE_LIVE_URL = /\\/live\\/|\\.ts(?:[?#]|$)/i;
                 const RE_HTTP_LINE = /^https?:\\/\\/[^\\s"'<>]+$/i;
                 const RE_TMDB_SMALL = /^https?:\\/\\/image\\.tmdb\\.org\\/t\\/p\\/w(?:200|300|400)\\//i;
-                const RE_LEADING_MARKS = /^[+\\-*•]+\\s+/;
-                const RE_QUALITY_TAGS = /\\[(?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional)\\]/gi;
+                const RE_LEADING_MARKS = /^[+\\-*•|\\s]+/;
+                const RE_QUALITY_TAGS = /\\[[^\\]]*(?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional|h264|h265|hevc|1080p|720p)[^\\]]*\\]/gi;
+                const RE_PAREN_QUALITY = /\\((?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional|1080p|720p)\\)/gi;
                 const RE_YEAR_END = /\\(\\s*((?:19|20)\\d{2})\\s*\\)\\s*$/;
-                const RE_EPISODE = /^(.*?)\\s+(?:[ST](\\d{1,2})\\s*E(\\d{1,3})|(\\d{1,2})x(\\d{1,3}))(?:\\b.*)?$/i;
-                const RE_SERIES_HINT = /\\/series\\/|s[eé]ries?/i;
+                const RE_EPISODE = /^(.*?)\\s*(?:[-–:|]\\s*)?(?:[ST](\\d{1,2})\\s*[-.\\s]*E(\\d{1,3})|(\\d{1,2})x(\\d{1,3}))(?:\\b.*)?$/i;
+                const RE_TEMP_EP = /^(.*?)\\s*(?:[-–:|]\\s*)?(?:temporada|temp\\.?)\\s*(\\d{1,2})\\s*(?:epis[oó]dio|ep\\.?)\\s*(\\d{1,3})(?:\\b.*)?$/i;
+                const RE_EP_ONLY = /^(.*?)\\s*(?:[-–:|]\\s*)?(?:epis[oó]dio|ep\\.?)\\s*(\\d{1,3})(?:\\b.*)?$/i;
+                const RE_TRAIL_NUM = /^(.*?)\\s*(?:[-–:|]\\s*|\\s+)(\\d{1,3})$/;
+                const RE_SERIES_HINT = /\\/series\\/|s[eé]ries?|novelas?|doramas?|miniss[eé]ries?|temporada/i;
                 const CAT_MAP = {
                     'FILMES': 'Filmes',
                     'LANÇAMENTOS': 'Filmes',
@@ -4157,10 +4197,11 @@ s.textContent = '▼';
                     let s = String(raw || '').replace(/\\uFEFF/g, '').trim();
                     s = s.replace(RE_LEADING_MARKS, '');
                     s = s.replace(RE_QUALITY_TAGS, '');
+                    s = s.replace(RE_PAREN_QUALITY, '');
                     return s.replace(/\\s{2,}/g, ' ').trim();
                 }
 
-                function extractSearchMeta(displayTitle) {
+                function extractSearchMeta(displayTitle, isSerieHint) {
                     let s = cleanTitle(displayTitle);
                     let year = '';
                     const yMatch = s.match(RE_YEAR_END);
@@ -4168,13 +4209,44 @@ s.textContent = '▼';
                         year = yMatch[1];
                         s = s.slice(0, yMatch.index).trim();
                     }
-                    const epMatch = s.match(RE_EPISODE);
                     let seasonNum = null;
                     let episodeNum = null;
+                    const epMatch = s.match(RE_EPISODE);
+                    const tempEpMatch = !epMatch ? s.match(RE_TEMP_EP) : null;
+                    const epOnlyMatch = (!epMatch && !tempEpMatch) ? s.match(RE_EP_ONLY) : null;
+
                     if (epMatch) {
-                        s = epMatch[1].replace(/[\\-:]+$/, '').trim();
+                        s = epMatch[1].replace(/[-–:|]+$/, '').trim();
                         seasonNum = parseInt(epMatch[2] || epMatch[4], 10);
                         episodeNum = parseInt(epMatch[3] || epMatch[5], 10);
+                    } else if (tempEpMatch) {
+                        s = tempEpMatch[1].replace(/[-–:|]+$/, '').trim();
+                        seasonNum = parseInt(tempEpMatch[2], 10);
+                        episodeNum = parseInt(tempEpMatch[3], 10);
+                    } else if (epOnlyMatch) {
+                        s = epOnlyMatch[1].replace(/[-–:|]+$/, '').trim();
+                        seasonNum = 1;
+                        episodeNum = parseInt(epOnlyMatch[2], 10);
+                    } else if (isSerieHint) {
+                        const trail = s.match(RE_TRAIL_NUM);
+                        if (trail && trail[1].trim().length >= 2) {
+                            const num = parseInt(trail[2], 10);
+                            if (num > 0 && num < 1900) {
+                                s = trail[1].trim();
+                                seasonNum = 1;
+                                episodeNum = num;
+                            }
+                        }
+                    }
+
+                    if (!year) {
+                        const yMid = s.match(RE_YEAR_END);
+                        if (yMid) {
+                            year = yMid[1];
+                            s = s.slice(0, yMid.index).trim();
+                        }
+                    } else {
+                        s = s.replace(RE_YEAR_END, '').trim();
                     }
                     return { searchTitle: s, year, seasonNum, episodeNum };
                 }
@@ -4223,6 +4295,7 @@ s.textContent = '▼';
                     const skipLiveTs = payload.skipLiveTs !== false;
                     const entries = [];
                     const seenUrls = new Set();
+                    const seriesAutoEpCounter = new Map();
                     let skippedCount = 0;
                     let pendingExtinfLine = '';
 
@@ -4267,15 +4340,25 @@ s.textContent = '▼';
                             }
 
                             const rawDisplay = meta.rawTitle || decodedFile || 'Filme IPTV';
-                            const { searchTitle, year, seasonNum, episodeNum } = extractSearchMeta(rawDisplay);
+                            const isSerieHint = RE_SERIES_HINT.test(streamUrl) || RE_SERIES_HINT.test(meta.group || '');
+                            let { searchTitle, year, seasonNum, episodeNum } = extractSearchMeta(rawDisplay, isSerieHint);
                             const cleanNome = cleanTitle(rawDisplay).replace(RE_YEAR_END, '').trim() || searchTitle || 'Título IPTV';
-                            const isSerie = Boolean((seasonNum && episodeNum) || RE_SERIES_HINT.test(streamUrl) || RE_SERIES_HINT.test(meta.group || ''));
+                            const isSerie = Boolean((seasonNum && episodeNum) || isSerieHint);
+
+                            if (isSerie && (!seasonNum || !episodeNum)) {
+                                seasonNum = 1;
+                                const sKey = (searchTitle || cleanNome).toLowerCase();
+                                const nextEp = (seriesAutoEpCounter.get(sKey) || 0) + 1;
+                                seriesAutoEpCounter.set(sKey, nextEp);
+                                episodeNum = nextEp;
+                            }
+
                             const fallbackBaseId = 'iptv-' + hashHex((searchTitle || cleanNome).toLowerCase() + '|' + (isSerie ? 'tv' : 'movie') + '|' + year);
-                            const fallbackId = (isSerie && seasonNum && episodeNum)
+                            const fallbackId = isSerie
                                 ? (fallbackBaseId + '_S' + seasonNum + 'E' + episodeNum)
                                 : fallbackBaseId;
 
-                            const formattedSerieName = (isSerie && seasonNum && episodeNum)
+                            const formattedSerieName = isSerie
                                 ? ((searchTitle || cleanNome) + ' - T' + seasonNum + 'E' + episodeNum + ' - Episódio ' + episodeNum)
                                 : cleanNome;
 
@@ -4479,7 +4562,9 @@ s.textContent = '▼';
             const RE_TVG_LOGO = /tvg-logo=["']([^"']*)["']/i;
             const RE_GROUP_TITLE = /group-title=["']([^"']*)["']/i;
             const RE_LIVE_URL = /\/live\/|\.ts(?:[?#]|$)/i;
+            const RE_SERIES_HINT = /\/series\/|s[eé]ries?|novelas?|doramas?|miniss[eé]ries?|temporada/i;
             const seenUrls = new Set();
+            const seriesAutoEpCounter = new Map();
 
             let lineStart = 0;
             while (lineStart <= text.length) {
@@ -4538,15 +4623,25 @@ s.textContent = '▼';
                         try { decodedFile = decodeURIComponent(rawFileName); } catch (_) {}
                     }
                     const rawDisplay = meta.rawTitle || decodedFile || 'Filme IPTV';
-                    const { searchTitle, year, seasonNum, episodeNum } = extractTitleForTmdbSearch(rawDisplay);
+                    const isSerieHint = RE_SERIES_HINT.test(streamUrl) || RE_SERIES_HINT.test(meta.group || '');
+                    let { searchTitle, year, seasonNum, episodeNum } = extractTitleForTmdbSearch(rawDisplay, isSerieHint);
                     const cleanNome = cleanIptvDisplayTitle(rawDisplay).replace(/\(\s*(?:19|20)\d{2}\s*\)\s*$/, '').trim() || searchTitle || 'Título IPTV';
-                    const isSerie = Boolean((seasonNum && episodeNum) || /\/series\//i.test(streamUrl) || /s[eé]ries?/i.test(meta.group || ''));
+                    const isSerie = Boolean((seasonNum && episodeNum) || isSerieHint);
+
+                    if (isSerie && (!seasonNum || !episodeNum)) {
+                        seasonNum = 1;
+                        const sKey = (searchTitle || cleanNome).toLowerCase();
+                        const nextEp = (seriesAutoEpCounter.get(sKey) || 0) + 1;
+                        seriesAutoEpCounter.set(sKey, nextEp);
+                        episodeNum = nextEp;
+                    }
+
                     const fallbackBaseId = 'iptv-' + iptvHashHex((searchTitle || cleanNome).toLowerCase() + '|' + (isSerie ? 'tv' : 'movie') + '|' + year);
-                    const fallbackId = (isSerie && seasonNum && episodeNum)
+                    const fallbackId = isSerie
                         ? `${fallbackBaseId}_S${seasonNum}E${episodeNum}`
                         : fallbackBaseId;
 
-                    const formattedSerieName = (isSerie && seasonNum && episodeNum)
+                    const formattedSerieName = isSerie
                         ? `${searchTitle || cleanNome} - T${seasonNum}E${episodeNum} - Episódio ${episodeNum}`
                         : cleanNome;
 
@@ -4741,28 +4836,137 @@ s.textContent = '▼';
             return result.entries;
         }
 
+        const IPTV_TMDB_GENRE_MAP = {
+            28: "Ação", 12: "Aventura", 16: "Animação", 35: "Comédia", 80: "Crime",
+            99: "Documentário", 18: "Drama", 10751: "Família", 14: "Fantasia",
+            36: "História", 27: "Terror", 10402: "Música", 9648: "Mistério",
+            10749: "Romance", 878: "Ficção científica", 10770: "Cinema TV",
+            53: "Thriller", 10752: "Guerra", 37: "Faroeste"
+        };
+
         let iptvUserTouchedTmdb = false;
         let iptvUserTouchedRave = false;
         const _iptvTmdbInFlightMap = new Map();
         const _iptvTmdbSessionCache = new Map();
+        let _iptvTmdbIdbLoaded = false;
         const IPTV_SESSION_STORAGE_KEY = 'pk_iptv_batch_sessions_v1';
+        const IPTV_TMDB_IDB_NAME = 'pk_iptv_tmdb_cache_db';
+        const IPTV_TMDB_IDB_STORE = 'tmdb_entries';
+
+        function openIptvTmdbIdb() {
+            return new Promise((resolve) => {
+                if (typeof indexedDB === 'undefined') {
+                    resolve(null);
+                    return;
+                }
+                try {
+                    const req = indexedDB.open(IPTV_TMDB_IDB_NAME, 1);
+                    req.onupgradeneeded = (ev) => {
+                        const db = ev.target.result;
+                        if (!db.objectStoreNames.contains(IPTV_TMDB_IDB_STORE)) {
+                            db.createObjectStore(IPTV_TMDB_IDB_STORE, { keyPath: 'k' });
+                        }
+                    };
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => resolve(null);
+                } catch (_) {
+                    resolve(null);
+                }
+            });
+        }
+
+        async function loadIptvTmdbIdbCacheIntoMemory() {
+            if (_iptvTmdbIdbLoaded) return;
+            _iptvTmdbIdbLoaded = true;
+            const db = await openIptvTmdbIdb();
+            if (!db) return;
+            await new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(IPTV_TMDB_IDB_STORE, 'readonly');
+                    const store = tx.objectStore(IPTV_TMDB_IDB_STORE);
+                    const req = store.getAll();
+                    req.onsuccess = () => {
+                        const rows = req.result || [];
+                        for (let i = 0; i < rows.length; i++) {
+                            if (rows[i] && rows[i].k) {
+                                _iptvTmdbSessionCache.set(rows[i].k, rows[i].v || null);
+                            }
+                        }
+                        resolve();
+                    };
+                    req.onerror = () => resolve();
+                } catch (_) {
+                    resolve();
+                }
+            });
+        }
+
+        async function persistIptvTmdbCacheRows(newItems) {
+            if (!newItems || newItems.length === 0) return;
+            const db = await openIptvTmdbIdb();
+            if (!db) return;
+            await new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(IPTV_TMDB_IDB_STORE, 'readwrite');
+                    const store = tx.objectStore(IPTV_TMDB_IDB_STORE);
+                    for (let i = 0; i < newItems.length; i++) {
+                        store.put(newItems[i]);
+                    }
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => resolve();
+                } catch (_) {
+                    resolve();
+                }
+            });
+        }
+
+        function appendIptvLiveLog(msg, type = 'info') {
+            const box = document.getElementById('iptvLiveLog');
+            if (!box) return;
+            box.classList.remove('hidden');
+            const p = document.createElement('p');
+            if (type === 'success') {
+                p.className = 'text-emerald-300 font-semibold';
+            } else if (type === 'error') {
+                p.className = 'text-rose-400 font-semibold';
+            } else if (type === 'warn') {
+                p.className = 'text-amber-300';
+            } else {
+                p.className = 'text-slate-300';
+            }
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const ss = String(now.getSeconds()).padStart(2, '0');
+            p.textContent = `[${hh}:${mm}:${ss}] ${msg}`;
+            box.appendChild(p);
+            while (box.children.length > 60) {
+                box.removeChild(box.firstChild);
+            }
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function clearIptvLiveLog() {
+            const box = document.getElementById('iptvLiveLog');
+            if (!box) return;
+            box.innerHTML = '';
+            box.classList.add('hidden');
+        }
 
         function applyIptvTurboDefaultsIfNeeded(entryCount) {
             const turboNotice = document.getElementById('iptvTurboNotice');
             const turboText = document.getElementById('iptvTurboNoticeText');
-            const tmdbEl = document.getElementById('iptvFetchTmdb');
             const raveEl = document.getElementById('iptvIncludeRave');
             const batchSizeEl = document.getElementById('iptvBatchSize');
 
             if (entryCount >= 2500) {
-                if (tmdbEl && !iptvUserTouchedTmdb) tmdbEl.checked = false;
                 if (raveEl && !iptvUserTouchedRave) raveEl.checked = false;
-                if (batchSizeEl && batchSizeEl.value === '0') batchSizeEl.value = '10000';
+                if (batchSizeEl && batchSizeEl.value === '0') batchSizeEl.value = '5000';
                 if (turboNotice) turboNotice.classList.remove('hidden');
                 if (turboText) {
-                    const batchVal = batchSizeEl ? Number(batchSizeEl.value || 10000) : 10000;
+                    const batchVal = batchSizeEl ? Number(batchSizeEl.value || 5000) : 5000;
                     const lotes = batchVal > 0 ? Math.ceil(entryCount / batchVal) : 1;
-                    turboText.textContent = `Modo Turbo ativo (${entryCount.toLocaleString('pt-BR')} itens): dividido em ${lotes.toLocaleString('pt-BR')} lotes de ${(batchVal || entryCount).toLocaleString('pt-BR')} com streaming direto para evitar erro de string e travamento.`;
+                    turboText.textContent = `Modo Automático ativo (${entryCount.toLocaleString('pt-BR')} itens): pula itens já salvos no GitHub, usa TMDB deduplicado com cache e salva em ${lotes.toLocaleString('pt-BR')} lotes de ${(batchVal || entryCount).toLocaleString('pt-BR')} sem abrir modais.`;
                 }
             } else {
                 if (turboNotice) turboNotice.classList.add('hidden');
@@ -4807,7 +5011,6 @@ s.textContent = '▼';
                 const all = readAllIptvBatchSessions();
                 const key = getIptvSessionKey(repo, path, fingerprint);
                 all[key] = { ...data, updatedAt: Date.now() };
-                // Mantém apenas as 10 sessões mais recentes para não lotar localStorage
                 const entries = Object.entries(all).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0)).slice(0, 10);
                 localStorage.setItem(IPTV_SESSION_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
             } catch (_) {}
@@ -4827,7 +5030,11 @@ s.textContent = '▼';
             const textEl = document.getElementById('iptvSessionText');
             const btnLabel = document.getElementById('btnIptvSubmitLabel');
             const batchSizeEl = document.getElementById('iptvBatchSize');
-            const batchSize = batchSizeEl ? Number(batchSizeEl.value || 10000) : 10000;
+            const batchSize = batchSizeEl ? Number(batchSizeEl.value || 5000) : 5000;
+
+            if (parsedIptvEntries && parsedIptvEntries.length >= 2500) {
+                applyIptvTurboDefaultsIfNeeded(parsedIptvEntries.length);
+            }
 
             if (!parsedIptvEntries || parsedIptvEntries.length === 0) {
                 if (box) box.classList.add('hidden');
@@ -4871,15 +5078,40 @@ s.textContent = '▼';
             }
         }
 
-        async function lookupTmdbForIptvEntry(entry, cacheMap) {
+        function buildIptvTmdbCacheKey(entry) {
             const type = entry.isSerie ? 'tv' : 'movie';
-            const cacheKey = `${type}|${entry.searchTitle.toLowerCase()}|${entry.year || ''}`;
+            const norm = String(entry.searchTitle || entry.nome || '').toLowerCase().trim();
+            return `${type}|${norm}|${entry.year || ''}`;
+        }
+
+        function buildIptvTmdbNoYearKey(entry) {
+            const type = entry.isSerie ? 'tv' : 'movie';
+            const norm = String(entry.searchTitle || entry.nome || '').toLowerCase().trim();
+            return `${type}|${norm}|`;
+        }
+
+        async function lookupTmdbForIptvEntry(entry, cacheMap, pendingPersist = null) {
+            const cacheKey = buildIptvTmdbCacheKey(entry);
+            const noYearKey = buildIptvTmdbNoYearKey(entry);
             if (cacheMap.has(cacheKey)) {
                 return cacheMap.get(cacheKey);
+            }
+            if (entry.isSerie && entry.year && cacheMap.has(noYearKey)) {
+                const cachedNoYear = cacheMap.get(noYearKey);
+                if (cachedNoYear) {
+                    cacheMap.set(cacheKey, cachedNoYear);
+                    return cachedNoYear;
+                }
             }
             if (_iptvTmdbInFlightMap.has(cacheKey)) {
                 return await _iptvTmdbInFlightMap.get(cacheKey);
             }
+            if (entry.isSerie && _iptvTmdbInFlightMap.has(noYearKey)) {
+                return await _iptvTmdbInFlightMap.get(noYearKey);
+            }
+
+            const type = entry.isSerie ? 'tv' : 'movie';
+            const flightKey = entry.isSerie ? noYearKey : cacheKey;
 
             const promise = (async () => {
                 const doSearch = async (useYear, attempt = 0) => {
@@ -4890,9 +5122,9 @@ s.textContent = '▼';
                     const res = await fetch(url, {
                         headers: { 'Authorization': `Bearer ${TMDB_TOKEN}`, 'Content-Type': 'application/json' }
                     });
-                    if (res.status === 429 && attempt < 3) {
+                    if (res.status === 429 && attempt < 4) {
                         const retryAfter = parseInt(res.headers.get('Retry-After') || '1', 10);
-                        await new Promise(r => setTimeout(r, Math.max(800, retryAfter * 1000)));
+                        await new Promise(r => setTimeout(r, Math.max(700, retryAfter * 1000)));
                         return await doSearch(useYear, attempt + 1);
                     }
                     if (!res.ok) return null;
@@ -4908,23 +5140,30 @@ s.textContent = '▼';
                 let resolved = null;
                 if (best && best.id) {
                     const genreId = Array.isArray(best.genre_ids) && best.genre_ids.length > 0 ? best.genre_ids[0] : 0;
-                    const genreName = entry.isSerie ? 'Séries' : await getGenre(genreId);
+                    const genreName = entry.isSerie ? 'Séries' : (IPTV_TMDB_GENRE_MAP[genreId] || 'Geral');
                     resolved = {
                         tmdbId: String(best.id),
                         title: best.title || best.name || entry.searchTitle,
-                        capa: best.poster_path ? `https://image.tmdb.org/t/p/w500${best.poster_path}` : entry.capa,
+                        capa: best.poster_path ? `https://image.tmdb.org/t/p/w500${best.poster_path}` : '',
                         categoria: genreName && genreName !== 'Geral' ? genreName : entry.categoria,
                         releaseDate: best.release_date || best.first_air_date || (entry.year ? `${entry.year}-01-01` : '2025-01-01')
                     };
                 }
                 cacheMap.set(cacheKey, resolved);
+                if (pendingPersist) pendingPersist.push({ k: cacheKey, v: resolved });
+                if (entry.isSerie && resolved) {
+                    cacheMap.set(noYearKey, resolved);
+                    if (pendingPersist) pendingPersist.push({ k: noYearKey, v: resolved });
+                }
                 return resolved;
             })();
 
-            _iptvTmdbInFlightMap.set(cacheKey, promise);
+            _iptvTmdbInFlightMap.set(flightKey, promise);
+            if (flightKey !== cacheKey) _iptvTmdbInFlightMap.set(cacheKey, promise);
             try {
                 return await promise;
             } finally {
+                _iptvTmdbInFlightMap.delete(flightKey);
                 _iptvTmdbInFlightMap.delete(cacheKey);
             }
         }
@@ -4947,6 +5186,7 @@ s.textContent = '▼';
 
         function skipTmdbAndContinueIptv() {
             iptvSkipRemainingTmdb = true;
+            appendIptvLiveLog('⚡ Pulando buscas restantes no TMDB — salvando próximos lotes diretamente com os dados do M3U...', 'warn');
         }
 
         async function stripRaveFromCatalogAsync(catalog) {
@@ -4971,8 +5211,8 @@ s.textContent = '▼';
                 window.adminToast('Aguarde terminar a leitura da lista M3U antes de enviar.', 'warning');
                 return;
             }
-            const entries = await parseIptvList(false, false);
-            if (!entries || entries.length === 0) {
+            const parsedEntries = await parseIptvList(false, false);
+            if (!parsedEntries || parsedEntries.length === 0) {
                 window.adminToast('Cole ou carregue uma lista IPTV válida antes de enviar.', 'warning');
                 return;
             }
@@ -4991,45 +5231,14 @@ s.textContent = '▼';
 
             const useTmdb = Boolean(document.getElementById('iptvFetchTmdb') && document.getElementById('iptvFetchTmdb').checked);
             const rawIncludeRave = Boolean(document.getElementById('iptvIncludeRave') && document.getElementById('iptvIncludeRave').checked);
-            const includeRave = rawIncludeRave && entries.length <= 2500;
+            const includeRave = rawIncludeRave && parsedEntries.length <= 2500;
             const dupEl = document.getElementById('iptvDuplicateMode');
-            const duplicateMode = dupEl ? dupEl.value : 'update_and_add';
+            const duplicateMode = dupEl ? dupEl.value : 'skip_existing';
             const batchSizeEl = document.getElementById('iptvBatchSize');
             const batchExecEl = document.getElementById('iptvBatchExecution');
-            const selectedBatchSize = batchSizeEl ? Number(batchSizeEl.value || 10000) : 10000;
-            const batchSize = selectedBatchSize > 0 ? selectedBatchSize : entries.length;
+            const selectedBatchSize = batchSizeEl ? Number(batchSizeEl.value || 5000) : 5000;
+            const batchSize = selectedBatchSize > 0 ? selectedBatchSize : parsedEntries.length;
             const batchExecution = batchExecEl ? batchExecEl.value : 'auto';
-
-            const fingerprint = getIptvListFingerprint(entries);
-            const savedSession = loadIptvBatchSession(repo, path, fingerprint);
-            let startIndex = (savedSession && Number(savedSession.nextIndex) > 0 && Number(savedSession.nextIndex) < entries.length)
-                ? Number(savedSession.nextIndex)
-                : 0;
-            let cumulativeAdded = savedSession && startIndex > 0 ? Number(savedSession.totalAdded || 0) : 0;
-            let cumulativeUpdated = savedSession && startIndex > 0 ? Number(savedSession.totalUpdated || 0) : 0;
-            let cumulativeSkipped = savedSession && startIndex > 0 ? Number(savedSession.totalSkipped || 0) : 0;
-
-            const remainingCount = entries.length - startIndex;
-            const totalBatches = Math.ceil(entries.length / batchSize);
-            const firstBatchEnd = Math.min(startIndex + batchSize, entries.length);
-
-            let confirmMsg = '';
-            if (batchExecution === 'single' && remainingCount > batchSize) {
-                confirmMsg = `Enviar 1 lote desta sessão: itens ${(startIndex + 1).toLocaleString('pt-BR')} até ${firstBatchEnd.toLocaleString('pt-BR')} (de ${entries.length.toLocaleString('pt-BR')}) para "${path}" no GitHub?`;
-            } else if (startIndex > 0) {
-                confirmMsg = `Continuar sessão do item ${(startIndex + 1).toLocaleString('pt-BR')} até ${entries.length.toLocaleString('pt-BR')} em lotes de ${batchSize.toLocaleString('pt-BR')} para "${path}" no GitHub?`;
-            } else if (entries.length > batchSize) {
-                confirmMsg = `Enviar ${entries.length.toLocaleString('pt-BR')} itens em ${totalBatches.toLocaleString('pt-BR')} lotes de ${batchSize.toLocaleString('pt-BR')} (salvando no GitHub a cada lote) para "${path}"?`;
-            } else {
-                confirmMsg = `Deseja processar e enviar ${entries.length.toLocaleString('pt-BR')} itens da lista IPTV para "${path}" no GitHub (${duplicateMode === 'update_and_add' ? 'atualizando links existentes + novos' : 'somente novos'})?`;
-            }
-
-            if (rawIncludeRave && entries.length > 2500) {
-                confirmMsg += ' (O campo Rave HTML será omitido automaticamente para evitar erro de string e respeitar o limite de 100 MB do GitHub.)';
-            }
-
-            const confirmed = await window.adminConfirm(confirmMsg);
-            if (!confirmed) return;
 
             const btn = document.getElementById('btnIptvSubmit');
             const progressWrap = document.getElementById('iptvProgressWrap');
@@ -5042,6 +5251,7 @@ s.textContent = '▼';
             iptvSkipRemainingTmdb = false;
             if (btn) btn.disabled = true;
             if (progressWrap) progressWrap.classList.remove('hidden');
+            clearIptvLiveLog();
             if (skipBtn) skipBtn.classList.toggle('hidden', !useTmdb);
 
             const setProgress = (pct, msg) => {
@@ -5053,14 +5263,15 @@ s.textContent = '▼';
             const yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
 
             try {
-                setProgress(1, 'Validando credenciais e permissão de escrita no GitHub...');
+                setProgress(1, 'Validando credenciais no GitHub...');
                 await verifyGithubCredentials(token, repo, { requireWrite: true });
 
-                if (useTmdb && typeof getGenre === 'function') {
-                    try { await getGenre(28); } catch (_) {}
+                if (useTmdb) {
+                    setProgress(2, 'Carregando cache local do TMDB...');
+                    await loadIptvTmdbIdbCacheIntoMemory();
                 }
 
-                setProgress(2, 'Carregando base atual do GitHub...');
+                setProgress(3, 'Baixando catálogo atual do GitHub para pular o que já existe...');
                 let result = await fetchFileFromGithub(token, repo, path);
                 let content = Array.isArray(result.content) ? result.content : [];
                 let sha = result.sha || null;
@@ -5090,98 +5301,241 @@ s.textContent = '▼';
                     return;
                 }
 
-                setProgress(4, `Indexando ${content.length.toLocaleString('pt-BR')} itens existentes...`);
+                setProgress(4, `Indexando ${content.length.toLocaleString('pt-BR')} itens já salvos no GitHub...`);
                 await yieldToMain();
 
                 const byIdMap = new Map();
                 const byTitleMap = new Map();
+                const byPlayerSet = new Set();
+                const bySeriesNameMap = new Map(); // normSeriesTitle -> { baseId, nome, capa, categoria }
+                const bySeriesEpSet = new Set();   // normSeriesTitle|S{s}E{e}
                 const normCache = new Map();
                 const normTitleKey = (t) => {
                     const raw = String(t || '');
                     let cached = normCache.get(raw);
                     if (cached !== undefined) return cached;
                     cached = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
-                    if (normCache.size < 120000) normCache.set(raw, cached);
+                    if (normCache.size < 180000) normCache.set(raw, cached);
                     return cached;
                 };
 
                 for (let cIdx = 0; cIdx < content.length; cIdx++) {
                     const item = content[cIdx];
                     if (!item) continue;
-                    if (item.id !== undefined && item.id !== null) byIdMap.set(String(item.id), item);
-                    const k = normTitleKey(item.nome);
-                    if (k && !byTitleMap.has(k)) byTitleMap.set(k, item);
-                    if (cIdx > 0 && cIdx % 15000 === 0) {
-                        setProgress(4, `Indexando base existente (${cIdx.toLocaleString('pt-BR')} / ${content.length.toLocaleString('pt-BR')})...`);
+                    const itemIdStr = item.id !== undefined && item.id !== null ? String(item.id) : '';
+                    if (itemIdStr) byIdMap.set(itemIdStr, item);
+                    if (item.player) byPlayerSet.add(String(item.player).trim());
+
+                    const epIdMatch = itemIdStr.match(/^([^_]+)_S(\d+)E(\d+)/i);
+                    if (epIdMatch) {
+                        const baseSeriesTitle = String(item.nome || '').split(' - ')[0].trim();
+                        const sNorm = normTitleKey(baseSeriesTitle);
+                        if (sNorm) {
+                            if (!bySeriesNameMap.has(sNorm)) {
+                                bySeriesNameMap.set(sNorm, {
+                                    baseId: epIdMatch[1],
+                                    nome: baseSeriesTitle,
+                                    capa: item.capa || '',
+                                    categoria: 'Séries'
+                                });
+                            }
+                            bySeriesEpSet.add(`${sNorm}|S${parseInt(epIdMatch[2], 10)}E${parseInt(epIdMatch[3], 10)}`);
+                        }
+                    } else {
+                        const k = normTitleKey(item.nome);
+                        if (k && !byTitleMap.has(k)) byTitleMap.set(k, item);
+                    }
+
+                    if (cIdx > 0 && cIdx % 20000 === 0) {
+                        setProgress(4, `Indexando base do GitHub (${cIdx.toLocaleString('pt-BR')} / ${content.length.toLocaleString('pt-BR')})...`);
                         await yieldToMain();
                     }
                 }
 
-                openLog();
-                addLog(`Iniciando importação em lotes (${batchSize.toLocaleString('pt-BR')} por lote) a partir do item ${(startIndex + 1).toLocaleString('pt-BR')} de ${entries.length.toLocaleString('pt-BR')}...`, 'info');
+                // Pré-filtrar itens que já estão no GitHub para não perder tempo com TMDB nem lotes vazios!
+                let workEntries = parsedEntries;
+                let preSkippedCount = 0;
+                if (duplicateMode === 'skip_existing') {
+                    setProgress(5, 'Comparando com o GitHub para pular itens já salvos...');
+                    await yieldToMain();
+                    const filtered = [];
+                    for (let i = 0; i < parsedEntries.length; i++) {
+                        const entry = parsedEntries[i];
+                        if (byPlayerSet.has(entry.player) || byIdMap.has(entry.fallbackId)) {
+                            preSkippedCount++;
+                            continue;
+                        }
+                        if (entry.isSerie) {
+                            const sKey = normTitleKey(entry.searchTitle);
+                            if (sKey && bySeriesEpSet.has(`${sKey}|S${entry.seasonNum}E${entry.episodeNum}`)) {
+                                preSkippedCount++;
+                                continue;
+                            }
+                            const knownSeries = sKey ? bySeriesNameMap.get(sKey) : null;
+                            if (knownSeries && byIdMap.has(`${knownSeries.baseId}_S${entry.seasonNum}E${entry.episodeNum}`)) {
+                                preSkippedCount++;
+                                continue;
+                            }
+                        } else {
+                            const mKeyA = normTitleKey(entry.searchTitle);
+                            const mKeyB = normTitleKey(entry.nome);
+                            if ((mKeyA && byTitleMap.has(mKeyA)) || (mKeyB && byTitleMap.has(mKeyB))) {
+                                preSkippedCount++;
+                                continue;
+                            }
+                        }
+                        filtered.push(entry);
+                        if (i > 0 && i % 15000 === 0) {
+                            setProgress(5, `Filtrando novos (${i.toLocaleString('pt-BR')} / ${parsedEntries.length.toLocaleString('pt-BR')})...`);
+                            await yieldToMain();
+                        }
+                    }
+                    workEntries = filtered;
+                }
+
+                if (preSkippedCount > 0) {
+                    appendIptvLiveLog(`⚡ ${preSkippedCount.toLocaleString('pt-BR')} itens que já estavam no GitHub foram pulados instantaneamente!`, 'info');
+                }
+
+                if (workEntries.length === 0) {
+                    setProgress(100, `Todos os ${parsedEntries.length.toLocaleString('pt-BR')} itens já estão salvos no GitHub!`);
+                    appendIptvLiveLog('✅ Nada novo para enviar — catálogo do GitHub já está 100% atualizado com esta lista.', 'success');
+                    window.adminToast('Todos os itens desta lista já estão no GitHub!', 'info');
+                    return;
+                }
+
+                const effectiveBatchSize = selectedBatchSize > 0 ? selectedBatchSize : workEntries.length;
+                const fingerprint = getIptvListFingerprint(workEntries);
+                const savedSession = (duplicateMode === 'skip_existing')
+                    ? null
+                    : loadIptvBatchSession(repo, path, fingerprint);
+                let startIndex = (savedSession && Number(savedSession.nextIndex) > 0 && Number(savedSession.nextIndex) < workEntries.length)
+                    ? Number(savedSession.nextIndex)
+                    : 0;
+                let cumulativeAdded = savedSession && startIndex > 0 ? Number(savedSession.totalAdded || 0) : 0;
+                let cumulativeUpdated = savedSession && startIndex > 0 ? Number(savedSession.totalUpdated || 0) : 0;
+                let cumulativeSkipped = preSkippedCount + (savedSession && startIndex > 0 ? Number(savedSession.totalSkipped || 0) : 0);
+
+                const totalBatches = Math.ceil(workEntries.length / effectiveBatchSize);
+                appendIptvLiveLog(`🚀 ${workEntries.length.toLocaleString('pt-BR')} itens novos serão salvos automaticamente em ${totalBatches.toLocaleString('pt-BR')} lote(s) de ${effectiveBatchSize.toLocaleString('pt-BR')} no GitHub (${path}).`, 'info');
                 if (rawIncludeRave && !includeRave) {
-                    addLog('ℹ️ Campo Rave HTML omitido automaticamente nesta lista grande para evitar erro de string e manter o JSON abaixo de 100 MB.', 'info');
+                    appendIptvLiveLog('ℹ️ Campo Rave HTML omitido automaticamente em lista grande para evitar erro de string e limite de 100 MB.', 'warn');
                 }
 
                 let currentCursor = startIndex;
                 let batchesExecuted = 0;
 
-                while (currentCursor < entries.length) {
+                while (currentCursor < workEntries.length) {
                     if (iptvUploadCancelled) {
-                        setProgress(0, 'Importação cancelada (lotes anteriores já foram salvos).');
+                        setProgress(0, 'Importação cancelada (lotes anteriores já salvos no GitHub).');
+                        appendIptvLiveLog('⏹️ Cancelado pelo usuário. Os lotes anteriores já estão salvos no GitHub.', 'warn');
                         return;
                     }
 
                     const batchStart = currentCursor;
-                    const batchEnd = Math.min(batchStart + batchSize, entries.length);
+                    const batchEnd = Math.min(batchStart + effectiveBatchSize, workEntries.length);
                     const batchLen = batchEnd - batchStart;
-                    const batchNum = Math.floor(batchStart / batchSize) + 1;
+                    const batchNum = Math.floor(batchStart / effectiveBatchSize) + 1;
                     const batchLabel = `Lote ${batchNum}/${totalBatches} (${(batchStart + 1).toLocaleString('pt-BR')}–${batchEnd.toLocaleString('pt-BR')})`;
-                    const basePct = (batchStart / entries.length) * 100;
-                    const spanPct = (batchLen / entries.length) * 100;
+                    const basePct = 6 + (batchStart / workEntries.length) * 92;
+                    const spanPct = (batchLen / workEntries.length) * 92;
 
                     const tmdbMatches = new Array(batchLen).fill(null);
 
                     if (useTmdb && !iptvSkipRemainingTmdb) {
-                        const CONCURRENCY = 20;
-                        let localCursor = 0;
-                        let doneCount = 0;
-                        const workers = Array.from({ length: Math.min(CONCURRENCY, batchLen) }, async () => {
-                            while (localCursor < batchLen && !iptvUploadCancelled && !iptvSkipRemainingTmdb) {
-                                const relIdx = localCursor++;
-                                const entry = entries[batchStart + relIdx];
-                                const existingByTitle = byTitleMap.get(normTitleKey(entry.nome));
-                                if (existingByTitle) {
+                        // Deduplica títulos/séries únicos dentro do lote antes de chamar a API do TMDB!
+                        const uniqueMap = new Map(); // lookupKey -> { sampleEntry, relIndices: number[] }
+                        for (let relIdx = 0; relIdx < batchLen; relIdx++) {
+                            const entry = workEntries[batchStart + relIdx];
+                            if (entry.isSerie) {
+                                const knownSeries = bySeriesNameMap.get(normTitleKey(entry.searchTitle));
+                                if (knownSeries) {
                                     tmdbMatches[relIdx] = {
-                                        tmdbId: String(existingByTitle.id).split('_')[0],
-                                        title: existingByTitle.nome,
-                                        capa: existingByTitle.capa,
-                                        categoria: existingByTitle.categoria,
+                                        tmdbId: knownSeries.baseId,
+                                        title: knownSeries.nome,
+                                        capa: knownSeries.capa,
+                                        categoria: 'Séries',
                                         releaseDate: '2025-01-01'
                                     };
-                                } else {
-                                    try {
-                                        tmdbMatches[relIdx] = await lookupTmdbForIptvEntry(entry, _iptvTmdbSessionCache);
-                                    } catch (_) {
-                                        tmdbMatches[relIdx] = null;
-                                    }
+                                    continue;
                                 }
-                                doneCount++;
-                                if (doneCount % 30 === 0 || doneCount === batchLen) {
-                                    const pct = basePct + (doneCount / batchLen) * (spanPct * 0.55);
-                                    setProgress(pct, `${batchLabel} • TMDB: ${doneCount.toLocaleString('pt-BR')}/${batchLen.toLocaleString('pt-BR')}`);
+                            } else {
+                                const existingMovie = byTitleMap.get(normTitleKey(entry.searchTitle));
+                                if (existingMovie) {
+                                    tmdbMatches[relIdx] = {
+                                        tmdbId: String(existingMovie.id).split('_')[0],
+                                        title: existingMovie.nome,
+                                        capa: existingMovie.capa,
+                                        categoria: existingMovie.categoria,
+                                        releaseDate: '2025-01-01'
+                                    };
+                                    continue;
                                 }
                             }
-                        });
-                        await Promise.all(workers);
+
+                            const cKey = buildIptvTmdbCacheKey(entry);
+                            if (_iptvTmdbSessionCache.has(cKey)) {
+                                tmdbMatches[relIdx] = _iptvTmdbSessionCache.get(cKey);
+                                continue;
+                            }
+                            if (entry.isSerie && entry.year) {
+                                const nyKey = buildIptvTmdbNoYearKey(entry);
+                                if (_iptvTmdbSessionCache.has(nyKey) && _iptvTmdbSessionCache.get(nyKey)) {
+                                    tmdbMatches[relIdx] = _iptvTmdbSessionCache.get(nyKey);
+                                    continue;
+                                }
+                            }
+
+                            const dedupeKey = entry.isSerie ? buildIptvTmdbNoYearKey(entry) : cKey;
+                            let group = uniqueMap.get(dedupeKey);
+                            if (!group) {
+                                group = { sampleEntry: entry, relIndices: [] };
+                                uniqueMap.set(dedupeKey, group);
+                            }
+                            group.relIndices.push(relIdx);
+                        }
+
+                        const uniqueTasks = Array.from(uniqueMap.values());
+                        if (uniqueTasks.length > 0) {
+                            const CONCURRENCY = 35;
+                            let taskCursor = 0;
+                            let tasksDone = 0;
+                            const pendingPersist = [];
+
+                            const workers = Array.from({ length: Math.min(CONCURRENCY, uniqueTasks.length) }, async () => {
+                                while (taskCursor < uniqueTasks.length && !iptvUploadCancelled && !iptvSkipRemainingTmdb) {
+                                    const tIdx = taskCursor++;
+                                    const task = uniqueTasks[tIdx];
+                                    let resolved = null;
+                                    try {
+                                        resolved = await lookupTmdbForIptvEntry(task.sampleEntry, _iptvTmdbSessionCache, pendingPersist);
+                                    } catch (_) {
+                                        resolved = null;
+                                    }
+                                    for (let r = 0; r < task.relIndices.length; r++) {
+                                        tmdbMatches[task.relIndices[r]] = resolved;
+                                    }
+                                    tasksDone++;
+                                    if (tasksDone % 25 === 0 || tasksDone === uniqueTasks.length) {
+                                        const pct = basePct + (tasksDone / uniqueTasks.length) * (spanPct * 0.52);
+                                        setProgress(pct, `${batchLabel} • TMDB único: ${tasksDone.toLocaleString('pt-BR')}/${uniqueTasks.length.toLocaleString('pt-BR')} (${batchLen.toLocaleString('pt-BR')} itens)`);
+                                    }
+                                }
+                            });
+                            await Promise.all(workers);
+
+                            if (pendingPersist.length > 0) {
+                                persistIptvTmdbCacheRows(pendingPersist).catch(() => {});
+                            }
+                        }
                     }
 
                     if (iptvUploadCancelled) {
-                        setProgress(0, 'Importação cancelada (lotes anteriores já foram salvos).');
+                        setProgress(0, 'Importação cancelada (lotes anteriores já salvos no GitHub).');
                         return;
                     }
 
-                    setProgress(basePct + spanPct * 0.6, `${batchLabel} • Montando objetos...`);
+                    setProgress(basePct + spanPct * 0.58, `${batchLabel} • Montando objetos...`);
                     await yieldToMain();
 
                     let batchAdded = 0;
@@ -5195,29 +5549,28 @@ s.textContent = '▼';
                             return;
                         }
                         if (relIdx > 0 && relIdx % 1000 === 0) {
-                            setProgress(basePct + spanPct * (0.6 + (relIdx / batchLen) * 0.15), `${batchLabel} • Processando ${relIdx.toLocaleString('pt-BR')}/${batchLen.toLocaleString('pt-BR')}...`);
+                            setProgress(basePct + spanPct * (0.58 + (relIdx / batchLen) * 0.14), `${batchLabel} • Processando ${relIdx.toLocaleString('pt-BR')}/${batchLen.toLocaleString('pt-BR')}...`);
                             await yieldToMain();
                         }
 
-                        const entry = entries[batchStart + relIdx];
+                        const entry = workEntries[batchStart + relIdx];
                         const tmdb = tmdbMatches[relIdx];
-                        const baseId = tmdb && tmdb.tmdbId ? String(tmdb.tmdbId) : entry.fallbackId.split('_')[0];
-                        const finalId = (entry.isSerie && entry.seasonNum && entry.episodeNum)
-                            ? `${baseId}_S${entry.seasonNum}E${entry.episodeNum}`
+                        const rawBaseId = tmdb && tmdb.tmdbId ? String(tmdb.tmdbId) : entry.fallbackId.split('_')[0];
+                        const baseId = rawBaseId.replace(/_/g, '-');
+                        const finalId = entry.isSerie
+                            ? `${baseId}_S${entry.seasonNum || 1}E${entry.episodeNum || 1}`
                             : baseId;
 
                         const resolvedTitle = tmdb && tmdb.title ? tmdb.title : entry.searchTitle;
                         const finalNome = entry.isSerie
-                            ? (entry.seasonNum && entry.episodeNum
-                                ? `${resolvedTitle} - T${entry.seasonNum}E${entry.episodeNum} - ${resolvedTitle}`
-                                : (tmdb && tmdb.title ? tmdb.title : entry.nome))
+                            ? `${resolvedTitle} - T${entry.seasonNum || 1}E${entry.episodeNum || 1} - Episódio ${entry.episodeNum || 1}`
                             : (tmdb && tmdb.title ? tmdb.title : entry.nome);
 
                         const finalCapa = entry.hasLogo ? entry.capa : ((tmdb && tmdb.capa) || entry.capa);
                         const finalCategoria = entry.isSerie ? 'Séries' : ((tmdb && tmdb.categoria) || entry.categoria || 'Filmes');
                         const releaseDate = (tmdb && tmdb.releaseDate) || (entry.year ? `${entry.year}-01-01` : '2025-01-01');
 
-                        const finalTitleKey = normTitleKey(finalNome);
+                        const finalTitleKey = normTitleKey(resolvedTitle || finalNome);
                         let existingItem = byIdMap.get(String(finalId));
                         if (!existingItem && !entry.isSerie) {
                             existingItem = byTitleMap.get(finalTitleKey);
@@ -5264,7 +5617,16 @@ s.textContent = '▼';
                                 ...(builtRave ? { rave: builtRave } : {})
                             };
                             byIdMap.set(String(finalId), itemObj);
-                            if (finalTitleKey && !byTitleMap.has(finalTitleKey)) {
+                            byPlayerSet.add(entry.player);
+                            if (entry.isSerie) {
+                                const sNorm = normTitleKey(resolvedTitle);
+                                if (sNorm) {
+                                    if (!bySeriesNameMap.has(sNorm)) {
+                                        bySeriesNameMap.set(sNorm, { baseId, nome: resolvedTitle, capa: finalCapa, categoria: 'Séries' });
+                                    }
+                                    bySeriesEpSet.add(`${sNorm}|S${entry.seasonNum || 1}E${entry.episodeNum || 1}`);
+                                }
+                            } else if (finalTitleKey && !byTitleMap.has(finalTitleKey)) {
                                 byTitleMap.set(finalTitleKey, itemObj);
                             }
                             newItemsToPrepend.push(itemObj);
@@ -5281,9 +5643,9 @@ s.textContent = '▼';
                     cumulativeSkipped += batchSkipped;
 
                     if (batchAdded === 0 && batchUpdated === 0) {
-                        addLog(`⏭️ ${batchLabel}: todos os ${batchSkipped.toLocaleString('pt-BR')} itens já estavam atualizados.`, 'info');
+                        appendIptvLiveLog(`⏭️ ${batchLabel}: ${batchSkipped.toLocaleString('pt-BR')} itens já existiam (lote pulado).`, 'info');
                     } else {
-                        setProgress(basePct + spanPct * 0.8, `${batchLabel} • Salvando no GitHub (${content.length.toLocaleString('pt-BR')} itens na base)...`);
+                        setProgress(basePct + spanPct * 0.78, `${batchLabel} • Salvando automaticamente no GitHub (${content.length.toLocaleString('pt-BR')} itens)...`);
                         await yieldToMain();
 
                         const commitMsg = `IPTV Lote ${batchNum}/${totalBatches}: +${batchAdded} novos, ~${batchUpdated} atualizados (${content.length} total)`;
@@ -5296,13 +5658,14 @@ s.textContent = '▼';
                                 catalogItems: content,
                                 sha,
                                 message: commitMsg,
+                                logFn: (m, t) => appendIptvLiveLog(m, t),
                                 onEncodeProgress: (encPct) => {
-                                    setProgress(basePct + spanPct * (0.78 + (encPct / 100) * 0.14), `${batchLabel} • Preparando envio (${encPct}%)...`);
+                                    setProgress(basePct + spanPct * (0.76 + (encPct / 100) * 0.16), `${batchLabel} • Preparando envio ao GitHub (${encPct}%)...`);
                                 }
                             });
                         } catch (commitErr) {
                             if (commitErr && commitErr.code === 'GITHUB_BLOB_TOO_LARGE') {
-                                addLog(`⚠️ ${commitErr.message} Removendo campo Rave legado para compactar e continuar...`, 'info');
+                                appendIptvLiveLog(`⚠️ ${commitErr.message} Removendo campo Rave legado para caber no limite de 100 MB...`, 'warn');
                                 content = await stripRaveFromCatalogAsync(content);
                                 res = await commitCatalogFileToGithub({
                                     token,
@@ -5310,7 +5673,8 @@ s.textContent = '▼';
                                     path,
                                     catalogItems: content,
                                     sha,
-                                    message: commitMsg
+                                    message: commitMsg,
+                                    logFn: (m, t) => appendIptvLiveLog(m, t)
                                 });
                             } else {
                                 throw commitErr;
@@ -5325,39 +5689,41 @@ s.textContent = '▼';
                             throw new Error(`Erro ao gravar ${batchLabel} no GitHub (${res.status}): ${errBody.message || 'Falha desconhecida'}`);
                         }
 
-                        try {
-                            const resJson = await res.clone().json().catch(() => null);
-                            if (resJson && resJson.content && resJson.content.sha) {
-                                sha = resJson.content.sha;
-                            }
-                        } catch (_) {}
+                        if (content.length <= 2500) {
+                            try {
+                                const resJson = await res.clone().json().catch(() => null);
+                                if (resJson && resJson.content && resJson.content.sha) {
+                                    sha = resJson.content.sha;
+                                }
+                            } catch (_) {}
+                        }
 
                         githubData = content;
-                        addLog(`✅ ${batchLabel} salvo no GitHub! (+${batchAdded.toLocaleString('pt-BR')} novos, ~${batchUpdated.toLocaleString('pt-BR')} atualizados | Total na base: ${content.length.toLocaleString('pt-BR')})`, 'success');
+                        appendIptvLiveLog(`✅ ${batchLabel} salvo no GitHub! (+${batchAdded.toLocaleString('pt-BR')} novos, ~${batchUpdated.toLocaleString('pt-BR')} atualizados | Base: ${content.length.toLocaleString('pt-BR')})`, 'success');
                     }
 
                     currentCursor = batchEnd;
                     batchesExecuted++;
 
-                    if (currentCursor < entries.length) {
-                        saveIptvBatchSession(repo, path, fingerprint, {
-                            nextIndex: currentCursor,
-                            totalItems: entries.length,
-                            totalAdded: cumulativeAdded,
-                            totalUpdated: cumulativeUpdated,
-                            totalSkipped: cumulativeSkipped
-                        });
-                        refreshIptvSessionUi();
-                    } else {
-                        clearIptvBatchSession(repo, path, fingerprint);
-                        refreshIptvSessionUi();
+                    if (duplicateMode !== 'skip_existing') {
+                        if (currentCursor < workEntries.length) {
+                            saveIptvBatchSession(repo, path, fingerprint, {
+                                nextIndex: currentCursor,
+                                totalItems: workEntries.length,
+                                totalAdded: cumulativeAdded,
+                                totalUpdated: cumulativeUpdated,
+                                totalSkipped: cumulativeSkipped
+                            });
+                            refreshIptvSessionUi();
+                        } else {
+                            clearIptvBatchSession(repo, path, fingerprint);
+                            refreshIptvSessionUi();
+                        }
                     }
 
-                    if (batchExecution === 'single' && currentCursor < entries.length) {
-                        setProgress((currentCursor / entries.length) * 100, `Sessão pausada em ${currentCursor.toLocaleString('pt-BR')} / ${entries.length.toLocaleString('pt-BR')}. Clique em Continuar Sessão para o próximo lote.`);
-                        document.getElementById('modalTitle').innerText = 'Lote Salvo com Sucesso';
-                        document.getElementById('closeModalBtn').classList.remove('hidden');
-                        window.adminToast(`Lote salvo! ${currentCursor.toLocaleString('pt-BR')} / ${entries.length.toLocaleString('pt-BR')} enviados.`, 'success');
+                    if (batchExecution === 'single' && currentCursor < workEntries.length) {
+                        setProgress(6 + (currentCursor / workEntries.length) * 92, `Sessão pausada em ${currentCursor.toLocaleString('pt-BR')} / ${workEntries.length.toLocaleString('pt-BR')}. Clique novamente para o próximo lote.`);
+                        window.adminToast(`Lote salvo no GitHub! ${currentCursor.toLocaleString('pt-BR')} / ${workEntries.length.toLocaleString('pt-BR')} novos enviados.`, 'success');
                         return;
                     }
 
@@ -5375,27 +5741,18 @@ s.textContent = '▼';
                     } catch (_) {}
                 }
 
-                if (cumulativeAdded === 0 && cumulativeUpdated === 0) {
-                    setProgress(100, 'Nenhuma alteração necessária (todos os itens já existiam).');
-                    window.adminToast(`Todos os ${cumulativeSkipped.toLocaleString('pt-BR')} itens já existem na base.`, 'info');
-                    document.getElementById('modalTitle').innerText = 'Concluído';
-                    document.getElementById('closeModalBtn').classList.remove('hidden');
-                    return;
-                }
-
-                setProgress(100, `Concluído! +${cumulativeAdded.toLocaleString('pt-BR')} adicionados, ${cumulativeUpdated.toLocaleString('pt-BR')} atualizados.`);
-                addLog(`🎉 IMPORTAÇÃO COMPLETA! ${batchesExecuted} lote(s) processado(s): +${cumulativeAdded.toLocaleString('pt-BR')} adicionados e ${cumulativeUpdated.toLocaleString('pt-BR')} atualizados em "${path}".`, 'success');
-                document.getElementById('modalTitle').innerText = 'Importação Concluída';
-                document.getElementById('closeModalBtn').classList.remove('hidden');
+                setProgress(100, `Concluído! +${cumulativeAdded.toLocaleString('pt-BR')} novos, ${cumulativeUpdated.toLocaleString('pt-BR')} atualizados, ${cumulativeSkipped.toLocaleString('pt-BR')} pulados.`);
+                appendIptvLiveLog(`🎉 FINALIZADO! +${cumulativeAdded.toLocaleString('pt-BR')} novos, ~${cumulativeUpdated.toLocaleString('pt-BR')} atualizados, ${cumulativeSkipped.toLocaleString('pt-BR')} já existentes pulados.`, 'success');
                 if (typeof renderAddedContent === 'function' && document.getElementById('addedArea') && !document.getElementById('addedArea').classList.contains('hidden')) {
                     renderAddedContent();
                 }
                 const countLabel = document.getElementById('addedCount');
                 if (countLabel) countLabel.innerText = `${content.length.toLocaleString('pt-BR')} ITENS NA BASE (${path})`;
-                window.adminToast(`Lista IPTV enviada! +${cumulativeAdded.toLocaleString('pt-BR')} novos e ${cumulativeUpdated.toLocaleString('pt-BR')} atualizados.`, 'success');
+                window.adminToast(`Importação concluída! +${cumulativeAdded.toLocaleString('pt-BR')} novos salvos no GitHub.`, 'success');
             } catch (err) {
                 console.error(err);
                 setProgress(0, `Erro: ${err.message}`);
+                appendIptvLiveLog(`❌ ERRO: ${err.message}`, 'error');
                 openLog();
                 addLog(`❌ ERRO: ${err.message}`, 'error');
                 document.getElementById('modalTitle').innerText = 'Erro na Importação';
