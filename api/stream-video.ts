@@ -1,6 +1,13 @@
-import type { IncomingMessage, ServerResponse } from "http";
-import { handleStreamVideoRequest } from "../streamVideoProxy.js";
+import { handleWorkerStreamVideoFetch } from "../nodeVideoTransport.ts";
 
-export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  return handleStreamVideoRequest(req, res);
+export async function GET(request: Request): Promise<Response> {
+  return handleWorkerStreamVideoFetch(request);
+}
+
+export async function HEAD(request: Request): Promise<Response> {
+  return handleWorkerStreamVideoFetch(request);
+}
+
+export async function OPTIONS(request: Request): Promise<Response> {
+  return handleWorkerStreamVideoFetch(request);
 }
