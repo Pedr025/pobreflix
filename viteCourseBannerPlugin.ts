@@ -247,7 +247,7 @@ export function pkCourseBannerPlugin() {
                         </ul>
                     </div>
                     <div class="pk-course-actions">
-                        <a href="curso.html" id="pkCourseBannerCta" class="pk-course-cta-btn">
+                        <a href="/curso" id="pkCourseBannerCta" class="pk-course-cta-btn">
                             <span>Quero Aprender</span>
                             <i class="fas fa-arrow-right" aria-hidden="true"></i>
                         </a>

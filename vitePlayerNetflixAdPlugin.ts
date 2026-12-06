@@ -1088,7 +1088,7 @@ export function pkPlayerNetflixAdPlugin() {
                 </div>
             </div>`;
 
-  const adLearnBtnHtml = `<a href="curso.html?src=player_ad" class="ad-learn-btn" id="adLearnBtn">
+  const adLearnBtnHtml = `<a href="/curso?src=player_ad" class="ad-learn-btn" id="adLearnBtn">
                             <span>Quero Aprender</span>
                             <i class="fas fa-arrow-right" aria-hidden="true"></i>
                         </a>`;

@@ -389,11 +389,11 @@ export function pkCatalogIptvBannerPlugin() {
                         </p>
                     </div>
                     <div class="pk-iptv-banner-actions">
-                        <a href="vip.html" id="pkIptvBannerVipCta" class="pk-iptv-cta-primary">
+                        <a href="/vip" id="pkIptvBannerVipCta" class="pk-iptv-cta-primary">
                             <i class="fas fa-crown" aria-hidden="true"></i>
                             <span id="pkIptvBannerVipCtaText">Assinar VIP · R$ 7,99/mês</span>
                         </a>
-                        <a href="perfil.html?tab=iptv" id="pkIptvBannerSetupCta" class="pk-iptv-cta-secondary">
+                        <a href="/perfil?tab=iptv" id="pkIptvBannerSetupCta" class="pk-iptv-cta-secondary">
                             <i class="fas fa-key" aria-hidden="true"></i>
                             <span>Já tenho PKIPTV</span>
                         </a>
@@ -447,7 +447,7 @@ export function pkCatalogIptvBannerPlugin() {
                 </p>
             </div>
             <div class="pk-iptv-modal-actions">
-                <a href="vip.html" class="pk-iptv-modal-btn-primary">
+                <a href="/vip" class="pk-iptv-modal-btn-primary">
                     <i class="fas fa-crown" aria-hidden="true"></i>
                     <span>Assinar VIP · R$ 7,99/mês</span>
                 </a>

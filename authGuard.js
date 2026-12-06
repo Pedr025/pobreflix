@@ -19,45 +19,64 @@ const SOFT_VERIFY_TTL_MS = 300000;
 const JWT_REGEX = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 let inFlightStrictVerifyPromise = null;
 
-const ALLOWED_RETURN_PAGES = new Set([
-  'index.html',
-  'catalogo.html',
-  'detalhes.html',
-  'pesquisar.html',
-  'infantil.html',
-  'vip.html',
-  'perfil.html',
-  'pkparty.html',
-  'player.html',
-  'amigos.html',
-  'tv.html',
-  'curso.html',
-  'voice.html',
-  'admin.html'
+const ALLOWED_RETURN_ROUTES = new Set([
+  '',
+  'catalogo',
+  'detalhes',
+  'pesquisar',
+  'infantil',
+  'vip',
+  'perfil',
+  'pkparty',
+  'player',
+  'amigos',
+  'tv',
+  'curso',
+  'voice',
+  'admin'
 ]);
 
 const CLEAN_URL_MAP = {
-  '': 'index.html',
-  'index': 'index.html',
-  'catalogo': 'catalogo.html',
-  'detalhes': 'detalhes.html',
-  'pesquisar': 'pesquisar.html',
-  'search': 'pesquisar.html',
-  'infantil': 'infantil.html',
-  'vip': 'vip.html',
-  'perfil': 'perfil.html',
-  'profile': 'perfil.html',
-  'pkparty': 'pkparty.html',
-  'player': 'player.html',
-  'amigos': 'amigos.html',
-  'tv': 'tv.html',
-  'voice': 'voice.html',
-  'curso': 'curso.html',
-  'onboarding': 'onboarding.html',
-  'rave': 'rave.html',
-  'admin': 'admin.html',
-  'login': 'login.html',
-  'sitegrazy': 'sitegrazy.html'
+  '': '',
+  'index': '',
+  'index.html': '',
+  'catalogo': 'catalogo',
+  'catalogo.html': 'catalogo',
+  'detalhes': 'detalhes',
+  'detalhes.html': 'detalhes',
+  'pesquisar': 'pesquisar',
+  'pesquisar.html': 'pesquisar',
+  'search': 'pesquisar',
+  'search.html': 'pesquisar',
+  'infantil': 'infantil',
+  'infantil.html': 'infantil',
+  'vip': 'vip',
+  'vip.html': 'vip',
+  'perfil': 'perfil',
+  'perfil.html': 'perfil',
+  'profile': 'perfil',
+  'pkparty': 'pkparty',
+  'pkparty.html': 'pkparty',
+  'player': 'player',
+  'player.html': 'player',
+  'amigos': 'amigos',
+  'amigos.html': 'amigos',
+  'tv': 'tv',
+  'tv.html': 'tv',
+  'voice': 'voice',
+  'voice.html': 'voice',
+  'curso': 'curso',
+  'curso.html': 'curso',
+  'onboarding': 'onboarding',
+  'onboarding.html': 'onboarding',
+  'rave': 'rave',
+  'rave.html': 'rave',
+  'admin': 'admin',
+  'admin.html': 'admin',
+  'login': 'login',
+  'login.html': 'login',
+  'sitegrazy': 'sitegrazy',
+  'sitegrazy.html': 'sitegrazy'
 };
 
 function extractPageSegment(pathname) {
@@ -65,10 +84,11 @@ function extractPageSegment(pathname) {
   return parts.length ? parts[parts.length - 1] : '';
 }
 
-function normalizePageFilename(rawSegment) {
+function normalizePageRoute(rawSegment) {
   const seg = String(rawSegment || '').trim().toLowerCase();
-  if (!seg) return 'index.html';
-  if (CLEAN_URL_MAP[seg]) return CLEAN_URL_MAP[seg];
+  if (!seg) return '';
+  if (Object.prototype.hasOwnProperty.call(CLEAN_URL_MAP, seg)) return CLEAN_URL_MAP[seg];
+  if (seg.endsWith('.html')) return seg.slice(0, -5);
   return seg;
 }
 
@@ -77,26 +97,31 @@ function extractPublicProfilePath(pathname) {
   return match && match[1] ? match[1] : '';
 }
 
-export function sanitizeNextPath(rawNext, fallback = '/index.html') {
-  const normalizedFallback = fallback.startsWith('/') ? fallback : `/${fallback}`;
-  if (!rawNext || typeof rawNext !== 'string') return normalizedFallback;
+export function sanitizeNextPath(rawNext, fallback = '/') {
+  const cleanFallback = fallback
+    ? (fallback === '/index.html' || fallback === 'index.html' || fallback === '/index' || fallback === 'index'
+      ? '/'
+      : (fallback.startsWith('/') ? fallback.replace(/\.html(?=($|[?#]))/i, '') : `/${fallback.replace(/\.html(?=($|[?#]))/i, '')}`))
+    : '';
+  if (!rawNext || typeof rawNext !== 'string') return cleanFallback;
   const trimmed = rawNext.trim();
-  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return normalizedFallback;
-  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return normalizedFallback;
+  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return cleanFallback;
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return cleanFallback;
 
   try {
     const parsed = new URL(trimmed, window.location.origin);
-    if (parsed.origin !== window.location.origin) return normalizedFallback;
+    if (parsed.origin !== window.location.origin) return cleanFallback;
     const profileRel = extractPublicProfilePath(parsed.pathname);
     if (profileRel) {
       return `/${profileRel}${parsed.search}${parsed.hash}`;
     }
     const rawSeg = extractPageSegment(parsed.pathname);
-    const page = normalizePageFilename(rawSeg);
-    if (!ALLOWED_RETURN_PAGES.has(page)) return normalizedFallback;
-    return `/${page}${parsed.search}${parsed.hash}`;
+    const route = normalizePageRoute(rawSeg);
+    if (!ALLOWED_RETURN_ROUTES.has(route)) return cleanFallback;
+    const basePath = route ? `/${route}` : '/';
+    return `${basePath}${parsed.search}${parsed.hash}`;
   } catch (_) {
-    return normalizedFallback;
+    return cleanFallback;
   }
 }
 
@@ -107,11 +132,12 @@ export function getCurrentSafeNextPath() {
       return `/${profileRel}${window.location.search || ''}${window.location.hash || ''}`;
     }
     const rawSeg = extractPageSegment(window.location.pathname);
-    const page = normalizePageFilename(rawSeg);
-    if (!ALLOWED_RETURN_PAGES.has(page)) return '/index.html';
-    return `/${page}${window.location.search || ''}${window.location.hash || ''}`;
+    const route = normalizePageRoute(rawSeg);
+    if (!ALLOWED_RETURN_ROUTES.has(route)) return '/';
+    const basePath = route ? `/${route}` : '/';
+    return `${basePath}${window.location.search || ''}${window.location.hash || ''}`;
   } catch (_) {
-    return '/index.html';
+    return '/';
   }
 }
 
@@ -122,11 +148,11 @@ export function hasInternalAppReferrer() {
     if (refUrl.origin !== window.location.origin) return false;
     if (extractPublicProfilePath(refUrl.pathname)) return true;
     const rawSeg = extractPageSegment(refUrl.pathname);
-    const refPage = normalizePageFilename(rawSeg);
-    if (refPage === 'login.html' || refPage === 'login' || refPage === 'onboarding.html') {
+    const refRoute = normalizePageRoute(rawSeg);
+    if (refRoute === 'login' || refRoute === 'onboarding') {
       return false;
     }
-    return ALLOWED_RETURN_PAGES.has(refPage) || refPage === 'sitegrazy.html';
+    return ALLOWED_RETURN_ROUTES.has(refRoute) || refRoute === 'sitegrazy';
   } catch (_) {
     return false;
   }
@@ -188,11 +214,11 @@ export function buildLoginRedirectUrl({ view = '', reason = '', next = '' } = {}
   if (view) params.set('view', view);
   if (reason === 'banned') params.set('error', 'banned');
   const safeNext = sanitizeNextPath(next, '');
-  if (safeNext && safeNext !== '/index.html' && safeNext !== 'index.html') {
+  if (safeNext && safeNext !== '/' && safeNext !== '/index' && safeNext !== '/index.html' && safeNext !== 'index.html') {
     params.set('next', safeNext.replace(/^\/+/, ''));
   }
   const qs = params.toString();
-  return qs ? `/login.html?${qs}` : '/login.html';
+  return qs ? `/login?${qs}` : '/login';
 }
 
 export async function forceSignOutAndRedirect(reason = '', nextPath = '') {

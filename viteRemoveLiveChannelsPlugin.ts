@@ -26,9 +26,9 @@ export function pkRemoveLiveChannelsPlugin() {
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="refresh" content="0;url=index.html">
+    <meta http-equiv="refresh" content="0;url=/">
     <title>PK FILMES</title>
-    <script>window.location.replace('index.html');</script>
+    <script>window.location.replace('/');</script>
 </head>
 <body style="background:#000;color:#fff;"></body>
 </html>`;

@@ -23,7 +23,7 @@ export async function loginWithEmail(email, password) {
 export async function registerWithEmail(email, password, displayName, options = {}) {
   const cleanName = String(displayName || '').trim() || 'Usuário PK';
   const defaultAvatar = options.avatarUrl || 'https://raw.githubusercontent.com/eueueue292/Fusion-Profile-Avatars/d45287304717a441095003633a6643d6bae66289/Disney%2B/Animation/stitch.JPG';
-  const redirectPath = options.redirectPath || '/pkparty.html';
+  const redirectPath = options.redirectPath || '/pkparty';
 
   const metadata = {
     display_name: cleanName,
@@ -47,7 +47,7 @@ export async function registerWithEmail(email, password, displayName, options = 
   return data;
 }
 
-export async function sendPasswordResetEmail(email, redirectPath = '/perfil.html') {
+export async function sendPasswordResetEmail(email, redirectPath = '/perfil') {
   const { error } = await supabase.auth.resetPasswordForEmail(String(email || '').trim(), {
     redirectTo: window.location.origin + redirectPath
   });

@@ -116,6 +116,15 @@ function getIframeEl() {
     return document.getElementById('mainIframe');
 }
 
+function isVipAdFreeUser() {
+    try {
+        if (typeof window !== 'undefined' && window.__pkIptv && typeof window.__pkIptv.isVipUser === 'function') {
+            return Boolean(window.__pkIptv.isVipUser());
+        }
+    } catch (_) {}
+    return false;
+}
+
 function detectLiveFromUrlOrDom() {
     if (isLiveMedia) return true;
     try {
@@ -260,7 +269,7 @@ function resetAdState({ isLive = false } = {}) {
 }
 
 function startPreCountdownNotice() {
-    if (adPlaying || preCountdownActive || detectLiveFromUrlOrDom()) return;
+    if (adPlaying || preCountdownActive || isVipAdFreeUser() || detectLiveFromUrlOrDom()) return;
 
     const videoEl = getNativeVideoEl();
     const isNativeVisible = Boolean(videoEl && videoEl.style.display !== 'none');
@@ -341,7 +350,10 @@ function startPreCountdownNotice() {
 }
 
 function evaluateTime(currentTimeSec) {
-    if (adPlaying || !hasRemainingCheckpoints() || detectLiveFromUrlOrDom()) return;
+    if (adPlaying || !hasRemainingCheckpoints() || isVipAdFreeUser() || detectLiveFromUrlOrDom()) {
+        if ((adLeadPending || preCountdownActive) && isVipAdFreeUser()) clearPendingDelay();
+        return;
+    }
     const cur = Number(currentTimeSec || 0);
     if (!Number.isFinite(cur)) return;
 
@@ -393,7 +405,7 @@ function restartAdVisualAnimations(adOverlay) {
 }
 
 function startAdBreak(checkpointSec = AD_CHECKPOINTS_SEC[0]) {
-    if (adPlaying || detectLiveFromUrlOrDom()) return;
+    if (adPlaying || isVipAdFreeUser() || detectLiveFromUrlOrDom()) return;
     clearPendingDelay();
     cleanupIptvAdVideo();
     stopAdTimers();
@@ -895,7 +907,7 @@ function renderEpisodesGallerySeason(seasonNum) {
             try {
                 localStorage.setItem('playingNow', JSON.stringify(ep));
             } catch (_) {}
-            window.location.href = `player.html?id=${encodeURIComponent(ep.id)}`;
+            window.location.href = `/player?id=${encodeURIComponent(ep.id)}`;
         });
 
         listEl.appendChild(row);
@@ -1123,7 +1135,7 @@ function bindOverlayAndInputGuards() {
 function startIframeEmbedMonitor() {
     clearInterval(iframeWatchInterval);
     iframeWatchInterval = setInterval(() => {
-        if (adPlaying || !hasRemainingCheckpoints() || detectLiveFromUrlOrDom()) return;
+        if (adPlaying || !hasRemainingCheckpoints() || isVipAdFreeUser() || detectLiveFromUrlOrDom()) return;
         if (document.visibilityState === 'hidden') return;
         const iframeEl = getIframeEl();
         if (!iframeEl || iframeEl.style.display === 'none' || !iframeEl.getAttribute('src')) return;
@@ -1180,6 +1192,13 @@ function initPlayerAcademyAd() {
     bindEpisodesGalleryEvents();
     bindOverlayAndInputGuards();
     startIframeEmbedMonitor();
+
+    window.addEventListener('pk-iptv-config-changed', () => {
+        if (isVipAdFreeUser()) {
+            clearPendingDelay();
+            if (adPlaying) finishAdBreak();
+        }
+    });
 
     // Hydrate if loadMovie / loadChannel already ran before module initialization
     if (window.__pkPendingMediaLoad) {

@@ -175,11 +175,12 @@ function pkShimmerGatePlugin() {
             function getSafeNext() {
                 try {
                     var cleanPath = (window.location.pathname || '').replace(/^\\/+/, '');
-                    var seg = (cleanPath.indexOf('profile/') === 0) ? cleanPath : (cleanPath.split('/')[0] || 'index.html');
+                    var seg = (cleanPath.indexOf('profile/') === 0) ? cleanPath : (cleanPath.split('/')[0] || '');
+                    var cleanSeg = seg.replace(/\\.html$/i, '');
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
-                    var full = seg + qs + hash;
-                    return full === 'index.html' ? '' : encodeURIComponent(full);
+                    var full = cleanSeg + qs + hash;
+                    return (!cleanSeg || cleanSeg === 'index') ? '' : encodeURIComponent(full);
                 } catch (_) {
                     return '';
                 }
@@ -205,7 +206,7 @@ function pkShimmerGatePlugin() {
                     _iptvKeys.forEach(function (k) { localStorage.removeItem(k); });
                 } catch (_) {}
                 var next = getSafeNext();
-                window.location.replace(target || (next ? ('/login.html?next=' + next) : '/login.html'));
+                window.location.replace(target || (next ? ('/login?next=' + next) : '/login'));
             }
             try {
                 var params = new URLSearchParams(window.location.search);
@@ -259,7 +260,7 @@ function pkShimmerGatePlugin() {
                     if (!cssEl || ((overlaySeen || document.readyState !== 'loading') && document.body && !overlayEl)) {
                         try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
                         var next = getSafeNext();
-                        window.location.replace(next ? ('/login.html?next=' + next) : '/login.html');
+                        window.location.replace(next ? ('/login?next=' + next) : '/login');
                     }
                 });
                 gateObserver.observe(root, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
@@ -362,7 +363,7 @@ function pkShimmerGatePlugin() {
                             root.classList.remove('pk-content-loading');
                             root.classList.add('pk-auth-locked');
                             try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
-                            window.location.replace(target || 'login.html');
+                            window.location.replace(target || '/login');
                         }
                     };
                 };
@@ -1054,7 +1055,7 @@ function pkFindFriendsPlugin() {
                         <i class="fas fa-tv" aria-hidden="true"></i>
                         <span>Criar Sala</span>
                     </button>
-                    <a href="amigos.html" class="pk-friends-seeall">
+                    <a href="/amigos" class="pk-friends-seeall">
                         <span>Ver todos</span>
                         <i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </a>
@@ -1098,7 +1099,7 @@ function pkFindFriendsPlugin() {
                 <p id="pkFmBio" style="font-size: 13px; color: #d4d4d8; line-height: 1.5; margin-bottom: 16px;"></p>
                 <div style="display: flex; gap: 10px;">
                     <button type="button" id="pkFmActionBtn" class="pk-friend-action-btn is-add" style="flex: 1;"></button>
-                    <a href="amigos.html" class="pk-friends-seeall" style="min-height: 40px;">Comunidade</a>
+                    <a href="/amigos" class="pk-friends-seeall" style="min-height: 40px;">Comunidade</a>
                 </div>
             </div>
         </div>
@@ -1141,7 +1142,7 @@ function pkRemoveMoreLiveChannelsPlugin() {
           /(<div[^>]*\bid="nfMoreWrap"[^>]*>[\s\S]*?<div[^>]*class="nf-dropdown-menu[^"]*"[^>]*>)([\s\S]*?)(<\/div>)/i,
           (_full, openPart: string, menuBody: string, closeDiv: string) =>
             openPart +
-            menuBody.replace(/\s*<a\b[^>]*\bhref="canais\.html"[^>]*>[\s\S]*?<\/a>/i, '') +
+            menuBody.replace(/\s*<a\b[^>]*\bhref=["'](?:\.?\/)?canais(?:\.html)?["'][^>]*>[\s\S]*?<\/a>/i, '') +
             closeDiv
         );
       },

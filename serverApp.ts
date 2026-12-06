@@ -112,7 +112,7 @@ export function createApiApp(options: ApiAppOptions = {}): express.Express {
     const protocol = req.secure || req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
     const rawHost = String(req.headers.host || "pkfilmes.app");
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "pkfilmes.app";
-    const backUrl = `${protocol}://${safeHost}/detalhes.html?id=${encodeURIComponent(safeBaseId)}`;
+    const backUrl = `${protocol}://${safeHost}/detalhes?id=${encodeURIComponent(safeBaseId)}`;
 
     const ldJson = JSON.stringify(
       {

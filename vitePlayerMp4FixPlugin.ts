@@ -211,7 +211,7 @@ export function pkPlayerMp4FixPlugin() {
                 } else {
                     const saved = JSON.parse(localStorage.getItem('playingNow'));
                     if (saved) loadMovie(saved.id);
-                    else window.location.href = 'catalogo.html';
+                    else window.location.href = '/catalogo';
                 }`,
           `                if (canalId) {
                     loadChannel(canalId);
@@ -221,7 +221,7 @@ export function pkPlayerMp4FixPlugin() {
                     } else {
                         const saved = JSON.parse(localStorage.getItem('playingNow') || 'null');
                         if (saved) loadMovie(saved.id);
-                        else window.location.href = 'catalogo.html';
+                        else window.location.href = '/catalogo';
                     }
                 } else {
                     const freshMatch = earlyBootedId ? allMovies.find(m => m && m.id == earlyBootedId) : null;
@@ -269,9 +269,9 @@ export function pkPlayerMp4FixPlugin() {
                                 <h3 style="font-size:18px; font-weight:800; margin-bottom:8px;">Conteúdo +50k VIP &amp; PKIPTV</h3>
                                 <p style="font-size:13px; color:#b3b3b3; line-height:1.5; margin-bottom:18px;">Assine o VIP (R$ 7,99/mês) e libere mais de 50 mil filmes e séries automaticamente — sem precisar configurar Meu Perfil — ou informe seu acesso PKIPTV.</p>
                                 <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-                                    <a href="vip.html" style="padding:11px 18px; border-radius:10px; background:#f59e0b; color:#111; font-weight:900; font-size:13px; text-decoration:none; white-space:nowrap;">Assinar VIP (R$ 7,99/mês)</a>
-                                    <a href="perfil.html?tab=iptv" style="padding:11px 16px; border-radius:10px; background:#0063e5; color:#fff; font-weight:800; font-size:13px; text-decoration:none; white-space:nowrap;">Configurar Meu IPTV</a>
-                                    <a href="catalogo.html" style="padding:11px 16px; border-radius:10px; background:rgba(255,255,255,0.1); color:#fff; font-weight:700; font-size:13px; text-decoration:none; white-space:nowrap;">Voltar</a>
+                                    <a href="/vip" style="padding:11px 18px; border-radius:10px; background:#f59e0b; color:#111; font-weight:900; font-size:13px; text-decoration:none; white-space:nowrap;">Assinar VIP (R$ 7,99/mês)</a>
+                                    <a href="/perfil?tab=iptv" style="padding:11px 16px; border-radius:10px; background:#0063e5; color:#fff; font-weight:800; font-size:13px; text-decoration:none; white-space:nowrap;">Configurar Meu IPTV</a>
+                                    <a href="/catalogo" style="padding:11px 16px; border-radius:10px; background:rgba(255,255,255,0.1); color:#fff; font-weight:700; font-size:13px; text-decoration:none; white-space:nowrap;">Voltar</a>
                                 </div>
                             </div>
                         \`;

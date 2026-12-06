@@ -501,7 +501,7 @@
         <!-- Minimal 2-zone Header -->
         <header class="w-full relative z-20 border-b border-white/10 bg-black/75 backdrop-blur-md">
             <div class="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
-                <a href="login.html" class="pk-brand whitespace-nowrap shrink-0">PK FILMES</a>
+                <a href="/login" class="pk-brand whitespace-nowrap shrink-0">PK FILMES</a>
                 <div class="flex items-center gap-3 shrink-0">
                     <button type="button" id="headerModeToggleBtn" class="px-4 py-2 rounded-md bg-[#e50914] hover:bg-[#f6121d] text-white text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap shrink-0">
                         Entrar
@@ -913,7 +913,7 @@
                             </div>
 
                             <div class="flex items-center justify-between gap-2 pt-1 text-[11px] text-zinc-500">
-                                <a href="curso.html?src=login_proposal" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-300 underline underline-offset-4 transition">
+                                <a href="/curso?src=login_proposal" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-300 underline underline-offset-4 transition">
                                     Ver detalhes completos do curso
                                 </a>
                                 <span>Kiwify · Acesso imediato</span>
@@ -1075,7 +1075,7 @@
                 <button type="button" id="closeVipLockedModalBtn" class="pk-btn-secondary flex-1">
                     Fechar
                 </button>
-                <a href="vip.html" class="pk-btn-primary flex-1 text-center" style="background:#f59e0b;color:#111;text-decoration:none;">
+                <a href="/vip" class="pk-btn-primary flex-1 text-center" style="background:#f59e0b;color:#111;text-decoration:none;">
                     <i class="fas fa-crown text-xs"></i> Seja VIP
                 </a>
             </div>
@@ -1088,7 +1088,7 @@
         import { verifyStrictSupabaseAuth, purgeLocalAuthState, markProfileGatePassed, clearProfileGatePassed, hasPassedProfileGate, sanitizeNextPath } from './authGuard.js';
         import { AVATAR_SECTIONS, AVATAR_BORDERS, formatAvatarLabel, isVipOnlyAvatarUrl, isVipOnlyBorderUrl } from './avatarsData.js';
 
-        const safeNextTarget = sanitizeNextPath(new URLSearchParams(window.location.search).get('next'), 'index.html');
+        const safeNextTarget = sanitizeNextPath(new URLSearchParams(window.location.search).get('next'), '/');
 
         const DEFAULT_ICON_URL = AVATAR_SECTIONS[0].urls[35] || AVATAR_SECTIONS[0].urls[0];
         const PENDING_DRAFT_KEY = 'pk_pending_signup';
@@ -1435,7 +1435,7 @@
                     bio: signupCredentials.bio,
                     age: signupCredentials.age,
                     avatarUrl: DEFAULT_ICON_URL,
-                    redirectPath: '/login.html?step=avatar'
+                    redirectPath: '/login?step=avatar'
                 });
 
                 if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
@@ -1535,7 +1535,7 @@
                     type: 'signup',
                     email: signupCredentials.email,
                     options: {
-                        emailRedirectTo: window.location.origin + '/login.html?step=avatar'
+                        emailRedirectTo: window.location.origin + '/login?step=avatar'
                     }
                 });
                 if (error) throw error;
@@ -1615,7 +1615,7 @@
             const email = document.getElementById('forgotEmailInput').value.trim();
             btn.disabled = true;
             try {
-                await sendPasswordResetEmail(email, '/perfil.html');
+                await sendPasswordResetEmail(email, '/perfil');
                 showFeedback(forgotFeedbackBox, 'Link de recuperação enviado! Confira sua caixa de entrada e spam.', true);
             } catch (err) {
                 const rawMsg = String(err?.message || '');

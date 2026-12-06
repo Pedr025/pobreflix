@@ -1632,8 +1632,8 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
           <h3 class="text-base md:text-lg font-bold mb-1 text-white">Conteúdo VIP &amp; PKIPTV (+50 mil títulos)</h3>
           <p class="text-gray-300 text-[11px] md:text-xs max-w-sm mb-3">Assine o VIP (R$ 7,99/mês) para liberar automaticamente sem configurar nada, ou cadastre seu acesso PKIPTV em Meu Perfil.</p>
           <div class="flex flex-wrap items-center justify-center gap-2">
-            <a href="vip.html" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-extrabold transition inline-flex items-center gap-2"><i class="fas fa-crown"></i> Assinar VIP (R$ 7,99/mês)</a>
-            <a href="perfil.html?tab=iptv" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition inline-flex items-center gap-2"><i class="fas fa-key"></i> Configurar Meu IPTV</a>
+            <a href="/vip" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-extrabold transition inline-flex items-center gap-2"><i class="fas fa-crown"></i> Assinar VIP (R$ 7,99/mês)</a>
+            <a href="/perfil?tab=iptv" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition inline-flex items-center gap-2"><i class="fas fa-key"></i> Configurar Meu IPTV</a>
           </div>
         `;
         playerPlaceholder.classList.remove('hidden');
@@ -3715,7 +3715,7 @@ function setupControlsAndChatDOM() {
   });
   document.getElementById('tvCastCopyLinkBtn')?.addEventListener('click', async () => {
     if (!tvPairCode) return;
-    const tvUrl = `${window.location.origin}/tv.html?code=${encodeURIComponent(tvPairCode)}`;
+    const tvUrl = `${window.location.origin}/tv?code=${encodeURIComponent(tvPairCode)}`;
     try {
       await navigator.clipboard.writeText(tvUrl);
       showToast('Link da TV copiado!');
@@ -4555,7 +4555,7 @@ async function triggerNativeBrowserCast() {
   }
   if (typeof window.PresentationRequest === 'function' && tvPairCode) {
     try {
-      const req = new window.PresentationRequest([`${window.location.origin}/tv.html?code=${encodeURIComponent(tvPairCode)}`]);
+      const req = new window.PresentationRequest([`${window.location.origin}/tv?code=${encodeURIComponent(tvPairCode)}`]);
       await req.start();
       return;
     } catch (_) {}
@@ -4608,10 +4608,10 @@ export async function openTvCastModal() {
 
     tvPairCode = json.pairCode;
     tvConnectedCount = Number(json.tvConnected) || 0;
-    const tvUrl = `${window.location.origin}/tv.html?code=${encodeURIComponent(tvPairCode)}`;
+    const tvUrl = `${window.location.origin}/tv?code=${encodeURIComponent(tvPairCode)}`;
 
     if (codeDisplay) codeDisplay.textContent = tvPairCode;
-    if (linkDisplay) linkDisplay.textContent = `${window.location.host}/tv.html`;
+    if (linkDisplay) linkDisplay.textContent = `${window.location.host}/tv`;
     if (openTvBtn) openTvBtn.href = tvUrl;
     if (qrCanvas) {
       await QRCode.toCanvas(qrCanvas, tvUrl, {

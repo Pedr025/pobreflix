@@ -415,8 +415,8 @@ function renderFindFriendsRow() {
           ? 'Assine o PK VIP para ganhar destaque dourado na comunidade e salas ilimitadas.'
           : 'Explore a página de Amigos para encontrar pessoas e assistir em grupo.';
     const secondaryAction = findFriendsFilter === 'vip'
-      ? '<a href="vip.html" class="pk-friends-seeall"><i class="fas fa-crown" style="color:#f5b50a;" aria-hidden="true"></i><span>Conhecer VIP</span></a>'
-      : '<a href="amigos.html" class="pk-friends-seeall">Explorar Amigos</a>';
+      ? '<a href="/vip" class="pk-friends-seeall"><i class="fas fa-crown" style="color:#f5b50a;" aria-hidden="true"></i><span>Conhecer VIP</span></a>'
+      : '<a href="/amigos" class="pk-friends-seeall">Explorar Amigos</a>';
     row.innerHTML = `
       <div class="pk-friends-empty">
         <div class="pk-friends-empty-copy">
@@ -888,14 +888,14 @@ window.handleFindFriendCardAction = async function (uid) {
 
   const state = getFriendActionState(user);
   if (state.type === 'join_live' && state.roomCode) {
-    window.location.href = `pkparty.html?room=${encodeURIComponent(state.roomCode)}`;
+    window.location.href = `/pkparty?room=${encodeURIComponent(state.roomCode)}`;
     return;
   }
   if (state.type === 'watch_together') {
     if (typeof window.openWpModal === 'function') {
       window.openWpModal();
     } else {
-      window.location.href = 'pkparty.html';
+      window.location.href = '/pkparty';
     }
     return;
   }
