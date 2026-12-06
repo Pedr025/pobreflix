@@ -881,7 +881,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     const hasFallback = candidateIdx + 1 < sourceCandidates.length;
     const waitMs = extendedOnce
       ? (isDirectAttempt ? 2500 : 5000)
-      : (hasFallback ? (isDirectAttempt ? 5000 : 12000) : 20000);
+      : (hasFallback ? (isDirectAttempt ? 4000 : 12000) : 20000);
     activeStallTimer = setTimeout(() => {
       if (seq !== mediaLoadSeq) return;
       const latest = window._lastRoomState || roomState;
@@ -1097,6 +1097,27 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
           mpegtsTriedForSeq = seq;
           return;
         }
+      }
+      if (normalizedOriginal && !probedUrls.has('__resolved_https_redirect__')) {
+        probedUrls.add('__resolved_https_redirect__');
+        try {
+          const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(normalizedOriginal)}`);
+          if (resolveRes.ok) {
+            const resolveData = await resolveRes.json();
+            const resolvedHttps = resolveData?.httpsUrl;
+            if (resolvedHttps && !sourceCandidates.includes(resolvedHttps)) {
+              sourceCandidates.push(resolvedHttps);
+              candidateIdx = sourceCandidates.length - 1;
+              activePlaybackAttempt = null;
+              showBufferingSpinner();
+              armMetadataWatchdog(resolvedHttps);
+              videoPlayer.src = resolvedHttps;
+              videoPlayer.load();
+              syncAfterMount();
+              return;
+            }
+          }
+        } catch (_) {}
       }
       if (seq !== mediaLoadSeq) return;
 

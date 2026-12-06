@@ -581,10 +581,16 @@ export async function handleStreamVideoFetch(
     }
     await assertSafeExternalUrl(targetUrl, dnsLookup, inEdgeRuntime);
 
+    const reqMode = (reqUrl.searchParams.get("mode") || "").trim().toLowerCase();
     const isPlaylist = /\.m3u8(\?|#|$)/i.test(targetUrl);
+    const isVercelRuntime = typeof process !== "undefined" && Boolean(process.env?.VERCEL);
     const UPSTREAM_TIMEOUT_MS = inEdgeRuntime ? 6500 : 5200;
     const PROXY_BUDGET_MS = inEdgeRuntime ? 16500 : 17500;
-    const MAX_PROXY_RANGE_BYTES = inEdgeRuntime ? 8 * 1024 * 1024 : 24 * 1024 * 1024;
+    const MAX_PROXY_RANGE_BYTES = inEdgeRuntime
+      ? 8 * 1024 * 1024
+      : isVercelRuntime
+        ? 12 * 1024 * 1024
+        : 24 * 1024 * 1024;
     const BROWSER_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     const MEDIA_UA = "Lavf/60.16.100";
@@ -889,13 +895,14 @@ export async function handleStreamVideoFetch(
     const fetchWithRedirects = async (
       startUrl: string,
       opts: { referer?: string | null; method?: string; range?: string | null; userAgent?: string; signal?: AbortSignal } = {}
-    ): Promise<{ response: Response | null; finalUrl: string }> => {
+    ): Promise<{ response: Response | null; finalUrl: string; blockedByWafAfterRedirect?: boolean }> => {
       let currentUrl = await assertSafeExternalUrl(startUrl, dnsLookup);
       let resp: Response | null = null;
       let resolvedUrl = currentUrl.toString();
       const maxRedirects = 6;
       const reqMethod = opts.method || (isHeadRequest ? "HEAD" : "GET");
       let activeReferer = opts.referer || null;
+      let redirectedAtLeastOnce = false;
       const failedHttpsUrls = sharedFailedHttpsUrls;
       const fetchedNonSocketUrls = new Set<string>();
       const retriedSocketForUrl = new Set<string>();
@@ -1015,6 +1022,7 @@ export async function handleStreamVideoFetch(
           if (extractRootHost(nextUrlObj.hostname) !== prevRoot) {
             cookieJar.clear();
           }
+          redirectedAtLeastOnce = true;
           currentUrl = nextUrlObj;
           resolvedUrl = currentUrl.toString();
           if (currentUrl.origin !== prevOrigin && !/redetoons\./i.test(currentUrl.hostname)) {
@@ -1024,8 +1032,63 @@ export async function handleStreamVideoFetch(
         }
         break;
       }
-      return { response: resp, finalUrl: resolvedUrl };
+      const finalCt = (resp?.headers?.get("content-type") || "").toLowerCase();
+      const blockedByWafAfterRedirect =
+        redirectedAtLeastOnce &&
+        Boolean(resp) &&
+        resp!.status === 403 &&
+        (Boolean(resp!.headers.get("cf-ray")) || finalCt.includes("text/html"));
+      return { response: resp, finalUrl: resolvedUrl, blockedByWafAfterRedirect };
     };
+
+    if (reqMode === "resolve" && method === "GET") {
+      try {
+        const startParsed = await assertSafeExternalUrl(targetUrl, dnsLookup, inEdgeRuntime);
+        const linked = createLinkedTimeoutSignal(parentAbort, 4500);
+        try {
+          let resolvedTarget = startParsed.toString();
+          const hopReqHeaders: Record<string, string> = {
+            "User-Agent": BROWSER_UA,
+            Accept: "*/*"
+          };
+          if (targetUrl.toLowerCase().includes("redetoons.")) {
+            hopReqHeaders["Referer"] = "https://redetoons.fun/";
+          }
+          const hopRes = await fetch(startParsed.toString(), {
+            method: "GET",
+            headers: hopReqHeaders,
+            redirect: "manual",
+            signal: linked.signal
+          });
+          if (hopRes.status >= 300 && hopRes.status < 400) {
+            const loc = hopRes.headers.get("location");
+            try { await hopRes.body?.cancel?.(); } catch {}
+            if (loc) {
+              const absLoc = new URL(loc.trim().replace(/ /g, "%20"), startParsed).toString();
+              const safeLoc = await assertSafeExternalUrl(absLoc, dnsLookup, inEdgeRuntime);
+              resolvedTarget = safeLoc.toString();
+            }
+          } else {
+            try { await hopRes.body?.cancel?.(); } catch {}
+          }
+          const httpsUrl = resolvedTarget
+            .replace(/^http:\/\//i, "https://")
+            .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
+          return jsonFetchResponse(200, {
+            ok: true,
+            resolvedUrl: resolvedTarget,
+            httpsUrl
+          });
+        } finally {
+          linked.cleanup();
+        }
+      } catch (resolveErr: any) {
+        return jsonFetchResponse(502, {
+          ok: false,
+          error: resolveErr?.message || "Falha ao resolver redirecionamento."
+        });
+      }
+    }
 
     const isAcceptableResponse = (r: Response | null): boolean => {
       if (!r || r.status >= 400) return false;
@@ -1215,8 +1278,8 @@ export async function handleStreamVideoFetch(
     const executeAttemptWithRangeFallback = async (
       attempt: (typeof attempts)[number],
       signalOverride?: AbortSignal
-    ): Promise<{ response: Response | null; finalUrl: string }> => {
-      let { response: candidate, finalUrl } = await fetchWithRedirects(attempt.url, {
+    ): Promise<{ response: Response | null; finalUrl: string; blockedByWafAfterRedirect?: boolean }> => {
+      let { response: candidate, finalUrl, blockedByWafAfterRedirect } = await fetchWithRedirects(attempt.url, {
         ...attempt,
         signal: signalOverride
       });
@@ -1239,6 +1302,7 @@ export async function handleStreamVideoFetch(
         });
         candidate = retryRes.response;
         finalUrl = retryRes.finalUrl;
+        blockedByWafAfterRedirect = retryRes.blockedByWafAfterRedirect;
       }
 
       // Only drop Range header when upstream explicitly rejects Range (416 / 501 / 400) on offset 0
@@ -1259,9 +1323,10 @@ export async function handleStreamVideoFetch(
         });
         candidate = unRangedRes.response;
         finalUrl = unRangedRes.finalUrl;
+        blockedByWafAfterRedirect = unRangedRes.blockedByWafAfterRedirect;
       }
 
-      return { response: candidate, finalUrl };
+      return { response: candidate, finalUrl, blockedByWafAfterRedirect };
     };
 
     const considerCandidate = async (
@@ -1440,8 +1505,12 @@ export async function handleStreamVideoFetch(
       }
 
       try {
-        const { response: candidate, finalUrl } = await executeAttemptWithRangeFallback(attempt);
+        const { response: candidate, finalUrl, blockedByWafAfterRedirect } = await executeAttemptWithRangeFallback(attempt);
         if (await considerCandidate(candidate, finalUrl, attempt)) {
+          break;
+        }
+        if (blockedByWafAfterRedirect && attempt.url === targetUrl) {
+          // Hop 1 already succeeded and redirected to a Cloudflare-protected storage node; avoid hammering Hop 1 with MEDIA_UA/Referer
           break;
         }
       } catch (attemptErr: any) {

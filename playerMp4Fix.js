@@ -696,7 +696,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         const hasFallback = candidateIdx + 1 < candidates.length;
         const waitMs = extendedOnce
             ? (isDirectAttempt ? 2500 : 5000)
-            : (hasFallback ? (isDirectAttempt ? 5000 : 12000) : 20000);
+            : (hasFallback ? (isDirectAttempt ? 4000 : 12000) : 20000);
         activeStallTimer = setTimeout(() => {
             if (seq !== playerLoadSeq) return;
             // Stay armed until readyState >= 2 (loadeddata/canplay) — readyState === 1 (loadedmetadata) alone can freeze at 0:00 if mdat stalls!
@@ -891,6 +891,22 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                 if (await tryProbeAndMountStream(getProxyStreamUrl(cleanUrl, false), 2500)) return;
                 if (alternateVodMirror && (await tryProbeAndMountStream(getProxyStreamUrl(alternateVodMirror, false), 2500))) return;
                 if (directStreamFallback && directStreamFallback.includes('/api/stream-video') && (await tryProbeAndMountStream(directStreamFallback, 2500))) return;
+            }
+            if (!probedUrls.has('__resolved_https_redirect__')) {
+                probedUrls.add('__resolved_https_redirect__');
+                try {
+                    const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanUrl)}`);
+                    if (resolveRes.ok) {
+                        const resolveData = await resolveRes.json();
+                        const resolvedHttps = resolveData?.httpsUrl;
+                        if (resolvedHttps && !candidates.includes(resolvedHttps)) {
+                            candidates.push(resolvedHttps);
+                            candidateIdx = candidates.length - 1;
+                            mountNativeUrl(resolvedHttps);
+                            return;
+                        }
+                    }
+                } catch (_) {}
             }
             if (seq !== playerLoadSeq) return;
 
