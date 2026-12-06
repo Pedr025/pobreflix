@@ -62,8 +62,10 @@ function initCatalogIptvBanner() {
 
     let lastFocused = null;
 
-    function openModal() {
-        lastFocused = document.activeElement instanceof HTMLElement ? document.activeElement : whyBtn;
+    function openModal(triggerEl) {
+        lastFocused = triggerEl instanceof HTMLElement
+            ? triggerEl
+            : (document.activeElement instanceof HTMLElement ? document.activeElement : whyBtn);
         modal.hidden = false;
         modal.setAttribute('aria-hidden', 'false');
         document.documentElement.classList.add('pk-iptv-modal-open');
@@ -83,7 +85,9 @@ function initCatalogIptvBanner() {
         }
     }
 
-    whyBtn.addEventListener('click', openModal);
+    window.__pkOpenIptvWhyModal = openModal;
+
+    whyBtn.addEventListener('click', () => openModal(whyBtn));
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
     if (okBtn) okBtn.addEventListener('click', closeModal);
 
