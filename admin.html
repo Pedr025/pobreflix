@@ -233,7 +233,19 @@
                             <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Conteúdo da Lista M3U / TXT</label>
                             <button type="button" onclick="clearIptvInput()" class="text-[10px] text-slate-400 hover:text-red-400 font-bold uppercase tracking-wider transition-all cursor-pointer">Limpar</button>
                         </div>
-                        <textarea id="iptvRawInput" oninput="scheduleIptvParse()" rows="7" placeholder="#EXTM3U&#10;#EXTINF:-1 tvg-name=&quot;+ A Noiva! (2026)&quot; tvg-logo=&quot;https://image.tmdb.org/...&quot; group-title=&quot;FILMES&quot;,+ A Noiva! (2026)&#10;http://imugosi.online/movie/...mp4" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl p-3 text-xs font-mono text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"></textarea>
+                        <div id="iptvLoadedFileBanner" class="hidden flex items-center justify-between gap-3 bg-emerald-950/40 border border-emerald-500/35 rounded-xl px-3.5 py-2.5 text-xs">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <i class="fas fa-file-code text-emerald-400 text-base shrink-0"></i>
+                                <div class="min-w-0">
+                                    <p id="iptvLoadedFileName" class="font-bold text-emerald-200 truncate">lista.m3u</p>
+                                    <p id="iptvLoadedFileMeta" class="text-[10px] text-emerald-400/80">Processado em modo rápido (sem travar o navegador)</p>
+                                </div>
+                            </div>
+                            <button type="button" onclick="clearIptvInput()" class="px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-red-500/20 border border-slate-700 hover:border-red-500/40 text-[10px] font-bold text-slate-300 hover:text-red-300 transition shrink-0 cursor-pointer">
+                                Remover arquivo
+                            </button>
+                        </div>
+                        <textarea id="iptvRawInput" oninput="onIptvTextareaInput()" rows="7" placeholder="#EXTM3U&#10;#EXTINF:-1 tvg-name=&quot;+ A Noiva! (2026)&quot; tvg-logo=&quot;https://image.tmdb.org/...&quot; group-title=&quot;FILMES&quot;,+ A Noiva! (2026)&#10;http://imugosi.online/movie/...mp4" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl p-3 text-xs font-mono text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"></textarea>
                     </div>
 
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
@@ -257,7 +269,7 @@
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 text-xs">
                         <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                            <input type="checkbox" id="iptvSkipLiveTs" checked onchange="parseIptvList()" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+                            <input type="checkbox" id="iptvSkipLiveTs" checked onchange="parseIptvList(false, true)" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
                             <span>
                                 <strong class="text-slate-200 block">Ignorar canais ao vivo (.ts / /live/)</strong>
                                 <span class="text-[10px] text-slate-400">Mantém apenas filmes e episódios VOD (.mp4/.mkv/.m3u8).</span>
@@ -313,7 +325,7 @@
                     </div>
 
                     <div class="flex flex-col sm:flex-row gap-3 pt-1">
-                        <button type="button" onclick="parseIptvList(true)" class="sm:w-1/3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
+                        <button type="button" id="btnIptvAnalyze" onclick="parseIptvList(true, true)" class="sm:w-1/3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
                             <i class="fas fa-list-check"></i> ANALISAR LISTA
                         </button>
                         <button type="button" id="btnIptvSubmit" onclick="submitIptvToGithub()" class="sm:w-2/3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-emerald-900/30 text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
@@ -959,6 +971,31 @@
                 parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
             }
             return btoa(parts.join(""));
+        }
+
+        async function safeEncodeBase64Async(str) {
+            const bytes = new TextEncoder().encode(String(str || ""));
+            const BLOCK = 3 * 1024 * 1024; // múltiplo de 3 para concatenar btoa sem padding intermediário
+            if (bytes.length <= BLOCK) {
+                const CHUNK = 0x8000;
+                const parts = [];
+                for (let i = 0; i < bytes.length; i += CHUNK) {
+                    parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
+                }
+                return btoa(parts.join(""));
+            }
+            const b64Parts = [];
+            const SUB = 0x8000;
+            for (let offset = 0; offset < bytes.length; offset += BLOCK) {
+                const slice = bytes.subarray(offset, Math.min(offset + BLOCK, bytes.length));
+                const strParts = [];
+                for (let j = 0; j < slice.length; j += SUB) {
+                    strParts.push(String.fromCharCode.apply(null, slice.subarray(j, j + SUB)));
+                }
+                b64Parts.push(btoa(strParts.join("")));
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            return b64Parts.join("");
         }
 
         function cleanRepoStr(str) {
@@ -3542,9 +3579,9 @@ s.textContent = '▼';
             const runGitDataCommit = async (currentText) => {
                 if (typeof logFn === 'function') {
                     const mb = (new TextEncoder().encode(currentText).byteLength / (1024 * 1024)).toFixed(2);
-                    logFn(`Enviando base (${mb} MB) via GitHub Git Blobs API...`, 'info');
+                    logFn(`Codificando e enviando base (${mb} MB) via GitHub Git Blobs API...`, 'info');
                 }
-                const encodedB64 = safeEncodeBase64(currentText);
+                const encodedB64 = await safeEncodeBase64Async(currentText);
                 const blobRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/blobs`, {
                     method: 'POST',
                     headers: ghHeaders,
@@ -3690,38 +3727,129 @@ s.textContent = '▼';
 
         // ============ IPTV M3U/TXT IMPORTER ============
         let parsedIptvEntries = [];
+        let parsedIptvSkippedCount = 0;
         let iptvParseTimer = null;
         let iptvUploadCancelled = false;
         let iptvSkipRemainingTmdb = false;
+        let iptvLoadedFile = null;
+        let iptvSourceDirty = false;
+        let iptvIsParsing = false;
+        let activeIptvWorker = null;
+
+        function formatFileSizePt(bytes) {
+            const b = Number(bytes || 0);
+            if (b < 1024) return `${b} B`;
+            if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+            return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+        }
+
+        function setIptvFileBanner(file, extraMeta = '') {
+            const banner = document.getElementById('iptvLoadedFileBanner');
+            const nameEl = document.getElementById('iptvLoadedFileName');
+            const metaEl = document.getElementById('iptvLoadedFileMeta');
+            if (!banner) return;
+            if (!file) {
+                banner.classList.add('hidden');
+                return;
+            }
+            banner.classList.remove('hidden');
+            if (nameEl) nameEl.textContent = file.name || 'lista.m3u';
+            if (metaEl) {
+                const sizeTxt = formatFileSizePt(file.size);
+                metaEl.textContent = extraMeta ? `${sizeTxt} • ${extraMeta}` : `${sizeTxt} • Lido diretamente em streaming (sem travar a tela)`;
+            }
+        }
+
+        function onIptvTextareaInput() {
+            const textarea = document.getElementById('iptvRawInput');
+            if (iptvLoadedFile && textarea && textarea.value.trim().length > 0) {
+                iptvLoadedFile = null;
+                setIptvFileBanner(null);
+            }
+            iptvSourceDirty = true;
+            scheduleIptvParse();
+        }
 
         function scheduleIptvParse() {
             if (iptvParseTimer) clearTimeout(iptvParseTimer);
-            iptvParseTimer = setTimeout(() => parseIptvList(false), 220);
+            const textarea = document.getElementById('iptvRawInput');
+            const len = textarea ? textarea.value.length : 0;
+            const delay = len > 250000 ? 500 : 220;
+            iptvParseTimer = setTimeout(() => parseIptvList(false, true), delay);
+        }
+
+        function stopActiveIptvWorker() {
+            if (activeIptvWorker) {
+                try { activeIptvWorker.terminate(); } catch (_) {}
+                activeIptvWorker = null;
+            }
+            iptvIsParsing = false;
         }
 
         function handleIptvFileUpload(ev) {
             const file = ev && ev.target && ev.target.files ? ev.target.files[0] : null;
             if (!file) return;
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                const textarea = document.getElementById('iptvRawInput');
-                if (textarea) {
-                    textarea.value = String((e && e.target && e.target.result) || '');
-                    parseIptvList(true);
+
+            stopActiveIptvWorker();
+            iptvLoadedFile = file;
+            iptvSourceDirty = true;
+
+            const textarea = document.getElementById('iptvRawInput');
+            // Para evitar que listas grandes (>200 KB) travem a renderização do DOM do textarea,
+            // arquivos grandes são lidos em chunks direto pelo File/Worker sem popular o textarea.
+            if (file.size <= 200 * 1024) {
+                const reader = new FileReader();
+                reader.onload = async (e) => {
+                    if (textarea) {
+                        textarea.value = String((e && e.target && e.target.result) || '');
+                    }
+                    setIptvFileBanner(file, 'Arquivo pequeno carregado');
+                    await parseIptvList(true, true);
                     if (typeof window.adminToast === 'function') {
                         window.adminToast(`Arquivo "${file.name}" carregado com sucesso!`, 'success');
                     }
+                };
+                reader.readAsText(file, 'utf-8');
+            } else {
+                if (textarea) {
+                    textarea.value = '';
+                    textarea.placeholder = `Arquivo "${file.name}" (${formatFileSizePt(file.size)}) carregado em memória rápida.\nA visualização de texto foi omitida para não travar o navegador.`;
                 }
-            };
-            reader.readAsText(file, 'utf-8');
+                setIptvFileBanner(file, 'Analisando em segundo plano...');
+                parseIptvList(true, true).then((entries) => {
+                    if (entries && !iptvUploadCancelled) {
+                        setIptvFileBanner(file, `${entries.length.toLocaleString('pt-BR')} itens VOD prontos`);
+                        if (typeof window.adminToast === 'function') {
+                            window.adminToast(`Arquivo "${file.name}" analisado sem travamentos!`, 'success');
+                        }
+                    }
+                });
+            }
         }
 
         function clearIptvInput() {
+            stopActiveIptvWorker();
+            iptvLoadedFile = null;
+            iptvSourceDirty = false;
+            parsedIptvEntries = [];
+            parsedIptvSkippedCount = 0;
+
             const textarea = document.getElementById('iptvRawInput');
             const fileInput = document.getElementById('iptvFileInput');
-            if (textarea) textarea.value = '';
+            const progressWrap = document.getElementById('iptvProgressWrap');
+            const btnSubmit = document.getElementById('btnIptvSubmit');
+            const btnAnalyze = document.getElementById('btnIptvAnalyze');
+
+            if (textarea) {
+                textarea.value = '';
+                textarea.placeholder = '#EXTM3U\n#EXTINF:-1 tvg-name="+ A Noiva! (2026)" tvg-logo="https://image.tmdb.org/..." group-title="FILMES",+ A Noiva! (2026)\nhttp://imugosi.online/movie/...mp4';
+            }
             if (fileInput) fileInput.value = '';
-            parsedIptvEntries = [];
+            if (progressWrap) progressWrap.classList.add('hidden');
+            if (btnSubmit) btnSubmit.disabled = false;
+            if (btnAnalyze) btnAnalyze.disabled = false;
+
+            setIptvFileBanner(null);
             renderIptvStatsAndPreview(0);
         }
 
@@ -3808,69 +3936,441 @@ s.textContent = '▼';
             return safe;
         }
 
-        function parseIptvM3uText(rawText, skipLiveTs = true) {
-            const lines = String(rawText || '').split(/\r?\n/);
-            const entries = [];
-            let skippedCount = 0;
-            let pendingMeta = null;
+        function createIptvParserWorkerScript() {
+            return `
+                const RE_TVG_NAME = /tvg-name=["']([^"']*)["']/i;
+                const RE_TVG_LOGO = /tvg-logo=["']([^"']*)["']/i;
+                const RE_GROUP_TITLE = /group-title=["']([^"']*)["']/i;
+                const RE_LIVE_URL = /\\/live\\/|\\.ts(?:[?#]|$)/i;
+                const RE_HTTP_LINE = /^https?:\\/\\/[^\\s"'<>]+$/i;
+                const RE_TMDB_SMALL = /^https?:\\/\\/image\\.tmdb\\.org\\/t\\/p\\/w(?:200|300|400)\\//i;
+                const RE_LEADING_MARKS = /^[+\\-*•]+\\s+/;
+                const RE_QUALITY_TAGS = /\\[(?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional)\\]/gi;
+                const RE_YEAR_END = /\\(\\s*((?:19|20)\\d{2})\\s*\\)\\s*$/;
+                const RE_EPISODE = /^(.*?)\\s+(?:[ST](\\d{1,2})\\s*E(\\d{1,3})|(\\d{1,2})x(\\d{1,3}))(?:\\b.*)?$/i;
+                const RE_SERIES_HINT = /\\/series\\/|s[eé]ries?/i;
+                const CAT_MAP = {
+                    'FILMES': 'Filmes',
+                    'LANÇAMENTOS': 'Filmes',
+                    'LANCAMENTOS': 'Filmes',
+                    'AÇÃO': 'Ação',
+                    'ACAO': 'Ação',
+                    'AVENTURA': 'Aventura',
+                    'ANIMAÇÃO': 'Animação',
+                    'ANIMACAO': 'Animação',
+                    'INFANTIL': 'Animação',
+                    'COMÉDIA': 'Comédia',
+                    'COMEDIA': 'Comédia',
+                    'DRAMA': 'Drama',
+                    'TERROR': 'Terror',
+                    'SUSPENSE': 'Thriller',
+                    'ROMANCE': 'Romance',
+                    'FICÇÃO': 'Ficção científica',
+                    'FICCAO': 'Ficção científica',
+                    'FANTASIA': 'Fantasia',
+                    'CRIME': 'Crime',
+                    'DOCUMENTÁRIO': 'Documentário',
+                    'DOCUMENTARIO': 'Documentário',
+                    'GUERRA': 'Guerra',
+                    'FAROESTE': 'Faroeste',
+                    'FAMÍLIA': 'Família',
+                    'FAMILIA': 'Família'
+                };
 
-            const extractAttr = (line, attr) => {
-                const re = new RegExp(attr + '=["\x27]([^"\x27]*)["\x27]', 'i');
-                const m = line.match(re);
-                return m ? m[1].trim() : '';
+                function hashHex(str) {
+                    let h = 0x811c9dc5;
+                    const s = String(str || '');
+                    for (let i = 0; i < s.length; i++) {
+                        h ^= s.charCodeAt(i);
+                        h = Math.imul(h, 0x01000193);
+                    }
+                    return (h >>> 0).toString(16).padStart(8, '0');
+                }
+
+                function cleanTitle(raw) {
+                    let s = String(raw || '').replace(/\\uFEFF/g, '').trim();
+                    s = s.replace(RE_LEADING_MARKS, '');
+                    s = s.replace(RE_QUALITY_TAGS, '');
+                    return s.replace(/\\s{2,}/g, ' ').trim();
+                }
+
+                function extractSearchMeta(displayTitle) {
+                    let s = cleanTitle(displayTitle);
+                    let year = '';
+                    const yMatch = s.match(RE_YEAR_END);
+                    if (yMatch) {
+                        year = yMatch[1];
+                        s = s.slice(0, yMatch.index).trim();
+                    }
+                    const epMatch = s.match(RE_EPISODE);
+                    let seasonNum = null;
+                    let episodeNum = null;
+                    if (epMatch) {
+                        s = epMatch[1].replace(/[\\-:]+$/, '').trim();
+                        seasonNum = parseInt(epMatch[2] || epMatch[4], 10);
+                        episodeNum = parseInt(epMatch[3] || epMatch[5], 10);
+                    }
+                    return { searchTitle: s, year, seasonNum, episodeNum };
+                }
+
+                function normalizeCat(rawGroup, isSerie) {
+                    if (isSerie) return 'Séries';
+                    let g = String(rawGroup || '').trim();
+                    if (!g) return 'Filmes';
+                    if (g.includes('|')) g = g.split('|').pop().trim();
+                    if (g.includes(':')) g = g.split(':').pop().trim();
+                    const upper = g.toUpperCase();
+                    if (CAT_MAP[upper]) return CAT_MAP[upper];
+                    return g.charAt(0).toUpperCase() + g.slice(1).toLowerCase();
+                }
+
+                function sanitizeHttp(raw) {
+                    const s = String(raw || '').trim();
+                    if (!s || !RE_HTTP_LINE.test(s)) return '';
+                    return s;
+                }
+
+                function upgradeLogo(rawLogo) {
+                    const safe = sanitizeHttp(rawLogo);
+                    if (!safe) return '';
+                    if (RE_TMDB_SMALL.test(safe)) {
+                        return safe.replace(/\\/t\\/p\\/w(?:200|300|400)\\//i, '/t/p/w500/').replace(/^http:\\/\\//i, 'https://');
+                    }
+                    return safe;
+                }
+
+                function parseExtinfLine(extinfLine) {
+                    const commaIdx = extinfLine.indexOf(',');
+                    const commaTitle = commaIdx !== -1 ? extinfLine.slice(commaIdx + 1).trim() : '';
+                    const mName = extinfLine.match(RE_TVG_NAME);
+                    const mLogo = extinfLine.match(RE_TVG_LOGO);
+                    const mGroup = extinfLine.match(RE_GROUP_TITLE);
+                    return {
+                        rawTitle: (mName && mName[1] ? mName[1].trim() : '') || commaTitle,
+                        logo: mLogo && mLogo[1] ? mLogo[1].trim() : '',
+                        group: mGroup && mGroup[1] ? mGroup[1].trim() : ''
+                    };
+                }
+
+                self.onmessage = async (ev) => {
+                    const payload = ev.data || {};
+                    const skipLiveTs = payload.skipLiveTs !== false;
+                    const entries = [];
+                    const seenUrls = new Set();
+                    let skippedCount = 0;
+                    let pendingExtinfLine = '';
+
+                    const processLine = (rawLine) => {
+                        const line = rawLine.trim();
+                        if (!line) return;
+                        if (line.charCodeAt(0) === 35) { // '#'
+                            if (line.startsWith('#EXTINF')) {
+                                pendingExtinfLine = line;
+                            }
+                            return;
+                        }
+                        if (line.startsWith('http://') || line.startsWith('https://') || /^https?:\\/\\//i.test(line)) {
+                            const streamUrl = sanitizeHttp(line);
+                            if (!streamUrl) {
+                                pendingExtinfLine = '';
+                                return;
+                            }
+                            if (skipLiveTs && RE_LIVE_URL.test(streamUrl)) {
+                                skippedCount++;
+                                pendingExtinfLine = '';
+                                return;
+                            }
+                            if (seenUrls.has(streamUrl)) {
+                                pendingExtinfLine = '';
+                                return;
+                            }
+                            seenUrls.add(streamUrl);
+
+                            const meta = pendingExtinfLine
+                                ? parseExtinfLine(pendingExtinfLine)
+                                : { rawTitle: '', logo: '', group: 'Filmes' };
+                            pendingExtinfLine = '';
+
+                            const slashIdx = streamUrl.lastIndexOf('/');
+                            const rawTail = slashIdx !== -1 ? streamUrl.slice(slashIdx + 1) : '';
+                            const qIdx = rawTail.indexOf('?');
+                            const rawFileName = (qIdx !== -1 ? rawTail.slice(0, qIdx) : rawTail).replace(/\\.[a-z0-9]+$/i, '');
+                            let decodedFile = rawFileName;
+                            if (rawFileName.indexOf('%') !== -1) {
+                                try { decodedFile = decodeURIComponent(rawFileName); } catch (_) {}
+                            }
+
+                            const rawDisplay = meta.rawTitle || decodedFile || 'Filme IPTV';
+                            const { searchTitle, year, seasonNum, episodeNum } = extractSearchMeta(rawDisplay);
+                            const cleanNome = cleanTitle(rawDisplay).replace(RE_YEAR_END, '').trim() || searchTitle || 'Título IPTV';
+                            const isSerie = Boolean((seasonNum && episodeNum) || RE_SERIES_HINT.test(streamUrl) || RE_SERIES_HINT.test(meta.group || ''));
+                            const fallbackBaseId = 'iptv-' + hashHex((searchTitle || cleanNome).toLowerCase() + '|' + (isSerie ? 'tv' : 'movie') + '|' + year);
+                            const fallbackId = (isSerie && seasonNum && episodeNum)
+                                ? (fallbackBaseId + '_S' + seasonNum + 'E' + episodeNum)
+                                : fallbackBaseId;
+
+                            const formattedSerieName = (isSerie && seasonNum && episodeNum)
+                                ? ((searchTitle || cleanNome) + ' - T' + seasonNum + 'E' + episodeNum + ' - Episódio ' + episodeNum)
+                                : cleanNome;
+
+                            const upgradedLogo = upgradeLogo(meta.logo);
+                            entries.push({
+                                player: streamUrl,
+                                rawTitle: rawDisplay,
+                                nome: formattedSerieName,
+                                searchTitle: searchTitle || cleanNome,
+                                year,
+                                seasonNum,
+                                episodeNum,
+                                isSerie,
+                                capa: upgradedLogo || 'https://placehold.co/300x450/111116/e5e5e5?text=Sem+Capa',
+                                hasLogo: Boolean(upgradedLogo),
+                                categoria: normalizeCat(meta.group, isSerie),
+                                idade: 'L',
+                                fallbackId
+                            });
+                        }
+                    };
+
+                    try {
+                        if (payload.file) {
+                            const file = payload.file;
+                            const totalSize = file.size || 1;
+                            const CHUNK_SIZE = 2 * 1024 * 1024;
+                            const decoder = new TextDecoder('utf-8');
+                            let remainder = '';
+                            let offset = 0;
+
+                            while (offset < totalSize) {
+                                const end = Math.min(offset + CHUNK_SIZE, totalSize);
+                                const buf = await file.slice(offset, end).arrayBuffer();
+                                const isLast = end >= totalSize;
+                                const chunkText = remainder + decoder.decode(buf, { stream: !isLast });
+
+                                let lineStart = 0;
+                                while (true) {
+                                    const nlIdx = chunkText.indexOf('\\n', lineStart);
+                                    if (nlIdx === -1) break;
+                                    processLine(chunkText.slice(lineStart, nlIdx));
+                                    lineStart = nlIdx + 1;
+                                }
+                                remainder = chunkText.slice(lineStart);
+                                offset = end;
+
+                                self.postMessage({
+                                    type: 'progress',
+                                    pct: Math.round((offset / totalSize) * 100),
+                                    count: entries.length,
+                                    skippedCount
+                                });
+                            }
+                            if (remainder) {
+                                processLine(remainder);
+                            }
+                        } else {
+                            const text = String(payload.text || '');
+                            const totalLen = text.length || 1;
+                            let lineStart = 0;
+                            let linesProcessed = 0;
+                            while (lineStart < text.length) {
+                                const nlIdx = text.indexOf('\\n', lineStart);
+                                if (nlIdx === -1) {
+                                    processLine(text.slice(lineStart));
+                                    break;
+                                }
+                                processLine(text.slice(lineStart, nlIdx));
+                                lineStart = nlIdx + 1;
+                                linesProcessed++;
+                                if ((linesProcessed & 8191) === 0) {
+                                    self.postMessage({
+                                        type: 'progress',
+                                        pct: Math.round((lineStart / totalLen) * 100),
+                                        count: entries.length,
+                                        skippedCount
+                                    });
+                                }
+                            }
+                        }
+                        self.postMessage({ type: 'done', entries, skippedCount });
+                    } catch (err) {
+                        self.postMessage({ type: 'error', message: err && err.message ? err.message : 'Erro ao ler lista M3U' });
+                    }
+                };
+            `;
+        }
+
+        function parseIptvInWorker(source, skipLiveTs, onProgress) {
+            return new Promise((resolve, reject) => {
+                if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+                    reject(new Error('Web Workers indisponíveis'));
+                    return;
+                }
+                stopActiveIptvWorker();
+                const blob = new Blob([createIptvParserWorkerScript()], { type: 'application/javascript' });
+                const workerUrl = URL.createObjectURL(blob);
+                const worker = new Worker(workerUrl);
+                activeIptvWorker = worker;
+                iptvIsParsing = true;
+
+                const cleanup = () => {
+                    URL.revokeObjectURL(workerUrl);
+                    if (activeIptvWorker === worker) activeIptvWorker = null;
+                    iptvIsParsing = false;
+                };
+
+                worker.onmessage = (ev) => {
+                    const msg = ev.data || {};
+                    if (msg.type === 'progress') {
+                        if (typeof onProgress === 'function') onProgress(msg);
+                    } else if (msg.type === 'done') {
+                        cleanup();
+                        try { worker.terminate(); } catch (_) {}
+                        resolve({ entries: msg.entries || [], skippedCount: msg.skippedCount || 0 });
+                    } else if (msg.type === 'error') {
+                        cleanup();
+                        try { worker.terminate(); } catch (_) {}
+                        reject(new Error(msg.message || 'Falha ao processar M3U'));
+                    }
+                };
+
+                worker.onerror = (err) => {
+                    cleanup();
+                    try { worker.terminate(); } catch (_) {}
+                    reject(new Error((err && err.message) || 'Erro no processador de M3U'));
+                };
+
+                if (source && typeof source === 'object' && typeof source.slice === 'function') {
+                    worker.postMessage({ file: source, skipLiveTs });
+                } else {
+                    worker.postMessage({ text: String(source || ''), skipLiveTs });
+                }
+            });
+        }
+
+        async function parseIptvFileChunkedFallback(file, skipLiveTs = true, onProgress = null) {
+            const CHUNK_SIZE = 2 * 1024 * 1024;
+            const totalSize = file.size || 1;
+            const decoder = new TextDecoder('utf-8');
+            const entries = [];
+            const seenUrls = new Set();
+            let skippedCount = 0;
+            let remainder = '';
+            let offset = 0;
+            let pendingExtinfLine = '';
+
+            const parseOnePair = (extLine, urlLine) => {
+                const { entries: one, skippedCount: sk } = parseIptvM3uText((extLine ? extLine + '\n' : '') + urlLine, skipLiveTs);
+                skippedCount += sk;
+                for (let i = 0; i < one.length; i++) {
+                    if (!seenUrls.has(one[i].player)) {
+                        seenUrls.add(one[i].player);
+                        entries.push(one[i]);
+                    }
+                }
             };
 
+            while (offset < totalSize) {
+                const end = Math.min(offset + CHUNK_SIZE, totalSize);
+                const buf = await file.slice(offset, end).arrayBuffer();
+                const isLast = end >= totalSize;
+                const chunkText = remainder + decoder.decode(buf, { stream: !isLast });
+                let lineStart = 0;
+                while (true) {
+                    const nlIdx = chunkText.indexOf('\n', lineStart);
+                    if (nlIdx === -1) break;
+                    const line = chunkText.slice(lineStart, nlIdx).trim();
+                    lineStart = nlIdx + 1;
+                    if (!line) continue;
+                    if (line.startsWith('#EXTINF')) {
+                        pendingExtinfLine = line;
+                    } else if (!line.startsWith('#') && /^https?:\/\//i.test(line)) {
+                        parseOnePair(pendingExtinfLine, line);
+                        pendingExtinfLine = '';
+                    }
+                }
+                remainder = chunkText.slice(lineStart);
+                offset = end;
+                if (typeof onProgress === 'function') {
+                    onProgress({ pct: Math.round((offset / totalSize) * 100), count: entries.length, skippedCount });
+                }
+                await new Promise(r => setTimeout(r, 0));
+            }
+            if (remainder) {
+                const line = remainder.trim();
+                if (line && !line.startsWith('#') && /^https?:\/\//i.test(line)) {
+                    parseOnePair(pendingExtinfLine, line);
+                }
+            }
+            return { entries, skippedCount };
+        }
+
+        function parseIptvM3uText(rawText, skipLiveTs = true) {
+            const text = String(rawText || '');
+            const entries = [];
+            let skippedCount = 0;
+            let pendingExtinfLine = '';
+            const RE_TVG_NAME = /tvg-name=["']([^"']*)["']/i;
+            const RE_TVG_LOGO = /tvg-logo=["']([^"']*)["']/i;
+            const RE_GROUP_TITLE = /group-title=["']([^"']*)["']/i;
+            const RE_LIVE_URL = /\/live\/|\.ts(?:[?#]|$)/i;
             const seenUrls = new Set();
 
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i].trim();
+            let lineStart = 0;
+            while (lineStart <= text.length) {
+                const nlIdx = text.indexOf('\n', lineStart);
+                const line = (nlIdx === -1 ? text.slice(lineStart) : text.slice(lineStart, nlIdx)).trim();
+                lineStart = nlIdx === -1 ? text.length + 1 : nlIdx + 1;
                 if (!line) continue;
 
-                if (line.startsWith('#EXTINF')) {
-                    const commaIdx = line.indexOf(',');
-                    const commaTitle = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : '';
-                    const tvgName = extractAttr(line, 'tvg-name');
-                    const tvgLogo = extractAttr(line, 'tvg-logo');
-                    const groupTitle = extractAttr(line, 'group-title');
-                    pendingMeta = {
-                        rawTitle: tvgName || commaTitle,
-                        logo: tvgLogo,
-                        group: groupTitle
-                    };
+                if (line.charCodeAt(0) === 35) {
+                    if (line.startsWith('#EXTINF')) {
+                        pendingExtinfLine = line;
+                    }
                     continue;
                 }
 
-                if (line.startsWith('#')) {
-                    continue;
-                }
-
-                if (/^https?:\/\//i.test(line)) {
+                if (line.startsWith('http://') || line.startsWith('https://') || /^https?:\/\//i.test(line)) {
                     const streamUrl = safeHttpUrl(line, '');
                     if (!streamUrl) {
-                        pendingMeta = null;
+                        pendingExtinfLine = '';
                         continue;
                     }
 
-                    const isLiveChannel = /\/live\//i.test(streamUrl) || /\.ts(?:[?#]|$)/i.test(streamUrl);
-                    if (skipLiveTs && isLiveChannel) {
+                    if (skipLiveTs && RE_LIVE_URL.test(streamUrl)) {
                         skippedCount++;
-                        pendingMeta = null;
+                        pendingExtinfLine = '';
                         continue;
                     }
 
                     if (seenUrls.has(streamUrl)) {
-                        pendingMeta = null;
+                        pendingExtinfLine = '';
                         continue;
                     }
                     seenUrls.add(streamUrl);
 
-                    const meta = pendingMeta || { rawTitle: '', logo: '', group: 'Filmes' };
-                    pendingMeta = null;
+                    let meta = { rawTitle: '', logo: '', group: 'Filmes' };
+                    if (pendingExtinfLine) {
+                        const commaIdx = pendingExtinfLine.indexOf(',');
+                        const commaTitle = commaIdx !== -1 ? pendingExtinfLine.slice(commaIdx + 1).trim() : '';
+                        const mName = pendingExtinfLine.match(RE_TVG_NAME);
+                        const mLogo = pendingExtinfLine.match(RE_TVG_LOGO);
+                        const mGroup = pendingExtinfLine.match(RE_GROUP_TITLE);
+                        meta = {
+                            rawTitle: (mName && mName[1] ? mName[1].trim() : '') || commaTitle,
+                            logo: mLogo && mLogo[1] ? mLogo[1].trim() : '',
+                            group: mGroup && mGroup[1] ? mGroup[1].trim() : ''
+                        };
+                    }
+                    pendingExtinfLine = '';
 
-                    const urlParts = streamUrl.split('/');
-                    const rawFileName = (urlParts[urlParts.length - 1] || '').split('?')[0].replace(/\.[a-z0-9]+$/i, '');
+                    const slashIdx = streamUrl.lastIndexOf('/');
+                    const rawTail = slashIdx !== -1 ? streamUrl.slice(slashIdx + 1) : '';
+                    const qIdx = rawTail.indexOf('?');
+                    const rawFileName = (qIdx !== -1 ? rawTail.slice(0, qIdx) : rawTail).replace(/\.[a-z0-9]+$/i, '');
                     let decodedFile = rawFileName;
-                    try { decodedFile = decodeURIComponent(rawFileName); } catch (_) {}
+                    if (rawFileName.indexOf('%') !== -1) {
+                        try { decodedFile = decodeURIComponent(rawFileName); } catch (_) {}
+                    }
                     const rawDisplay = meta.rawTitle || decodedFile || 'Filme IPTV';
                     const { searchTitle, year, seasonNum, episodeNum } = extractTitleForTmdbSearch(rawDisplay);
                     const cleanNome = cleanIptvDisplayTitle(rawDisplay).replace(/\(\s*(?:19|20)\d{2}\s*\)\s*$/, '').trim() || searchTitle || 'Título IPTV';
@@ -3915,7 +4415,10 @@ s.textContent = '▼';
             const previewList = document.getElementById('iptvPreviewList');
             const previewNote = document.getElementById('iptvPreviewNote');
 
-            const seriesCount = parsedIptvEntries.filter(x => x.isSerie).length;
+            let seriesCount = 0;
+            for (let i = 0; i < parsedIptvEntries.length; i++) {
+                if (parsedIptvEntries[i] && parsedIptvEntries[i].isSerie) seriesCount++;
+            }
             const moviesCount = parsedIptvEntries.length - seriesCount;
 
             if (totalEl) totalEl.textContent = parsedIptvEntries.length.toLocaleString('pt-BR');
@@ -3970,22 +4473,104 @@ s.textContent = '▼';
             previewList.appendChild(frag);
         }
 
-        function parseIptvList(notify = false) {
+        async function parseIptvList(notify = false, forceReparse = false) {
+            if (!forceReparse && !iptvSourceDirty && parsedIptvEntries.length > 0) {
+                return parsedIptvEntries;
+            }
+
             const rawEl = document.getElementById('iptvRawInput');
             const skipEl = document.getElementById('iptvSkipLiveTs');
             const rawText = rawEl ? rawEl.value : '';
             const skipLiveTs = skipEl ? Boolean(skipEl.checked) : true;
-            const { entries, skippedCount } = parseIptvM3uText(rawText, skipLiveTs);
-            parsedIptvEntries = entries;
-            renderIptvStatsAndPreview(skippedCount);
+
+            const useWorker = Boolean(iptvLoadedFile || rawText.length > 120 * 1024);
+
+            if (!iptvLoadedFile && !rawText.trim()) {
+                parsedIptvEntries = [];
+                parsedIptvSkippedCount = 0;
+                iptvSourceDirty = false;
+                renderIptvStatsAndPreview(0);
+                if (notify && typeof window.adminToast === 'function') {
+                    window.adminToast('Cole ou carregue uma lista IPTV antes de analisar.', 'warning');
+                }
+                return [];
+            }
+
+            let result = { entries: [], skippedCount: 0 };
+
+            if (useWorker) {
+                const progressWrap = document.getElementById('iptvProgressWrap');
+                const progressBar = document.getElementById('iptvProgressBar');
+                const progressText = document.getElementById('iptvProgressText');
+                const progressPct = document.getElementById('iptvProgressPct');
+                const skipBtn = document.getElementById('iptvSkipTmdbBtn');
+                const btnSubmit = document.getElementById('btnIptvSubmit');
+                const btnAnalyze = document.getElementById('btnIptvAnalyze');
+
+                iptvUploadCancelled = false;
+                if (btnSubmit) btnSubmit.disabled = true;
+                if (btnAnalyze) btnAnalyze.disabled = true;
+                if (skipBtn) skipBtn.classList.add('hidden');
+                if (progressWrap) progressWrap.classList.remove('hidden');
+
+                const updateParseBar = (pct, msg) => {
+                    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+                    if (progressBar) progressBar.style.width = clamped + '%';
+                    if (progressPct) progressPct.textContent = clamped + '%';
+                    if (progressText) progressText.textContent = msg;
+                };
+
+                updateParseBar(2, iptvLoadedFile ? `Lendo "${iptvLoadedFile.name}" em segundo plano...` : 'Analisando lista em segundo plano...');
+
+                const onProgress = ({ pct, count, skippedCount }) => {
+                    updateParseBar(
+                        pct,
+                        `Lendo lista M3U: ${Number(count || 0).toLocaleString('pt-BR')} VODs encontrados (${Number(skippedCount || 0).toLocaleString('pt-BR')} .ts ignorados)...`
+                    );
+                };
+
+                try {
+                    const source = iptvLoadedFile || rawText;
+                    try {
+                        result = await parseIptvInWorker(source, skipLiveTs, onProgress);
+                    } catch (workerErr) {
+                        if (iptvLoadedFile) {
+                            result = await parseIptvFileChunkedFallback(iptvLoadedFile, skipLiveTs, onProgress);
+                        } else {
+                            result = parseIptvM3uText(rawText, skipLiveTs);
+                        }
+                    }
+                    updateParseBar(100, `Lista analisada: ${result.entries.length.toLocaleString('pt-BR')} itens VOD prontos.`);
+                    setTimeout(() => {
+                        if (!iptvIsParsing && progressWrap && btnSubmit && !btnSubmit.disabled) {
+                            progressWrap.classList.add('hidden');
+                        }
+                    }, 1200);
+                } finally {
+                    if (btnSubmit) btnSubmit.disabled = false;
+                    if (btnAnalyze) btnAnalyze.disabled = false;
+                }
+            } else {
+                result = parseIptvM3uText(rawText, skipLiveTs);
+            }
+
+            parsedIptvEntries = result.entries;
+            parsedIptvSkippedCount = result.skippedCount;
+            iptvSourceDirty = false;
+            renderIptvStatsAndPreview(result.skippedCount);
+
+            if (iptvLoadedFile) {
+                setIptvFileBanner(iptvLoadedFile, `${result.entries.length.toLocaleString('pt-BR')} itens VOD prontos`);
+            }
+
             if (notify && typeof window.adminToast === 'function') {
-                if (entries.length > 0) {
-                    window.adminToast(`${entries.length} itens prontos para envio (${skippedCount} canais .ts ignorados).`, 'info');
+                if (result.entries.length > 0) {
+                    window.adminToast(`${result.entries.length.toLocaleString('pt-BR')} itens prontos para envio (${result.skippedCount.toLocaleString('pt-BR')} canais .ts ignorados).`, 'info');
                 } else {
                     window.adminToast('Nenhum link VOD válido encontrado na lista.', 'warning');
                 }
             }
-            return entries;
+            return result.entries;
         }
 
         async function lookupTmdbForIptvEntry(entry, cacheMap) {
@@ -4035,6 +4620,18 @@ s.textContent = '▼';
 
         function cancelIptvUpload() {
             iptvUploadCancelled = true;
+            if (iptvIsParsing) {
+                stopActiveIptvWorker();
+                const progressWrap = document.getElementById('iptvProgressWrap');
+                const btnSubmit = document.getElementById('btnIptvSubmit');
+                const btnAnalyze = document.getElementById('btnIptvAnalyze');
+                if (progressWrap) progressWrap.classList.add('hidden');
+                if (btnSubmit) btnSubmit.disabled = false;
+                if (btnAnalyze) btnAnalyze.disabled = false;
+                if (typeof window.adminToast === 'function') {
+                    window.adminToast('Leitura da lista M3U cancelada.', 'info');
+                }
+            }
         }
 
         function skipTmdbAndContinueIptv() {
@@ -4042,7 +4639,11 @@ s.textContent = '▼';
         }
 
         async function submitIptvToGithub() {
-            const entries = parseIptvList(false);
+            if (iptvIsParsing) {
+                window.adminToast('Aguarde terminar a leitura da lista M3U antes de enviar.', 'warning');
+                return;
+            }
+            const entries = await parseIptvList(false, false);
             if (!entries || entries.length === 0) {
                 window.adminToast('Cole ou carregue uma lista IPTV válida antes de enviar.', 'warning');
                 return;
@@ -4203,7 +4804,18 @@ s.textContent = '▼';
                 let skippedExistingCount = 0;
                 const newItemsToPrepend = [];
 
+                const yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
+
                 for (let i = 0; i < entries.length; i++) {
+                    if (iptvUploadCancelled) {
+                        setProgress(0, 'Importação cancelada.');
+                        return;
+                    }
+                    if (i > 0 && i % 300 === 0) {
+                        setProgress(75 + (i / entries.length) * 10, `Montando objetos (${i.toLocaleString('pt-BR')} / ${entries.length.toLocaleString('pt-BR')})...`);
+                        await yieldToMain();
+                    }
+
                     const entry = entries[i];
                     const tmdb = tmdbMatches[i];
                     const baseId = tmdb && tmdb.tmdbId ? String(tmdb.tmdbId) : entry.fallbackId.split('_')[0];
@@ -4287,14 +4899,25 @@ s.textContent = '▼';
                     return;
                 }
 
-                let jsonStr = JSON.stringify(finalCatalog, null, 2);
-                if (jsonStr.length > 24 * 1024 * 1024) {
+                setProgress(86, 'Preparando JSON do catálogo...');
+                await yieldToMain();
+
+                let jsonStr = finalCatalog.length > 3500
+                    ? JSON.stringify(finalCatalog)
+                    : JSON.stringify(finalCatalog, null, 2);
+                if (jsonStr.length > 16 * 1024 * 1024 && finalCatalog.length <= 3500) {
                     jsonStr = JSON.stringify(finalCatalog);
+                }
+
+                const totalBytes = new TextEncoder().encode(jsonStr).byteLength;
+                if (totalBytes > 95 * 1024 * 1024) {
+                    throw new Error(`O arquivo final ficou com ${(totalBytes / (1024 * 1024)).toFixed(1)} MB e excede o limite de 100 MB do GitHub. Desmarque a opção "Gerar campo Rave HTML" ou divida a lista M3U em partes menores.`);
                 }
 
                 openLog();
                 addLog(`Base preparada: ${addedCount} novos, ${updatedCount} atualizados, ${skippedExistingCount} mantidos (Total: ${finalCatalog.length} itens).`, 'info');
                 setProgress(88, `Enviando ${finalCatalog.length.toLocaleString('pt-BR')} itens para o GitHub...`);
+                await yieldToMain();
 
                 const res = await commitCatalogFileToGithub({
                     token,
