@@ -3615,6 +3615,8 @@ s.textContent = '▼';
         
         const _ghDefaultBranchCache = new Map();
         const _ghBranchHeadShaCache = new Map();
+        const _ghStaleHeadShasCache = new Map();
+        const _ghLastCommitTimeCache = new Map();
 
         function ghNoCacheUrl(url) {
             const sep = url.includes('?') ? '&' : '?';
@@ -3765,30 +3767,81 @@ s.textContent = '▼';
                     _ghDefaultBranchCache.set(cleanRepo, defaultBranch);
                 }
 
-                const pushTreeToBranch = async (branch) => {
-                    const branchCacheKey = `${cleanRepo}|${branch}`;
-                    const fetchLatestHeadSha = async () => {
-                        const refRes = await fetch(
-                            ghNoCacheUrl(`https://api.github.com/repos/${cleanRepo}/git/ref/heads/${encodeURIComponent(branch)}`),
+                const [repoOwner, repoName] = cleanRepo.split('/');
+                const fetchLiveBranchTip = async (branch, staleSet = null) => {
+                    // 1. POST /graphql nunca passa por cache HTTP nem CDN (s-maxage=60) do GitHub
+                    if (repoOwner && repoName) {
+                        try {
+                            const gqlRes = await fetch('https://api.github.com/graphql', {
+                                method: 'POST',
+                                cache: 'no-store',
+                                headers: ghHeaders,
+                                body: JSON.stringify({
+                                    query: 'query($owner:String!,$name:String!,$q:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$q){target{oid ... on Commit{tree{oid}}}}}}',
+                                    variables: { owner: repoOwner, name: repoName, q: `refs/heads/${branch}` }
+                                })
+                            });
+                            if (gqlRes.ok) {
+                                const gqlData = await gqlRes.json().catch(() => null);
+                                const target = gqlData && gqlData.data && gqlData.data.repository && gqlData.data.repository.ref && gqlData.data.repository.ref.target;
+                                if (target && target.oid && target.tree && target.tree.oid) {
+                                    return { headSha: target.oid, baseTreeSha: target.tree.oid, source: 'graphql' };
+                                }
+                            }
+                        } catch (_) {}
+                    }
+
+                    // 2. Fallback REST sem cache
+                    let headSha = '';
+                    const refRes = await fetch(
+                        ghNoCacheUrl(`https://api.github.com/repos/${cleanRepo}/git/ref/heads/${encodeURIComponent(branch)}`),
+                        { cache: 'no-store', headers: getGithubAuthHeaders(cleanToken) }
+                    );
+                    if (refRes.ok) {
+                        const refData = await refRes.json().catch(() => null);
+                        if (refData && refData.object && refData.object.sha) {
+                            headSha = refData.object.sha;
+                        }
+                    } else if (refRes.status === 401 || refRes.status === 403) {
+                        const errRef = await refRes.json().catch(() => ({}));
+                        throw buildGithubAuthError(refRes.status, errRef.message, cleanRepo);
+                    }
+
+                    if (!headSha || (staleSet && staleSet.has(headSha))) {
+                        const brRes = await fetch(
+                            ghNoCacheUrl(`https://api.github.com/repos/${cleanRepo}/branches/${encodeURIComponent(branch)}`),
                             { cache: 'no-store', headers: getGithubAuthHeaders(cleanToken) }
                         );
-                        if (!refRes.ok) {
-                            const errRef = await refRes.json().catch(() => ({}));
-                            if (refRes.status === 401 || refRes.status === 403) {
-                                throw buildGithubAuthError(refRes.status, errRef.message, cleanRepo);
+                        if (brRes.ok) {
+                            const brData = await brRes.json();
+                            const brSha = brData && brData.commit ? brData.commit.sha : '';
+                            const brTree = brData && brData.commit && brData.commit.commit && brData.commit.commit.tree ? brData.commit.commit.tree.sha : '';
+                            if (brSha && brTree && (!staleSet || !staleSet.has(brSha))) {
+                                return { headSha: brSha, baseTreeSha: brTree, source: 'branches' };
                             }
-                            throw new Error(`Branch "${branch}" não encontrada (${refRes.status}): ${errRef.message || 'Erro'}`);
+                            if (!headSha && brSha) headSha = brSha;
+                        } else if (brRes.status === 401 || brRes.status === 403) {
+                            const errBr = await brRes.json().catch(() => ({}));
+                            throw buildGithubAuthError(brRes.status, errBr.message, cleanRepo);
                         }
-                        const refData = await refRes.json();
-                        return refData && refData.object ? refData.object.sha : '';
-                    };
+                    }
 
-                    let headSha = await fetchLatestHeadSha();
-                    const trackedHead = _ghBranchHeadShaCache.get(branchCacheKey);
-                    if (trackedHead && headSha === trackedHead.prevSha && trackedHead.headSha) {
-                        await new Promise(r => setTimeout(r, 350));
-                        const recheckedSha = await fetchLatestHeadSha();
-                        headSha = (recheckedSha && recheckedSha !== trackedHead.prevSha) ? recheckedSha : trackedHead.headSha;
+                    if (!headSha || (staleSet && staleSet.has(headSha))) {
+                        const cListRes = await fetch(
+                            ghNoCacheUrl(`https://api.github.com/repos/${cleanRepo}/commits?sha=${encodeURIComponent(branch)}&per_page=1`),
+                            { cache: 'no-store', headers: getGithubAuthHeaders(cleanToken) }
+                        );
+                        if (cListRes.ok) {
+                            const cList = await cListRes.json().catch(() => null);
+                            const top = Array.isArray(cList) && cList[0] ? cList[0] : null;
+                            if (top && top.sha && top.commit && top.commit.tree && top.commit.tree.sha) {
+                                return { headSha: top.sha, baseTreeSha: top.commit.tree.sha, source: 'commits_list' };
+                            }
+                        }
+                    }
+
+                    if (!headSha) {
+                        throw new Error(`Branch "${branch}" não encontrada no repositório "${cleanRepo}".`);
                     }
 
                     const commitRes = await fetch(
@@ -3797,7 +3850,44 @@ s.textContent = '▼';
                     );
                     if (!commitRes.ok) throw new Error(`Erro ao ler commit atual (${commitRes.status})`);
                     const commitData = await commitRes.json();
-                    const baseTreeSha = commitData.tree.sha;
+                    return { headSha, baseTreeSha: commitData.tree.sha, source: 'git_ref' };
+                };
+
+                const pushTreeToBranch = async (branch, failedParentShas) => {
+                    const branchCacheKey = `${cleanRepo}|${branch}`;
+                    let staleSet = _ghStaleHeadShasCache.get(branchCacheKey);
+                    if (!staleSet) {
+                        staleSet = new Set();
+                        _ghStaleHeadShasCache.set(branchCacheKey, staleSet);
+                    }
+
+                    // Garante pequeno respiro de propagação entre commits em sequência rápida
+                    const lastCommitAt = _ghLastCommitTimeCache.get(branchCacheKey) || 0;
+                    const elapsed = Date.now() - lastCommitAt;
+                    if (elapsed >= 0 && elapsed < 1100) {
+                        await new Promise(r => setTimeout(r, 1100 - elapsed));
+                    }
+
+                    let tip = await fetchLiveBranchTip(branch, staleSet);
+                    const trackedHead = _ghBranchHeadShaCache.get(branchCacheKey);
+                    if (trackedHead && trackedHead.headSha && !failedParentShas.has(trackedHead.headSha) && !staleSet.has(trackedHead.headSha)) {
+                        if (staleSet.has(tip.headSha) || failedParentShas.has(tip.headSha)) {
+                            const fallbackCommitRes = await fetch(
+                                ghNoCacheUrl(`https://api.github.com/repos/${cleanRepo}/git/commits/${trackedHead.headSha}`),
+                                { cache: 'no-store', headers: getGithubAuthHeaders(cleanToken) }
+                            );
+                            if (fallbackCommitRes.ok) {
+                                const fallbackCommitData = await fallbackCommitRes.json();
+                                tip = {
+                                    headSha: trackedHead.headSha,
+                                    baseTreeSha: fallbackCommitData.tree.sha,
+                                    source: 'local_tracked'
+                                };
+                            }
+                        }
+                    }
+
+                    const { headSha, baseTreeSha } = tip;
 
                     const treeRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/trees`, {
                         method: 'POST',
@@ -3840,26 +3930,34 @@ s.textContent = '▼';
                         body: JSON.stringify({ sha: newCommitData.sha, force: false })
                     });
                     if (patchRes.ok) {
+                        staleSet.add(headSha);
+                        if (staleSet.size > 200) staleSet.clear();
                         _ghBranchHeadShaCache.set(branchCacheKey, {
                             headSha: newCommitData.sha,
                             prevSha: headSha
                         });
+                        _ghLastCommitTimeCache.set(branchCacheKey, Date.now());
+                    } else if (patchRes.status === 422 || patchRes.status === 409) {
+                        staleSet.add(headSha);
+                        failedParentShas.add(headSha);
                     }
-                    return patchRes;
+                    return { patchRes, usedHeadSha: headSha };
                 };
 
-                const MAX_REF_RETRIES = 4;
+                const MAX_REF_RETRIES = 6;
+                const failedParentShas = new Set();
                 let patchRes = null;
                 for (let attempt = 0; attempt <= MAX_REF_RETRIES; attempt++) {
-                    patchRes = await pushTreeToBranch(defaultBranch);
+                    const attemptOut = await pushTreeToBranch(defaultBranch, failedParentShas);
+                    patchRes = attemptOut.patchRes;
                     if (patchRes.ok || (patchRes.status !== 422 && patchRes.status !== 409)) {
                         break;
                     }
                     if (attempt < MAX_REF_RETRIES) {
                         if (typeof logFn === 'function') {
-                            logFn(`⚠️ Branch atualizada concorrentemente, sincronizando HEAD (${attempt + 1}/${MAX_REF_RETRIES})...`, 'warn');
+                            logFn(`⚠️ Branch atualizada concorrentemente (HEAD ${String(attemptOut.usedHeadSha).slice(0, 7)}), sincronizando (${attempt + 1}/${MAX_REF_RETRIES})...`, 'warn');
                         }
-                        await new Promise(r => setTimeout(r, 400 * (attempt + 1)));
+                        await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
                     }
                 }
                 return patchRes;
@@ -3924,6 +4022,18 @@ s.textContent = '▼';
 
             if (putRes.status === 413 || putRes.status === 422 || putRes.status === 502) {
                 return await runGitDataCommit(textContent);
+            }
+            if (putRes.ok) {
+                try {
+                    const putJson = await putRes.clone().json().catch(() => null);
+                    const commitSha = putJson && putJson.commit && putJson.commit.sha;
+                    if (commitSha) {
+                        const branchName = _ghDefaultBranchCache.get(cleanRepo) || 'main';
+                        const bKey = `${cleanRepo}|${branchName}`;
+                        _ghBranchHeadShaCache.set(bKey, { headSha: commitSha, prevSha: '' });
+                        _ghLastCommitTimeCache.set(bKey, Date.now());
+                    }
+                } catch (_) {}
             }
             return putRes;
         }
