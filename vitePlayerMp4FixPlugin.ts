@@ -211,7 +211,7 @@ export function pkPlayerMp4FixPlugin() {
                 } else {
                     const saved = JSON.parse(localStorage.getItem('playingNow'));
                     if (saved) loadMovie(saved.id);
-                    else window.location.href = '/catalogo';
+                    else window.location.href = 'catalogo.html';
                 }`,
           `                if (canalId) {
                     loadChannel(canalId);
@@ -221,7 +221,7 @@ export function pkPlayerMp4FixPlugin() {
                     } else {
                         const saved = JSON.parse(localStorage.getItem('playingNow') || 'null');
                         if (saved) loadMovie(saved.id);
-                        else window.location.href = '/catalogo';
+                        else window.location.href = 'catalogo.html';
                     }
                 } else {
                     const freshMatch = earlyBootedId ? allMovies.find(m => m && m.id == earlyBootedId) : null;
@@ -255,7 +255,7 @@ export function pkPlayerMp4FixPlugin() {
                 const titleEl = document.getElementById('playerTitle');
                 const subEl = document.getElementById('playerSubtitle');
                 if (titleEl) titleEl.textContent = titleLabel;
-                if (subEl) subEl.textContent = 'Assine o VIP (R$ 7,99/mês) ou configure seu PKIPTV em Meu Perfil';
+                if (subEl) subEl.textContent = 'Cadastre seu IPTV em Meu Perfil para assistir';
                 const vp = document.getElementById('playerViewport');
                 if (vp) {
                     let gateBox = document.getElementById('pkIptvRequiredNotice');
@@ -264,35 +264,19 @@ export function pkPlayerMp4FixPlugin() {
                         gateBox.id = 'pkIptvRequiredNotice';
                         gateBox.style.cssText = 'position:absolute; inset:0; z-index:45; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; background:rgba(8,8,12,0.94); color:#fff;';
                         gateBox.innerHTML = \`
-                            <div style="max-width:440px; background:rgba(20,20,28,0.95); border:1px solid rgba(255,255,255,0.12); border-radius:16px; padding:24px; box-shadow:0 20px 50px rgba(0,0,0,0.6);">
-                                <i class="fas fa-crown" style="font-size:34px; color:#f59e0b; margin-bottom:12px;"></i>
-                                <h3 style="font-size:18px; font-weight:800; margin-bottom:8px;">Conteúdo +50k VIP &amp; PKIPTV</h3>
-                                <p style="font-size:13px; color:#b3b3b3; line-height:1.5; margin-bottom:18px;">Assine o VIP (R$ 7,99/mês) e libere mais de 50 mil filmes e séries automaticamente — sem precisar configurar Meu Perfil — ou informe seu acesso PKIPTV.</p>
+                            <div style="max-width:420px; background:rgba(20,20,28,0.95); border:1px solid rgba(255,255,255,0.12); border-radius:16px; padding:24px; box-shadow:0 20px 50px rgba(0,0,0,0.6);">
+                                <i class="fas fa-satellite-dish" style="font-size:36px; color:#f59e0b; margin-bottom:12px;"></i>
+                                <h3 style="font-size:18px; font-weight:800; margin-bottom:8px;">IPTV não configurado</h3>
+                                <p style="font-size:13px; color:#b3b3b3; line-height:1.5; margin-bottom:18px;">Este título faz parte do catálogo IPTV. Informe seu usuário e senha IPTV em Meu Perfil para liberar a reprodução.</p>
                                 <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-                                    <a href="/vip" style="padding:11px 18px; border-radius:10px; background:#f59e0b; color:#111; font-weight:900; font-size:13px; text-decoration:none; white-space:nowrap;">Assinar VIP (R$ 7,99/mês)</a>
-                                    <a href="/perfil?tab=iptv" style="padding:11px 16px; border-radius:10px; background:#0063e5; color:#fff; font-weight:800; font-size:13px; text-decoration:none; white-space:nowrap;">Configurar Meu IPTV</a>
-                                    <a href="/catalogo" style="padding:11px 16px; border-radius:10px; background:rgba(255,255,255,0.1); color:#fff; font-weight:700; font-size:13px; text-decoration:none; white-space:nowrap;">Voltar</a>
+                                    <a href="perfil.html?tab=iptv" style="padding:11px 18px; border-radius:10px; background:#0063e5; color:#fff; font-weight:800; font-size:13px; text-decoration:none;">Configurar Meu IPTV</a>
+                                    <a href="catalogo.html" style="padding:11px 18px; border-radius:10px; background:rgba(255,255,255,0.1); color:#fff; font-weight:700; font-size:13px; text-decoration:none;">Voltar ao Catálogo</a>
                                 </div>
                             </div>
                         \`;
                         vp.appendChild(gateBox);
                     }
                     gateBox.style.display = 'flex';
-                }
-                if (!window.__pkPlayerVipRetryBound) {
-                    window.__pkPlayerVipRetryBound = true;
-                    window.addEventListener('pk-iptv-config-changed', () => {
-                        if (window.__pkIptv && window.__pkIptv.hasUserIptvConfig()) {
-                            if (Array.isArray(window.__pkRawAllMovies)) {
-                                allMovies = window.__pkIptv.filterCatalog(window.__pkRawAllMovies);
-                                window.__pkPlayerMovies = allMovies;
-                            }
-                            const notice = document.getElementById('pkIptvRequiredNotice');
-                            if (notice && notice.style.display !== 'none') {
-                                loadMovie(id, null);
-                            }
-                        }
-                    });
                 }
             }
 
