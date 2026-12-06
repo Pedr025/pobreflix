@@ -52,6 +52,8 @@
     { "source": "/amigos", "destination": "/amigos.html" },
     { "source": "/vip", "destination": "/vip.html" },
     { "source": "/perfil", "destination": "/perfil.html" },
+    { "source": "/profile", "destination": "/perfil.html" },
+    { "source": "/profile/(.*)", "destination": "/perfil.html" },
     { "source": "/infantil", "destination": "/infantil.html" },
     { "source": "/tv", "destination": "/tv.html" },
     { "source": "/catalogo", "destination": "/catalogo.html" },

@@ -33,6 +33,39 @@ function ffSafeUrl(raw) {
   return /^https?:\/\//i.test(s) || /^\/(?!\/)/.test(s) ? s : '';
 }
 
+function slugifyProfileName(displayName, username, uid) {
+  const baseRaw = (username && String(username).trim()) || (displayName && String(displayName).trim()) || '';
+  const cleaned = baseRaw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (cleaned) return cleaned;
+  return uid ? String(uid) : 'usuario';
+}
+
+function rememberSlugMapping(slug, uid) {
+  if (!slug || !uid) return;
+  try {
+    const raw = localStorage.getItem('pk_profile_slug_uid_map');
+    const map = raw ? JSON.parse(raw) : {};
+    map[slug] = uid;
+    const keys = Object.keys(map);
+    if (keys.length > 250) {
+      keys.slice(0, keys.length - 250).forEach((k) => delete map[k]);
+    }
+    localStorage.setItem('pk_profile_slug_uid_map', JSON.stringify(map));
+  } catch (_) {}
+}
+
+function buildProfileSlugUrl(uid, displayName, username) {
+  const slug = slugifyProfileName(displayName, username, uid);
+  rememberSlugMapping(slug, uid);
+  return `/profile/${encodeURIComponent(slug)}`;
+}
+
 function ffEscapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -256,6 +289,9 @@ async function resolveTrailerForLiveTitle(rawTitle) {
 }
 
 function hydrateLiveTrailers(usersToHydrate) {
+  const isLowEnd =
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('pk-low-end');
   const prefersReduced =
     typeof window !== 'undefined' &&
     window.matchMedia &&
@@ -273,7 +309,7 @@ function hydrateLiveTrailers(usersToHydrate) {
         coverEl.style.backgroundImage = `url('${encodeURI(backdropUrl)}')`;
       }
 
-      if (!trailerKey || prefersReduced) return;
+      if (!trailerKey || prefersReduced || isLowEnd) return;
 
       const wrap = coverEl.querySelector('.pk-friend-trailer-wrap');
       if (!wrap || wrap.dataset.trailerKey === trailerKey) return;
@@ -435,7 +471,7 @@ function renderFindFriendsRow() {
       const vipLabel = u.vipDuo ? 'VIP Duo' : 'VIP';
 
       return `
-        <article class="pk-friend-card ${u.vip ? 'is-vip' : ''}" tabindex="0" onclick="window.openFindFriendPreview('${ffEscapeHtml(u.uid)}')" onkeydown="if(event.key==='Enter'){window.openFindFriendPreview('${ffEscapeHtml(u.uid)}')}">
+        <article class="pk-friend-card ${u.vip ? 'is-vip' : ''}" tabindex="0" onclick="window.openFindFriendProfile('${ffEscapeHtml(u.uid)}')" onkeydown="if(event.key==='Enter'){window.openFindFriendProfile('${ffEscapeHtml(u.uid)}')}">
           <div class="pk-friend-cover" data-ff-uid="${ffEscapeHtml(u.uid)}" style="${bgStyle}">
             ${liveRoom ? `<div class="pk-friend-trailer-wrap"></div>` : ''}
             <div class="pk-friend-cover-scrim"></div>
@@ -446,9 +482,9 @@ function renderFindFriendsRow() {
             <div class="pk-friend-avatar-row">
               <div class="pk-friend-avatar-wrap">
                 <div class="pk-friend-avatar-inner">
-                  <img src="${ffEscapeHtml(u.photoURL)}" alt="${ffEscapeHtml(u.displayName)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${fallbackUrl}';">
+                  <img src="${ffEscapeHtml(u.photoURL)}" alt="${ffEscapeHtml(u.displayName)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${fallbackUrl}';">
                 </div>
-                ${u.border ? `<img src="${ffEscapeHtml(u.border)}" alt="" class="pk-friend-avatar-border" referrerpolicy="no-referrer">` : ''}
+                ${u.border ? `<img src="${ffEscapeHtml(u.border)}" alt="" loading="lazy" decoding="async" class="pk-friend-avatar-border" referrerpolicy="no-referrer">` : ''}
               </div>
               <span class="pk-friend-level-text">Nível ${u.level}</span>
             </div>
@@ -904,6 +940,15 @@ window.handleFindFriendCardAction = async function (uid) {
     console.warn('Erro ao enviar pedido de amizade:', err);
     showFindFriendToast('Não foi possível enviar o pedido de amizade.');
   }
+};
+
+window.openFindFriendProfile = function (uid) {
+  const user = findFriendsUsers.find((u) => u.uid === uid);
+  if (!user) {
+    if (uid) window.location.href = `/profile/${encodeURIComponent(uid)}`;
+    return;
+  }
+  window.location.href = buildProfileSlugUrl(user.uid, user.displayName, user.username);
 };
 
 window.openFindFriendPreview = function (uid) {

@@ -2121,6 +2121,7 @@
                 const unique = [];
                 const seen = new Set();
                 for (const item of list) {
+                    if (window.__pkIptv && window.__pkIptv.isIptvCatalogItem(item)) continue;
                     const name = String(item?.nome || '').replace(/\s*-\s*PK\s*$/gi, '').trim();
                     const cover = String(item?.capa || '').trim();
                     if (!name || !cover.startsWith('http')) continue;

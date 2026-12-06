@@ -2,12 +2,24 @@ import express from "express";
 import { AccessToken } from "livekit-server-sdk";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
-import { handleStreamVideoRequest } from "./nodeVideoTransport.ts";
+import {
+  handleSignedMediaStreamNodeRequest,
+  handleStreamVideoRequest,
+  nodeDnsLookup
+} from "./nodeVideoTransport.ts";
+import {
+  getSharedMediaEngine,
+  getSharedMediaStore,
+  handleIssueMediaTokenFetch
+} from "./media/nodeMediaGateway.ts";
+import { runMediaCacheGc } from "./media/r2RestStore.ts";
+import type { VideoProxyTransport } from "./streamVideoProxy.ts";
 import { createLocalMemoryTvCastStore, type TvCastStore } from "./src/tvCastStore.ts";
 
 export interface ApiAppOptions {
   tvCastStore?: TvCastStore;
   getEnv?: (key: string) => string | undefined;
+  mediaTransport?: VideoProxyTransport;
 }
 
 function escapeHtmlServer(val: unknown): string {
@@ -42,6 +54,7 @@ function isMissingDbFunctionOrColumn(err: any): boolean {
 
 export function createApiApp(options: ApiAppOptions = {}): express.Express {
   const app = express();
+  app.set("trust proxy", 1);
   const tvCastStore = options.tvCastStore || createLocalMemoryTvCastStore();
 
   const readEnv = (key: string): string => {
@@ -77,9 +90,12 @@ export function createApiApp(options: ApiAppOptions = {}): express.Express {
     });
   };
 
-  // Preserved blocked route
+  // Preserved blocked routes
   app.all(["/canais", "/canais.html"], (_req, res) => {
     res.status(410).send("Gone");
+  });
+  app.all(["/scraper", "/scraper.html", "/api/scrape", "/api/scrape/*"], (_req, res) => {
+    res.status(404).send("Not Found");
   });
 
   // Dynamic Rave meta/LD+JSON page
@@ -174,6 +190,7 @@ ${ldJson}
 </html>`;
 
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
     res.send(html);
   });
 
@@ -181,18 +198,72 @@ ${ldJson}
     res.json({ status: "ok", timestamp: new Date().toISOString() });
   });
 
-  // Video Streaming Proxy (Express/Node path for local dev; Worker handles /api/stream-video natively via handleStreamVideoFetch)
+  // Video Streaming Proxy (Express/Node path; shared cache + coalescing with legacy fallback)
   app.options("/api/stream-video", (req, res) => {
-    void handleStreamVideoRequest(req, res);
+    void handleStreamVideoRequest(req, res, options.mediaTransport);
   });
   app.head("/api/stream-video", (req, res) => {
-    void handleStreamVideoRequest(req, res);
+    void handleStreamVideoRequest(req, res, options.mediaTransport);
   });
   app.get("/api/stream-video", (req, res) => {
-    void handleStreamVideoRequest(req, res);
+    void handleStreamVideoRequest(req, res, options.mediaTransport);
   });
 
-  const TOKEN_VERIFY_CACHE_TTL_MS = 30_000;
+  // Signed Shared-Cache Media Endpoint (/api/media/stream)
+  app.options("/api/media/stream", (req, res) => {
+    void handleSignedMediaStreamNodeRequest(req, res, options.mediaTransport);
+  });
+  app.head("/api/media/stream", (req, res) => {
+    void handleSignedMediaStreamNodeRequest(req, res, options.mediaTransport);
+  });
+  app.get("/api/media/stream", (req, res) => {
+    void handleSignedMediaStreamNodeRequest(req, res, options.mediaTransport);
+  });
+
+  // Signed Media URL Token Issuer (/api/media-token)
+  app.all("/api/media-token", async (req, res) => {
+    try {
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : String(v));
+      }
+      let verifiedUid = "";
+      const authHeader = String(req.headers.authorization || "");
+      const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (bearer) {
+        try {
+          const { supabaseUrl, anonKey } = getSupabasePublicConfig();
+          const c = createClient(supabaseUrl, anonKey, {
+            global: { headers: { Authorization: `Bearer ${bearer}` } },
+            auth: { persistSession: false, autoRefreshToken: false }
+          });
+          const { user } = await verifySupabaseAccessTokenCached(c, bearer);
+          if (user?.id) verifiedUid = user.id;
+        } catch {}
+      }
+      if (readEnv("MEDIA_REQUIRE_AUTH") === "1" && !verifiedUid) {
+        return res.status(401).json({ error: "Autenticação obrigatória para gerar token de mídia." });
+      }
+      const reqPath = req.originalUrl || req.url || "/api/media-token";
+      const webReq = new Request(`http://localhost${reqPath.startsWith("/") ? reqPath : `/${reqPath}`}`, {
+        method: req.method,
+        headers,
+        ...(req.method === "POST" ? { body: JSON.stringify(req.body || {}) } : {})
+      });
+      const webRes = await handleIssueMediaTokenFetch(webReq, {
+        uid: verifiedUid || undefined,
+        dnsLookup: options.mediaTransport?.dnsLookup || nodeDnsLookup
+      });
+      res.status(webRes.status);
+      webRes.headers.forEach((v, k) => res.setHeader(k, v));
+      const text = await webRes.text();
+      return res.send(text);
+    } catch {
+      return res.status(500).json({ error: "Falha ao emitir token de mídia." });
+    }
+  });
+
+  const TOKEN_VERIFY_CACHE_TTL_MS = 120_000;
   const TOKEN_VERIFY_CACHE_MAX = 1000;
   const verifiedTokenCache = new Map<string, { user: any; expiresAt: number }>();
   const verifiedUserProfileCache = new Map<string, { profile: any; expiresAt: number }>();
@@ -272,7 +343,7 @@ ${ldJson}
     if (!profile) {
       const { data: fetchedProfile } = await callerClient
         .from("profiles")
-        .select("id, display_name, banned, movies_count, level")
+        .select("id, display_name, vip, vip_duo, premium, role, banned, movies_count, level")
         .eq("id", user.id)
         .maybeSingle();
       profile = fetchedProfile || null;
@@ -517,18 +588,32 @@ ${ldJson}
       return { errorStatus: 401, error: "Sessão inválida ou expirada." };
     }
 
-    const { data: profile } = await supabaseClient
-      .from("profiles")
-      .select("id, display_name, banned")
-      .eq("id", user.id)
-      .maybeSingle();
+    const now = Date.now();
+    const cachedProf = verifiedUserProfileCache.get(user.id);
+    let profile = cachedProf && cachedProf.expiresAt > now ? cachedProf.profile : null;
+    if (!profile) {
+      const { data: fetchedProfile } = await supabaseClient
+        .from("profiles")
+        .select("id, display_name, vip, vip_duo, premium, role, banned, movies_count, level")
+        .eq("id", user.id)
+        .maybeSingle();
+      profile = fetchedProfile || null;
+      if (profile) {
+        if (verifiedUserProfileCache.size >= TOKEN_VERIFY_CACHE_MAX) {
+          verifiedUserProfileCache.clear();
+        }
+        verifiedUserProfileCache.set(user.id, { profile, expiresAt: now + TOKEN_VERIFY_CACHE_TTL_MS });
+      }
+    }
     if (!profile || profile.banned) {
       return { errorStatus: 403, error: "Usuário não autorizado." };
     }
+    const vipUnlocked = Boolean(profile.vip || profile.vip_duo || profile.premium);
 
     if (roomId === "solo") {
       return {
         user,
+        vipUnlocked,
         roomRow: {
           id: `solo_${user.id}`,
           code: "SOLO",
@@ -562,7 +647,7 @@ ${ldJson}
       return { errorStatus: 403, error: "Entre na sala antes de transmitir para a TV." };
     }
 
-    return { user, roomRow };
+    return { user, roomRow, vipUnlocked };
   };
 
   app.post("/api/tv/session", async (req, res) => {
@@ -575,7 +660,7 @@ ${ldJson}
       if ("error" in authResult) {
         return res.status(authResult.errorStatus).json({ error: authResult.error });
       }
-      const { user, roomRow } = authResult;
+      const { user, roomRow, vipUnlocked } = authResult;
 
       const result = await tvCastStore.upsertSession({
         ownerUserId: user.id,
@@ -585,7 +670,8 @@ ${ldJson}
         mediaState: sanitizeTvMediaState(req.body?.mediaState),
         messages: sanitizeTvMessages(req.body?.messages),
         pollVotesByMsg: sanitizePollVotesByMsg(req.body?.pollVotesByMsg),
-        hasMessagesArray: Array.isArray(req.body?.messages)
+        hasMessagesArray: Array.isArray(req.body?.messages),
+        vipUnlocked
       });
 
       return res.json(result);
@@ -959,6 +1045,100 @@ ${ldJson}
     }
   });
 
+  const slugifyProfileSlug = (rawName: string): string =>
+    String(rawName || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+  app.get("/api/profile-lookup/:slug", async (req, res) => {
+    try {
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const rawSlug = decodeURIComponent(String(req.params.slug || "")).trim();
+      const targetSlug = slugifyProfileSlug(rawSlug);
+      if (!targetSlug) {
+        return res.status(400).json({ error: "Identificador de perfil inválido." });
+      }
+
+      const svcClient = getServiceRoleClient();
+      const searchHint = rawSlug.replace(/[-_]+/g, " ").trim();
+
+      const pickBestMatch = (rows: any[]) => {
+        if (!Array.isArray(rows) || rows.length === 0) return null;
+        if (ACTIVITY_UUID_RE.test(rawSlug)) {
+          const byId = rows.find((r) => String(r?.id || "").toLowerCase() === rawSlug.toLowerCase());
+          if (byId) return byId;
+        }
+        const byUsername = rows.find((r) => r?.username && slugifyProfileSlug(r.username) === targetSlug);
+        if (byUsername) return byUsername;
+        const byDisplayName = rows.find((r) => r?.display_name && slugifyProfileSlug(r.display_name) === targetSlug);
+        if (byDisplayName) return byDisplayName;
+        const partial = rows.find((r) => {
+          const dn = slugifyProfileSlug(r?.display_name || "");
+          return dn && (dn.startsWith(targetSlug) || targetSlug.startsWith(dn));
+        });
+        return partial || null;
+      };
+
+      if (svcClient) {
+        if (ACTIVITY_UUID_RE.test(rawSlug)) {
+          const { data: exactRow } = await svcClient
+            .from("profiles")
+            .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
+            .eq("id", rawSlug)
+            .maybeSingle();
+          if (exactRow && !exactRow.banned) {
+            return res.json({ profile: exactRow });
+          }
+        }
+
+        const { data: rows } = await svcClient
+          .from("profiles")
+          .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
+          .eq("banned", false)
+          .limit(300);
+
+        const match = pickBestMatch(rows || []);
+        if (match) {
+          return res.json({ profile: match });
+        }
+      }
+
+      const [{ data: searchRows }, { data: batchRows }] = await Promise.all([
+        auth.callerClient.rpc("get_public_profiles", {
+          p_ids: null,
+          p_search: searchHint || null,
+          p_limit: 50,
+          p_offset: 0
+        }),
+        auth.callerClient.rpc("get_public_profiles", {
+          p_ids: null,
+          p_search: null,
+          p_limit: 100,
+          p_offset: 0
+        })
+      ]);
+
+      const combined = [
+        ...(Array.isArray(searchRows) ? searchRows : []),
+        ...(Array.isArray(batchRows) ? batchRows : [])
+      ];
+      const match = pickBestMatch(combined);
+      if (!match) {
+        return res.status(404).json({ error: "Perfil não encontrado." });
+      }
+      return res.json({ profile: match });
+    } catch (err: any) {
+      console.error("[Profile Lookup Error]:", err);
+      return res.status(500).json({ error: "Erro ao localizar perfil." });
+    }
+  });
+
   app.get("/api/profile-activity/:uid", async (req, res) => {
     try {
       const auth = await verifyAuthenticatedUser(req);
@@ -970,12 +1150,53 @@ ${ldJson}
         return res.status(400).json({ error: "UID de usuário inválido." });
       }
 
-      // Primary path: Migration 015 SECURITY DEFINER RPC
-      const rpc015 = await auth.callerClient.rpc("get_profile_activity", {
-        p_target_uid: targetUid
-      });
+      const svcClient = getServiceRoleClient();
+
+      // Primary path: Migration 015 SECURITY DEFINER RPC + read-only room history from 009 get_social_profile / user_rooms_history
+      const [rpc015, socialRpc] = await Promise.all([
+        auth.callerClient.rpc("get_profile_activity", { p_target_uid: targetUid }),
+        auth.callerClient.rpc("get_social_profile", { p_target_uid: targetUid })
+      ]);
+
+      const sanitizeRoomHistory = (list: any[]) =>
+        (Array.isArray(list) ? list : []).slice(0, 20).map((r) => ({
+          id: r.room_id || r.id || null,
+          name: r.room_name || r.name || "Sala PK Party",
+          is_private: Boolean(r.is_private),
+          is_live: Boolean(r.is_live),
+          media_title: r.is_private && auth.user.id !== targetUid ? null : (r.media_title || null),
+          media_cover: r.is_private && auth.user.id !== targetUid ? null : (r.media_cover || null),
+          created_at: r.created_at || null
+        }));
+
+      let roomHistory: any[] = sanitizeRoomHistory(socialRpc?.data?.rooms_created);
+      if (roomHistory.length === 0 && svcClient) {
+        const [{ data: urhRows }, { data: activeRooms }] = await Promise.all([
+          svcClient
+            .from("user_rooms_history")
+            .select("room_id, room_name, is_private, media_title, media_cover, created_at")
+            .eq("host_id", targetUid)
+            .order("created_at", { ascending: false })
+            .limit(20),
+          svcClient
+            .from("rooms")
+            .select("id")
+            .eq("host_id", targetUid)
+            .eq("is_active", true)
+        ]);
+        const activeIdSet = new Set((activeRooms || []).map((r: any) => r.id));
+        if (Array.isArray(urhRows)) {
+          roomHistory = sanitizeRoomHistory(
+            urhRows.map((r: any) => ({ ...r, is_live: activeIdSet.has(r.room_id) }))
+          );
+        }
+      }
+
       if (!rpc015.error && rpc015.data) {
-        return res.json(rpc015.data);
+        return res.json({
+          ...rpc015.data,
+          rooms_created: roomHistory
+        });
       }
 
       // Fallback path using existing 009 RPCs + public rooms query
@@ -985,7 +1206,6 @@ ${ldJson}
       let pubProfile: any = null;
       let publicRooms: any[] = [];
 
-      const svcClient = getServiceRoleClient();
       if (svcClient) {
         const [{ data: pData }, { data: rData }] = await Promise.all([
           svcClient
@@ -1009,8 +1229,7 @@ ${ldJson}
         }
         if (Array.isArray(rData)) publicRooms = rData;
       } else {
-        const [socialRes, pubRes, roomsRes] = await Promise.all([
-          auth.callerClient.rpc("get_social_profile", { p_target_uid: targetUid }),
+        const [pubRes, roomsRes] = await Promise.all([
           auth.callerClient.rpc("get_public_profiles", { p_ids: [targetUid], p_limit: 1, p_offset: 0 }),
           auth.callerClient
             .from("rooms")
@@ -1022,10 +1241,10 @@ ${ldJson}
             .limit(6)
         ]);
 
-        if (!socialRes.error && socialRes.data) {
-          pubProfile = socialRes.data;
-          watchedHistory = Array.isArray(socialRes.data.watched_history) ? socialRes.data.watched_history : [];
-          watchTimeSeconds = Number(socialRes.data.watch_time_seconds) || 0;
+        if (!socialRpc.error && socialRpc.data) {
+          pubProfile = socialRpc.data;
+          watchedHistory = Array.isArray(socialRpc.data.watched_history) ? socialRpc.data.watched_history : [];
+          watchTimeSeconds = Number(socialRpc.data.watch_time_seconds) || 0;
         } else if (Array.isArray(pubRes.data) && pubRes.data.length > 0) {
           pubProfile = pubRes.data[0];
         }
@@ -1046,7 +1265,8 @@ ${ldJson}
         movies_count: moviesCount,
         level,
         favorite_category: computeFavoriteCategory(null, watchedHistory),
-        public_rooms: publicRooms
+        public_rooms: publicRooms,
+        rooms_created: roomHistory
       });
     } catch (err: any) {
       console.error("[Profile Activity Query Error]:", err);
@@ -1884,6 +2104,37 @@ ${ldJson}
     } catch (err: any) {
       const mapped = formatAdminDbError(err);
       return res.status(mapped.status).json({ error: mapped.error, needsMigration: mapped.needsMigration });
+    }
+  });
+
+  app.get("/api/admin/media-metrics", async (req, res) => {
+    try {
+      const auth = await verifyAdminCaller(req);
+      if ("error" in auth) {
+        return res.status(auth.status).json({ error: auth.error });
+      }
+      const engine = getSharedMediaEngine();
+      const storeStats = await getSharedMediaStore().getStats();
+      return res.json({
+        ok: true,
+        metrics: engine.getMetrics(),
+        store: storeStats
+      });
+    } catch {
+      return res.status(500).json({ error: "Falha ao consultar métricas de distribuição." });
+    }
+  });
+
+  app.post("/api/admin/media-gc", async (req, res) => {
+    try {
+      const auth = await verifyAdminCaller(req);
+      if ("error" in auth) {
+        return res.status(auth.status).json({ error: auth.error });
+      }
+      const gc = await runMediaCacheGc(getSharedMediaStore());
+      return res.json({ ok: true, gc });
+    } catch {
+      return res.status(500).json({ error: "Falha ao executar limpeza do cache." });
     }
   });
 

@@ -4,8 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {pkCourseBannerPlugin} from './viteCourseBannerPlugin';
+import {pkCatalogIptvBannerPlugin} from './viteCatalogIptvBannerPlugin';
 import {pkPlayerMp4FixPlugin} from './vitePlayerMp4FixPlugin';
+import {pkPlayerNetflixAdPlugin} from './vitePlayerNetflixAdPlugin';
 import {pkPkPartyEnhancementsPlugin} from './vitePkPartyEnhancementsPlugin';
+import {pkIptvCatalogPlugin} from './viteIptvCatalogPlugin';
 
 // Automatically include all .html files in root directory (excluding dynamic/blocked server routes)
 const getHtmlInputs = () => {
@@ -171,7 +174,8 @@ function pkShimmerGatePlugin() {
             root.classList.add('pk-auth-locked');
             function getSafeNext() {
                 try {
-                    var seg = (window.location.pathname || '').replace(/^\\/+/, '').split('/')[0] || 'index.html';
+                    var cleanPath = (window.location.pathname || '').replace(/^\\/+/, '');
+                    var seg = (cleanPath.indexOf('profile/') === 0) ? cleanPath : (cleanPath.split('/')[0] || 'index.html');
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
                     var full = seg + qs + hash;
@@ -191,6 +195,14 @@ function pkShimmerGatePlugin() {
                     sessionStorage.removeItem('pk_verified_uid');
                     sessionStorage.removeItem('pk_verified_token');
                     sessionStorage.removeItem('pk_verified_at');
+                    var _iptvKeys = [];
+                    for (var _ik = 0; _ik < localStorage.length; _ik++) {
+                        var _kName = localStorage.key(_ik);
+                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0 || _kName.indexOf('pk_vip_status_') === 0)) {
+                            _iptvKeys.push(_kName);
+                        }
+                    }
+                    _iptvKeys.forEach(function (k) { localStorage.removeItem(k); });
                 } catch (_) {}
                 var next = getSafeNext();
                 window.location.replace(target || (next ? ('/login.html?next=' + next) : '/login.html'));
@@ -266,7 +278,10 @@ function pkShimmerGatePlugin() {
                         }
                         if (page === 'catalogo.html') {
                             var grid = document.getElementById('resultsGrid');
-                            return !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
+                            var genreRows = document.getElementById('catalogGenreRows');
+                            var gridReady = !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
+                            var rowsReady = !!(genreRows && !genreRows.querySelector('.skeleton') && genreRows.children.length > 0);
+                            return gridReady || rowsReady;
                         }
                         if (page === 'pesquisar.html') {
                             var tr = document.getElementById('trendingRow');
@@ -421,14 +436,8 @@ ${posterCards6}
     }
 
     if (pageName === 'player.html') {
-      return `        <div class="pk-sk-wrap" style="padding-top:16px;">
-            <div class="pk-sk pk-sk-player-stage"></div>
-            <div class="pk-sk" style="width:clamp(190px,40vw,360px);height:26px;"></div>
-            <div class="pk-sk-chips">
-                <div class="pk-sk pk-sk-chip"></div>
-                <div class="pk-sk pk-sk-chip"></div>
-                <div class="pk-sk pk-sk-chip"></div>
-            </div>
+      return `        <div class="pk-sk-wrap" style="padding:0;max-width:none;height:100vh;height:100dvh;gap:0;">
+            <div class="pk-sk pk-sk-player-stage" style="height:100%;border-radius:0;"></div>
         </div>`;
     }
 
@@ -1161,7 +1170,7 @@ function pkRemoveNatalSpotlightPlugin() {
 
 export default defineConfig(() => {
   return {
-    plugins: [pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
+    plugins: [pkIptvCatalogPlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkCatalogIptvBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

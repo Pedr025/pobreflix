@@ -10,6 +10,10 @@ import {
   handleStreamVideoFetch,
   type VideoProxyTransport
 } from "./streamVideoProxy.ts";
+import {
+  handleSignedMediaStreamFetch,
+  tryServeStreamVideoThroughSharedCache
+} from "./media/nodeMediaGateway.ts";
 
 function isCloudflareWorkersRuntime(): boolean {
   try {
@@ -30,9 +34,10 @@ function getHttpAgent(): http.Agent {
   if (!cachedHttpAgent) {
     cachedHttpAgent = new http.Agent({
       keepAlive: true,
-      keepAliveMsecs: 15000,
-      maxSockets: 64,
-      maxFreeSockets: 16
+      keepAliveMsecs: 20000,
+      maxSockets: 256,
+      maxFreeSockets: 64,
+      scheduling: "lifo"
     });
   }
   return cachedHttpAgent;
@@ -44,9 +49,10 @@ function getInsecureHttpsAgent(): https.Agent {
       rejectUnauthorized: false,
       checkServerIdentity: () => undefined,
       keepAlive: true,
-      keepAliveMsecs: 15000,
-      maxSockets: 64,
-      maxFreeSockets: 16
+      keepAliveMsecs: 20000,
+      maxSockets: 256,
+      maxFreeSockets: 64,
+      scheduling: "lifo"
     });
   }
   return cachedInsecureAgent;
@@ -60,9 +66,9 @@ function getLegacyInsecureHttpsAgent(): https.Agent {
       rejectUnauthorized: false,
       checkServerIdentity: () => undefined,
       keepAlive: true,
-      keepAliveMsecs: 15000,
-      maxSockets: 32,
-      maxFreeSockets: 8,
+      keepAliveMsecs: 20000,
+      maxSockets: 64,
+      maxFreeSockets: 16,
       minVersion: "TLSv1",
       ciphers: "DEFAULT:@SECLEVEL=0",
       secureOptions: legacyFlag | unsafeRenegotiation
@@ -78,7 +84,7 @@ function isTlsHandshakeError(err: any): boolean {
   );
 }
 
-async function nodeDnsLookup(host: string): Promise<string[]> {
+export async function nodeDnsLookup(host: string): Promise<string[]> {
   const records = await dns.lookup(host, { all: true, verbatim: true });
   return Array.isArray(records) ? records.map((r) => r.address).filter(Boolean) : [];
 }
@@ -349,7 +355,7 @@ function nodeRequestSingleAttempt(
   });
 }
 
-async function nodeFetchSingleHop(
+export async function nodeFetchSingleHop(
   target: URL,
   method: string,
   reqHeaders: Record<string, string>,
@@ -367,7 +373,7 @@ async function nodeFetchSingleHop(
       noKeepAlive: opts.noKeepAlive
     });
   } catch (err: any) {
-    if (parentAbort?.aborted) throw err;
+    if (parentAbort?.aborted || err?.name === "AbortError") throw err;
 
     if (target.protocol === "https:" && isTlsHandshakeError(err)) {
       try {
@@ -376,7 +382,7 @@ async function nodeFetchSingleHop(
           noKeepAlive: true
         });
       } catch (legacyErr: any) {
-        if (parentAbort?.aborted) throw legacyErr;
+        if (parentAbort?.aborted || legacyErr?.name === "AbortError") throw legacyErr;
         err = legacyErr;
       }
     }
@@ -385,19 +391,21 @@ async function nodeFetchSingleHop(
     const msg = String(err?.message || "");
     const isTransient = isTransientSocketError(err);
 
-    // Retry immediately on a fresh non-keep-alive socket when a reused pooled socket fails or upstream resets early
+    // Retry immediately on a fresh non-keep-alive socket ONLY when a reused pooled socket reset early
     if (
       !opts.noKeepAlive &&
-      (err?.reusedKeepAlive || /ECONNRESET|EPIPE|HPE_|socket hang up|premature/i.test(`${code} ${msg}`)) &&
-      Date.now() - hopStartMs < 7500
+      err?.reusedKeepAlive &&
+      /ECONNRESET|EPIPE|HPE_|socket hang up|premature/i.test(`${code} ${msg}`) &&
+      Date.now() - hopStartMs < 6500 &&
+      timeoutMs >= 2500
     ) {
       try {
-        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 6500), {
+        return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 6000), {
           useLegacyTls: target.protocol === "https:" && isTlsHandshakeError(err),
           noKeepAlive: true
         });
       } catch (freshErr: any) {
-        if (parentAbort?.aborted) throw freshErr;
+        if (parentAbort?.aborted || freshErr?.name === "AbortError") throw freshErr;
         err = freshErr;
       }
     }
@@ -408,8 +416,14 @@ async function nodeFetchSingleHop(
       `${codeAfter} ${msgAfter}`
     );
 
-    // Retry with forced IPv4 + fresh socket if initial TCP/TLS connect failed
-    if (!isIpLiteral && (!err?.socketConnected || err?.reusedKeepAlive) && (isNetworkTimeout || isTransient) && Date.now() - hopStartMs < 8500) {
+    // Retry with forced IPv4 + fresh socket ONLY when initial connect failed (never on mid-stream stall)
+    if (
+      !isIpLiteral &&
+      !err?.socketConnected &&
+      (isNetworkTimeout || isTransient) &&
+      Date.now() - hopStartMs < 7000 &&
+      timeoutMs >= 3000
+    ) {
       return await nodeRequestSingleAttempt(target, method, reqHeaders, parentAbort, Math.min(timeoutMs, 4500), {
         useLegacyTls: target.protocol === "https:",
         forceIpv4: true,
@@ -438,7 +452,10 @@ export function createVideoProxyTransport(): VideoProxyTransport {
 }
 
 export async function handleWorkerStreamVideoFetch(request: Request): Promise<Response> {
-  return handleStreamVideoFetch(request, createVideoProxyTransport());
+  const transport = createVideoProxyTransport();
+  return tryServeStreamVideoThroughSharedCache(request, transport, () =>
+    handleStreamVideoFetch(request, transport)
+  );
 }
 
 function setNodeCorsHeaders(res: ServerResponse): void {
@@ -474,10 +491,12 @@ function extractRawUrlFromRequest(req: IncomingMessage): string {
   return typeof qVal === "string" ? qVal : "";
 }
 
-/**
- * Express / Node IncomingMessage adapter for local development (`server.ts`).
- */
-export async function handleStreamVideoRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function bridgeWebMediaHandler(
+  req: IncomingMessage,
+  res: ServerResponse,
+  webHandler: (webRequest: Request, transport: VideoProxyTransport) => Promise<Response>,
+  transportOverride?: VideoProxyTransport
+): Promise<void> {
   setNodeCorsHeaders(res);
 
   if (req.method === "OPTIONS") {
@@ -552,7 +571,8 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
       signal: abortController.signal
     });
 
-    const webResponse = await handleStreamVideoFetch(webRequest, createVideoProxyTransport());
+    const transport = transportOverride || createVideoProxyTransport();
+    const webResponse = await webHandler(webRequest, transport);
     if (clientClosed || res.destroyed || res.writableEnded) {
       try {
         await webResponse.body?.cancel?.();
@@ -637,4 +657,50 @@ export async function handleStreamVideoRequest(req: IncomingMessage, res: Server
   } finally {
     res.off("close", onResClose);
   }
+}
+
+/**
+ * Express / Node IncomingMessage adapter for /api/stream-video (with shared cache + legacy fallback).
+ */
+export async function handleStreamVideoRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  transportOverride?: VideoProxyTransport
+): Promise<void> {
+  return bridgeWebMediaHandler(
+    req,
+    res,
+    (webReq, transport) =>
+      tryServeStreamVideoThroughSharedCache(webReq, transport, () => handleStreamVideoFetch(webReq, transport)),
+    transportOverride
+  );
+}
+
+/**
+ * Express / Node IncomingMessage adapter for signed /api/media/stream requests.
+ */
+export async function handleSignedMediaStreamNodeRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  transportOverride?: VideoProxyTransport
+): Promise<void> {
+  return bridgeWebMediaHandler(
+    req,
+    res,
+    (webReq, transport) =>
+      handleSignedMediaStreamFetch(webReq, transport, (resolvedUrl) => {
+        const legacyUrl = new URL(webReq.url, "http://localhost");
+        legacyUrl.pathname = "/api/stream-video";
+        legacyUrl.search = `?url=${encodeURIComponent(resolvedUrl)}`;
+        return handleStreamVideoFetch(
+          new Request(legacyUrl.toString(), {
+            method: webReq.method,
+            headers: webReq.headers,
+            signal: webReq.signal
+          }),
+          transport
+        );
+      }),
+    transportOverride
+  );
 }

@@ -4,6 +4,7 @@ import {
   invalidateOwnProfileCache,
   invalidatePendingFriendRequestsCache
 } from './supabaseClient.js';
+import { purgeAllLocalIptvStorage } from './iptvConfig.js';
 
 export async function loginWithEmailWithSession(email, password) {
   const { data, error } = await supabase.auth.signInWithPassword({
@@ -66,6 +67,7 @@ export async function logout() {
   try {
     invalidateOwnProfileCache();
     invalidatePendingFriendRequestsCache();
+    purgeAllLocalIptvStorage();
     localStorage.removeItem('pk_profile_gate_seen_uid');
     localStorage.removeItem('pk_device_onboarded');
     localStorage.removeItem('currentUserProfile');

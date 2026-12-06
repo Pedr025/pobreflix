@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { syncUserIptvFromAuthUser, syncUserVipStatus, purgeAllLocalIptvStorage } from './iptvConfig.js';
 
 export const SUPABASE_URL =
   import.meta.env.VITE_SUPABASE_URL || 'https://dtqwnzdjugqsqwmfntfr.supabase.co';
@@ -94,12 +95,12 @@ export const SAFE_PROFILE_COLUMNS =
   'id, display_name, email, photo_url, bio, border_url, background_url, role, vip, premium, vip_duo, tickets, banned, movies_count, level, partner_uid, partner_name, shared_pet_id';
 
 const OWN_PROFILE_CACHE_PREFIX = 'pk_own_profile_';
-const OWN_PROFILE_CACHE_TTL_MS = 45 * 1000;
+const OWN_PROFILE_CACHE_TTL_MS = 180 * 1000;
 const ownProfileMemoryCache = new Map();
 const ownProfileInFlight = new Map();
 
 const PENDING_FR_CACHE_PREFIX = 'pk_pending_fr_';
-const PENDING_FR_CACHE_TTL_MS = 45 * 1000;
+const PENDING_FR_CACHE_TTL_MS = 180 * 1000;
 const pendingFrMemoryCache = new Map();
 const pendingFrInFlight = new Map();
 
@@ -141,6 +142,7 @@ export function writeOwnProfileCache(userId, profile) {
   try {
     sessionStorage.setItem(`${OWN_PROFILE_CACHE_PREFIX}${uid}`, JSON.stringify(entry));
   } catch (_) {}
+  syncUserVipStatus(uid, profile);
 }
 
 function readOwnProfileCache(userId) {
@@ -440,6 +442,10 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
 
     const nextUid = activeSession?.user?.id || null;
 
+    if (activeSession?.user) {
+      syncUserIptvFromAuthUser(activeSession.user);
+    }
+
     if (
       initialized &&
       (eventName === 'INITIAL_SESSION' || eventName === 'TOKEN_REFRESHED' || eventName === 'INIT' || eventName === 'VERIFIED') &&
@@ -451,6 +457,7 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
     if (!activeSession?.user) {
       invalidateOwnProfileCache();
       invalidatePendingFriendRequestsCache();
+      purgeAllLocalIptvStorage();
       localStorage.removeItem('currentUserProfile');
       updateAvatarUI('PK', null);
       initialized = true;
@@ -460,6 +467,7 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
     }
 
     const user = activeSession.user;
+    syncUserIptvFromAuthUser(user);
     let name =
       user.user_metadata?.display_name ||
       user.user_metadata?.full_name ||
@@ -481,8 +489,10 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
     if (profile) {
       if (profile.display_name) name = profile.display_name;
       if (profile.photo_url) photoURL = profile.photo_url;
+      syncUserVipStatus(user.id, profile);
     }
 
+    const isVipFlag = Boolean(profile?.vip || profile?.vip_duo || profile?.premium);
     localStorage.setItem(
       'currentUserProfile',
       JSON.stringify({
@@ -491,7 +501,11 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
         displayName: name,
         photoURL: photoURL,
         background_url: profile?.background_url || '',
-        email: user.email || null
+        email: user.email || null,
+        vip: Boolean(profile?.vip),
+        vip_duo: Boolean(profile?.vip_duo),
+        premium: Boolean(profile?.premium),
+        isVip: isVipFlag
       })
     );
     updateAvatarUI(name, photoURL);
@@ -548,6 +562,7 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
     if (event === 'SIGNED_OUT') {
       invalidateOwnProfileCache();
       invalidatePendingFriendRequestsCache();
+      purgeAllLocalIptvStorage();
     }
     enqueueSync(session, event);
   });

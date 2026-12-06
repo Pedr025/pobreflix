@@ -232,16 +232,39 @@ function createLinkedTimeoutSignal(
 }
 
 const DNS_CACHE_TTL_MS = 300_000;
-const DNS_CACHE_MAX = 400;
+const DNS_CACHE_MAX = 2500;
 const dnsResolutionCache = new Map<string, { addresses: string[]; expiresAt: number }>();
 const dnsInFlightCache = new Map<string, Promise<string[]>>();
 
 const RESOLVED_MIRROR_CACHE_TTL_MS = 15 * 60 * 1000;
-const RESOLVED_MIRROR_CACHE_MAX = 400;
+const RESOLVED_MIRROR_CACHE_MAX = 2500;
 const resolvedMirrorCache = new Map<
   string,
   { url: string; referer: string | null; userAgent: string; expiresAt: number }
 >();
+
+const NEGATIVE_ATTEMPT_TTL_MS = 60_000;
+const NEGATIVE_ATTEMPT_MAX = 2000;
+const negativeAttemptCache = new Map<string, number>();
+
+function isAttemptInNegativeCooldown(attemptKey: string): boolean {
+  const exp = negativeAttemptCache.get(attemptKey);
+  if (!exp) return false;
+  if (exp <= Date.now()) {
+    negativeAttemptCache.delete(attemptKey);
+    return false;
+  }
+  return true;
+}
+
+function markAttemptNegativeCooldown(attemptKey: string): void {
+  if (!attemptKey) return;
+  if (negativeAttemptCache.size >= NEGATIVE_ATTEMPT_MAX) {
+    const oldest = negativeAttemptCache.keys().next().value;
+    if (oldest) negativeAttemptCache.delete(oldest);
+  }
+  negativeAttemptCache.set(attemptKey, Date.now() + NEGATIVE_ATTEMPT_TTL_MS);
+}
 
 function getCachedMirrorHint(targetUrl: string) {
   const cached = resolvedMirrorCache.get(targetUrl);
@@ -427,7 +450,7 @@ export async function assertSafeExternalUrl(
   return parsed;
 }
 
-function inferVideoMimeType(urlStr: string): string {
+export function inferVideoMimeType(urlStr: string): string {
   const lower = urlStr.toLowerCase().split("?")[0].split("#")[0];
   if (lower.endsWith(".m3u8")) return "application/vnd.apple.mpegurl";
   if (lower.endsWith(".webm") || lower.endsWith(".mkv")) return "video/webm";
@@ -447,7 +470,7 @@ export function buildVideoProxyCorsHeaders(): Record<string, string> {
   };
 }
 
-function applyCorsHeaders(headers: Headers): void {
+export function applyCorsHeaders(headers: Headers): void {
   for (const [k, v] of Object.entries(buildVideoProxyCorsHeaders())) {
     headers.set(k, v);
   }
@@ -463,7 +486,7 @@ function jsonFetchResponse(status: number, payload: unknown, extraHeaders?: Reco
   return new Response(JSON.stringify(payload), { status, headers });
 }
 
-function normalizeProxyTargetUrl(input: string): string {
+export function normalizeProxyTargetUrl(input: string): string {
   let s = String(input || "")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
     .trim()
@@ -514,15 +537,22 @@ function normalizeProxyTargetUrl(input: string): string {
   return s;
 }
 
-function rewriteM3u8Manifest(manifestText: string, baseManifestUrl: string): string {
+export function rewriteM3u8Manifest(
+  manifestText: string,
+  baseManifestUrl: string,
+  toProxiedOverride?: (absUrl: string) => string
+): string {
   const toProxied = (rawUri: string): string => {
     const cleaned = String(rawUri || "").trim();
     if (!cleaned || cleaned.startsWith("data:") || cleaned.startsWith("blob:")) return cleaned;
-    if (cleaned.includes("/api/stream-video")) return cleaned;
+    if (cleaned.includes("/api/stream-video") || cleaned.includes("/api/media/stream")) return cleaned;
     try {
       const absUrl = new URL(cleaned, baseManifestUrl);
       if (absUrl.protocol !== "http:" && absUrl.protocol !== "https:") {
         return "";
+      }
+      if (toProxiedOverride) {
+        return toProxiedOverride(absUrl.toString());
       }
       return `/api/stream-video?url=${encodeURIComponent(absUrl.toString())}`;
     } catch {
@@ -613,6 +643,7 @@ export async function handleStreamVideoFetch(
         : 24 * 1024 * 1024;
     const BROWSER_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    const EXOPLAYER_UA = "ExoPlayerLib/2.18.1 (Linux;Android 13) AndroidXMedia3/1.0.2";
     const MEDIA_UA = "Lavf/60.16.100";
     const VLC_UA = "VLC/3.0.20 LibVLC/3.0.20";
 
@@ -1151,11 +1182,20 @@ export async function handleStreamVideoFetch(
             });
           };
 
+          const preferExoOnTarget = /imugosi\.|egecalu\.|\/(?:series|movie|live)\//i.test(targetUrl);
           for (let hop = 0; hop < 4; hop++) {
-            let hopRes = await resolveSingleHop(curParsed, BROWSER_UA);
+            const uaOrder =
+              hop === 0 && preferExoOnTarget
+                ? [EXOPLAYER_UA, BROWSER_UA, MEDIA_UA]
+                : [BROWSER_UA, MEDIA_UA, EXOPLAYER_UA];
+            let hopRes = await resolveSingleHop(curParsed, uaOrder[0]);
             if (hop === 0 && (hopRes.status === 403 || hopRes.status >= 500)) {
-              try { await hopRes.body?.cancel?.(); } catch {}
-              hopRes = await resolveSingleHop(curParsed, MEDIA_UA);
+              for (let uIdx = 1; uIdx < uaOrder.length; uIdx++) {
+                try { await hopRes.body?.cancel?.(); } catch {}
+                hopRes = await resolveSingleHop(curParsed, uaOrder[uIdx]);
+                if (hopRes.status >= 300 && hopRes.status < 400) break;
+                if (hopRes.ok) break;
+              }
             }
             applyResolveCookies(hopRes.headers);
             if (hopRes.status >= 300 && hopRes.status < 400) {
@@ -1268,13 +1308,14 @@ export async function handleStreamVideoFetch(
       noKeepAlive?: boolean;
     }> = [];
 
+    const isIptvExoHost = /imugosi\.|egecalu\./i.test(targetUrl);
     const pushTargetPrimaryAttempts = () => {
       rawAttempts.push({
         url: targetUrl,
         referer: isRedetoons ? "https://redetoons.fun/" : null,
         method: isHeadRequest ? "HEAD" : "GET",
         range: forwardedRange || null,
-        userAgent: BROWSER_UA
+        userAgent: isIptvExoHost ? EXOPLAYER_UA : BROWSER_UA
       });
       if (isHeadRequest) {
         rawAttempts.push({
@@ -1282,7 +1323,7 @@ export async function handleStreamVideoFetch(
           referer: isRedetoons ? "https://redetoons.fun/" : null,
           method: "GET",
           range: "bytes=0-0",
-          userAgent: BROWSER_UA
+          userAgent: isIptvExoHost ? EXOPLAYER_UA : BROWSER_UA
         });
       }
     };
@@ -1319,7 +1360,15 @@ export async function handleStreamVideoFetch(
 
     if (!isAwnagk && !isFcoidok) {
       if (!isRedetoons) {
-        // Try media player UAs (Lavf / VLC) early on IPTV & external VOD hosts before Referer spoofing
+        // Try Android ExoPlayer / media player UAs early on IPTV & external VOD hosts before Referer spoofing
+        rawAttempts.push({
+          url: targetUrl,
+          referer: null,
+          method: isHeadRequest ? "HEAD" : "GET",
+          range: forwardedRange || null,
+          userAgent: isIptvExoHost ? BROWSER_UA : EXOPLAYER_UA,
+          noKeepAlive: true
+        });
         rawAttempts.push({
           url: targetUrl,
           referer: null,
@@ -1545,10 +1594,13 @@ export async function handleStreamVideoFetch(
       return false;
     };
 
-    // Hedged racing for distinct CDN mirrors when no cached hint pinned attempt[0]
+    // Speculative hedged racing is disabled by default to avoid doubling origin load at 500+ concurrency;
+    // enable explicitly via ENABLE_HEDGED_RACING=1 only when low-concurrency multi-CDN racing is desired.
+    const hedgedRacingEnabled =
+      typeof process !== "undefined" && process.env?.ENABLE_HEDGED_RACING === "1";
     let startSeqIdx = 0;
     const distinctSecondIdx = attempts.findIndex((a, idx) => idx > 0 && a.url !== attempts[0]?.url);
-    if (!cachedMirrorHint && !isHeadRequest && distinctSecondIdx === 1) {
+    if (hedgedRacingEnabled && !cachedMirrorHint && !isHeadRequest && distinctSecondIdx === 1) {
       startSeqIdx = 2;
       const a0 = attempts[0];
       const a1 = attempts[1];
@@ -1660,6 +1712,11 @@ export async function handleStreamVideoFetch(
       if (i > 0 && Date.now() - requestStartMs >= PROXY_BUDGET_MS) break;
       if (permanentUnreachableUrls.has(attempt.url)) continue;
 
+      const negKey = `${attempt.url}|${attempt.userAgent || BROWSER_UA}`;
+      if (i < attempts.length - 1 && isAttemptInNegativeCooldown(negKey)) {
+        continue;
+      }
+
       if (
         i > 0 &&
         attempt.url === attempts[i - 1]?.url &&
@@ -1679,7 +1736,15 @@ export async function handleStreamVideoFetch(
       try {
         const { response: candidate, finalUrl, blockedByWafAfterRedirect } = await executeAttemptWithRangeFallback(attempt);
         if (await considerCandidate(candidate, finalUrl, attempt)) {
+          negativeAttemptCache.delete(negKey);
           break;
+        }
+        const candStatus = candidate?.status || 0;
+        if (candStatus === 404 || candStatus === 410) {
+          permanentUnreachableUrls.add(attempt.url);
+          markAttemptNegativeCooldown(negKey);
+        } else if (candStatus === 403 || candStatus >= 500) {
+          markAttemptNegativeCooldown(negKey);
         }
         if (blockedByWafAfterRedirect && attempt.url === targetUrl) {
           // Hop 1 already succeeded and redirected to a Cloudflare-protected storage node; avoid hammering Hop 1 with MEDIA_UA/Referer
@@ -1692,6 +1757,7 @@ export async function handleStreamVideoFetch(
           throw attemptErr;
         }
         lastAttemptStatus = 0;
+        markAttemptNegativeCooldown(negKey);
         if (attemptErr?.skipHttpsUpgrade && altSchemeUrl) {
           permanentUnreachableUrls.add(altSchemeUrl);
         }
@@ -1721,6 +1787,39 @@ export async function handleStreamVideoFetch(
     }
 
     const selectedCt = (response.headers.get("content-type") || "").toLowerCase();
+    const originShieldUrl =
+      typeof process !== "undefined" ? String(process.env?.ORIGIN_SHIELD_URL || "").trim() : "";
+    const isShieldHop = reqUrl.searchParams.get("shield") === "1";
+
+    if (
+      originShieldUrl &&
+      !isShieldHop &&
+      (response.status === 403 || (selectedCt.includes("text/html") && !isPlaylist))
+    ) {
+      try {
+        await response.body?.cancel?.();
+      } catch {}
+      const shieldEndpoint = `${originShieldUrl.replace(/\/+$/, "")}/api/stream-video?shield=1&url=${encodeURIComponent(targetUrl)}`;
+      const shieldHeaders: Record<string, string> = {};
+      if (forwardedRange) shieldHeaders["Range"] = forwardedRange;
+      const shieldKey = typeof process !== "undefined" ? String(process.env?.ORIGIN_SHIELD_KEY || "").trim() : "";
+      if (shieldKey) shieldHeaders["X-Origin-Shield-Key"] = shieldKey;
+      const shieldRes = await fetch(shieldEndpoint, {
+        method,
+        headers: shieldHeaders,
+        signal: parentAbort
+      });
+      if (shieldRes.ok || shieldRes.status === 206) {
+        const shHdrs = new Headers(shieldRes.headers);
+        applyCorsHeaders(shHdrs);
+        return new Response(isHeadRequest ? null : shieldRes.body, {
+          status: shieldRes.status,
+          headers: shHdrs
+        });
+      }
+      try { await shieldRes.body?.cancel?.(); } catch {}
+    }
+
     if (selectedCt.includes("text/html") && !isPlaylist) {
       try {
         await response.body?.cancel?.();

@@ -24,8 +24,18 @@ import {
   getMediaCover,
   getMediaName,
   openVipRequiredModal,
-  closeVipRequiredModal
+  closeVipRequiredModal,
+  fetchMoviesCatalog
 } from './pkpartyUi.js';
+import {
+  IPTV_USER_PLACEHOLDER,
+  IPTV_PASS_PLACEHOLDER,
+  getActiveUserIptvConfig,
+  isIptvStreamUrl,
+  applyIptvCredentialsToUrl,
+  redactIptvCredentialsInUrl,
+  withPrivateProxyParam
+} from './iptvConfig.js';
 
 let callbacks = {};
 let ytPlayer = null;
@@ -533,16 +543,23 @@ function destroyHlsPlayer() {
   }
 }
 
+function isManagedPartyProxyUrl(url) {
+  const s = String(url || '');
+  return s.includes('/api/stream-video') || s.includes('/api/media/stream');
+}
+
 function getProxyStreamUrl(url, cacheBust = false) {
   const raw = String(url || '').trim();
   if (!raw) return '';
+  const isPriv = isIptvStreamUrl(raw);
   const bustToken = cacheBust === true ? `${Date.now()}` : cacheBust ? `${Date.now()}_${cacheBust}` : '';
-  if (raw.includes('/api/stream-video')) {
-    const clean = raw.replace(/[&?]_r=[^&]+/g, '');
+  if (isManagedPartyProxyUrl(raw)) {
+    let clean = raw.replace(/[&?]_r=[^&]+/g, '');
+    if (isPriv) clean = withPrivateProxyParam(clean, true);
     if (!bustToken) return clean;
     return clean + (clean.includes('?') ? '&' : '?') + `_r=${bustToken}`;
   }
-  const base = `/api/stream-video?url=${encodeURIComponent(raw)}`;
+  const base = withPrivateProxyParam(`/api/stream-video?url=${encodeURIComponent(raw)}`, isPriv);
   return bustToken ? `${base}&_r=${bustToken}` : base;
 }
 
@@ -705,7 +722,6 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
   const isAwnagk = /awnagk\.gviudclrb\.com/i.test(normalized);
   const proxyUrl = getProxyStreamUrl(normalized, false);
   const proxyRetry1 = getProxyStreamUrl(normalized, 1);
-  const proxyRetry2 = getProxyStreamUrl(normalized, 2);
   const directHttpsUrl = getDirectHttpsFallbackUrl(normalized);
   const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(normalized);
   const alternateVodMirror = getAlternateVodMirrorUrl(normalized);
@@ -716,11 +732,10 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
     if (alternateVodMirror) {
       pushUnique(getProxyStreamUrl(alternateVodMirror, false));
     }
-    pushUnique(proxyRetry1);
     if (crossHostHttpsUrl) {
       pushUnique(crossHostHttpsUrl);
     }
-    pushUnique(proxyRetry2);
+    pushUnique(proxyRetry1);
     if (directHttpsUrl) {
       pushUnique(directHttpsUrl);
     }
@@ -733,14 +748,13 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
       pushUnique(getProxyStreamUrl(alternateVodMirror, false));
     }
     pushUnique(proxyUrl);
-    pushUnique(proxyRetry1);
     if (directHttpsUrl) {
       pushUnique(directHttpsUrl);
     }
     if (crossHostHttpsUrl) {
       pushUnique(crossHostHttpsUrl);
     }
-    pushUnique(proxyRetry2);
+    pushUnique(proxyRetry1);
   }
 
   return candidates;
@@ -1036,7 +1050,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
 
   const armMetadataWatchdog = (src, extendedOnce = false, startBufEnd = 0) => {
     clearStallTimer();
-    const isDirectAttempt = !String(src || '').includes('/api/stream-video');
+    const isDirectAttempt = !isManagedPartyProxyUrl(src);
     const hasFallback = candidateIdx + 1 < sourceCandidates.length;
     const waitMs = extendedOnce
       ? (isDirectAttempt ? 2500 : 5000)
@@ -1496,7 +1510,14 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
   }
 
   if (activeMediaTitle) activeMediaTitle.textContent = roomState.media_title || 'Mídia Ativa';
-  if (playerPlaceholder) playerPlaceholder.classList.add('hidden');
+  if (playerPlaceholder) {
+    playerPlaceholder.innerHTML = `
+      <i class="fas fa-photo-video text-4xl md:text-5xl text-zinc-600 mb-2 md:mb-3"></i>
+      <h3 class="text-base md:text-lg font-bold mb-1">Nenhum Filme Ativo</h3>
+      <p class="text-gray-400 text-[11px] md:text-xs max-w-sm">O ADMIN precisa escolher um filme ou episódio para que a Watch Party comece!</p>
+    `;
+    playerPlaceholder.classList.add('hidden');
+  }
 
   remoteIsPlaying = Boolean(roomState.is_playing);
   remoteBasePos = Number(roomState.playback_position) || 0;
@@ -1506,10 +1527,148 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
     customControls.classList.remove('pk-embed-controls-mode');
   }
 
-  const originalRawUrl =
+  const storedRawUrl =
     normalizeMediaStreamUrl(roomState.media_url) ||
     safeHttpUrl(extractSrcIfIframe(roomState.media_url), '');
-  if (!originalRawUrl) return;
+  if (!storedRawUrl) return;
+
+  const extractCandidateUrl = (item) => {
+    if (!item || typeof item !== 'object') return '';
+    return String(
+      item.embed_url ||
+        item.player ||
+        item.url ||
+        item.video ||
+        item.link ||
+        item.stream ||
+        item.stream_url ||
+        ''
+    ).trim();
+  };
+
+  const resolveVipRedactedMediaUrlSync = (redactedUrl, mediaId) => {
+    const rawTarget = String(redactedUrl || '').trim();
+    if (!rawTarget) return '';
+    const isRedacted =
+      rawTarget.includes(IPTV_USER_PLACEHOLDER) || rawTarget.includes(IPTV_PASS_PLACEHOLDER);
+    if (!isRedacted) return rawTarget;
+
+    const tailMatch = rawTarget.match(/\/(\d+(?:\.[a-z0-9]{2,5})?)(?:[?#].*)?$/i);
+    const tailToken = tailMatch ? tailMatch[1].toLowerCase() : '';
+    const idTarget = mediaId ? String(mediaId).trim() : '';
+
+    const searchList = (items) => {
+      if (!Array.isArray(items)) return '';
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (!it || typeof it !== 'object') continue;
+        const cand = extractCandidateUrl(it);
+        if (cand && !cand.includes(IPTV_USER_PLACEHOLDER) && !cand.includes(IPTV_PASS_PLACEHOLDER)) {
+          if (idTarget && String(it.id || '') === idTarget) return cand;
+          if (tailToken && cand.toLowerCase().includes(`/${tailToken}`)) return cand;
+        }
+        if (Array.isArray(it.temporadas)) {
+          for (let s = 0; s < it.temporadas.length; s++) {
+            const foundEp = searchList(it.temporadas[s]?.episodios);
+            if (foundEp) return foundEp;
+          }
+        }
+        if (Array.isArray(it.episodios)) {
+          const foundEp = searchList(it.episodios);
+          if (foundEp) return foundEp;
+        }
+      }
+      return '';
+    };
+
+    const inMem = searchList(getCtx().allMovies);
+    if (inMem) return inMem;
+
+    try {
+      const rawCache = localStorage.getItem('cached_filmes_db');
+      if (rawCache) {
+        const parsed = JSON.parse(rawCache);
+        const fromLocal = searchList(parsed);
+        if (fromLocal) return fromLocal;
+      }
+    } catch (_) {}
+
+    return '';
+  };
+
+  let originalRawUrl = storedRawUrl;
+  if (isIptvStreamUrl(storedRawUrl)) {
+    const viewerIptvCfg = getActiveUserIptvConfig();
+    if (!viewerIptvCfg) {
+      mediaLoadSeq += 1;
+      currentLoadedMediaId = null;
+      currentLoadedMediaUrl = null;
+      currentLoadedPlayerType = null;
+      lastOriginalMediaUrl = '';
+      destroyHlsPlayer();
+      hideBufferingSpinner();
+      hideVideoRetryOverlay();
+      updateAutoplayOverlayUi('hidden');
+      setIframeHoverZonesInteractive(false);
+      destroyPlayerSync();
+      destroyYtPlayer();
+      if (videoPlayer) {
+        videoPlayer.onerror = null;
+        videoPlayer.style.display = 'none';
+        videoPlayer.pause();
+        videoPlayer.removeAttribute('src');
+        videoPlayer.load();
+      }
+      if (iframePlayer) {
+        iframePlayer.style.display = 'none';
+        try { iframePlayer.src = 'about:blank'; } catch (_) {}
+        iframePlayer.removeAttribute('src');
+      }
+      if (iframeOverlay) iframeOverlay.classList.add('hidden');
+      if (customControls) customControls.style.display = 'none';
+      if (playerPlaceholder) {
+        playerPlaceholder.innerHTML = `
+          <i class="fas fa-crown text-4xl md:text-5xl text-amber-400 mb-2 md:mb-3"></i>
+          <h3 class="text-base md:text-lg font-bold mb-1 text-white">Conteúdo VIP &amp; PKIPTV (+50 mil títulos)</h3>
+          <p class="text-gray-300 text-[11px] md:text-xs max-w-sm mb-3">Assine o VIP (R$ 7,99/mês) para liberar automaticamente sem configurar nada, ou cadastre seu acesso PKIPTV em Meu Perfil.</p>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <a href="vip.html" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-extrabold transition inline-flex items-center gap-2"><i class="fas fa-crown"></i> Assinar VIP (R$ 7,99/mês)</a>
+            <a href="perfil.html?tab=iptv" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition inline-flex items-center gap-2"><i class="fas fa-key"></i> Configurar Meu IPTV</a>
+          </div>
+        `;
+        playerPlaceholder.classList.remove('hidden');
+      }
+      syncTvRemoteOverlayUi();
+      return;
+    }
+
+    if (viewerIptvCfg.isVipAuto) {
+      if (storedRawUrl.includes(IPTV_USER_PLACEHOLDER) || storedRawUrl.includes(IPTV_PASS_PLACEHOLDER)) {
+        const resolvedUrl = resolveVipRedactedMediaUrlSync(storedRawUrl, roomState.media_id);
+        if (resolvedUrl) {
+          originalRawUrl = resolvedUrl;
+        } else {
+          if (!window.__pkVipCatalogResolvePromise) {
+            window.__pkVipCatalogResolvePromise = fetchMoviesCatalog()
+              .finally(() => {
+                window.__pkVipCatalogResolvePromise = null;
+              });
+          }
+          window.__pkVipCatalogResolvePromise.then((items) => {
+            if (Array.isArray(items) && window._lastRoomState?.media_url === roomState.media_url) {
+              const retryRes = resolveVipRedactedMediaUrlSync(storedRawUrl, roomState.media_id);
+              if (retryRes) {
+                applyRoomMediaState(window._lastRoomState, roomUuid, isAdminNow, channel);
+              }
+            }
+          }).catch(() => {});
+          return;
+        }
+      }
+    } else {
+      originalRawUrl = applyIptvCredentialsToUrl(storedRawUrl, viewerIptvCfg);
+    }
+  }
   lastOriginalMediaUrl = originalRawUrl;
 
   let cleanUrl = formatEmbedUrl(originalRawUrl);
@@ -4115,7 +4274,7 @@ function buildTvMediaStatePayload() {
     media_id: baseState.media_id || null,
     media_title: baseState.media_title || 'PK Party',
     media_cover: baseState.media_cover || '',
-    media_url: lastOriginalMediaUrl || baseState.media_url,
+    media_url: redactIptvCredentialsInUrl(lastOriginalMediaUrl || baseState.media_url),
     media_category: baseState.media_category || '',
     player_type: currentLoadedPlayerType || baseState.player_type || 'auto',
     is_playing: isPlaying,

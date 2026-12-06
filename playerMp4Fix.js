@@ -132,10 +132,15 @@ export function normalizeMediaUrl(input) {
     }
 }
 
+function isManagedMediaProxyUrl(urlStr) {
+    const s = String(urlStr || '');
+    return s.includes('/api/stream-video') || s.includes('/api/media/stream');
+}
+
 const DIRECT_HOST_PENALTY_TTL_MS = 5 * 60 * 1000;
 
 function isDirectHostPenalized(urlStr) {
-    if (!urlStr || urlStr.includes('/api/stream-video')) return false;
+    if (!urlStr || isManagedMediaProxyUrl(urlStr)) return false;
     try {
         const host = new URL(urlStr).hostname.toLowerCase();
         if (!host) return false;
@@ -148,7 +153,7 @@ function isDirectHostPenalized(urlStr) {
 }
 
 function markDirectHostPenalized(urlStr) {
-    if (!urlStr || urlStr.includes('/api/stream-video')) return;
+    if (!urlStr || isManagedMediaProxyUrl(urlStr)) return;
     try {
         const host = new URL(urlStr).hostname.toLowerCase();
         if (!host) return;
@@ -156,17 +161,75 @@ function markDirectHostPenalized(urlStr) {
     } catch (_) {}
 }
 
+function isPrivateIptvUrlClient(urlStr) {
+    try {
+        return typeof window !== 'undefined' && Boolean(window.__pkIptv?.isIptvStreamUrl?.(urlStr));
+    } catch (_) {
+        return false;
+    }
+}
+
 function getProxyStreamUrl(rawUrl, cacheBust = false) {
     const clean = String(rawUrl || '').trim();
     if (!clean) return '';
+    const isPriv = isPrivateIptvUrlClient(clean);
     const bustToken = cacheBust === true ? `${Date.now()}` : cacheBust ? `${Date.now()}_${cacheBust}` : '';
-    if (clean.includes('/api/stream-video')) {
-        const stripped = clean.replace(/[&?]_r=[^&]+/g, '');
+    if (isManagedMediaProxyUrl(clean)) {
+        let stripped = clean.replace(/[&?]_r=[^&]+/g, '');
+        if (isPriv && !/[?&]private=1(?:&|$)/.test(stripped)) {
+            stripped += (stripped.includes('?') ? '&' : '?') + 'private=1';
+        }
         if (!bustToken) return stripped;
         return stripped + (stripped.includes('?') ? '&' : '?') + `_r=${bustToken}`;
     }
-    const base = `/api/stream-video?url=${encodeURIComponent(clean)}`;
+    const base = `/api/stream-video?url=${encodeURIComponent(clean)}${isPriv ? '&private=1' : ''}`;
     return bustToken ? `${base}&_r=${bustToken}` : base;
+}
+
+const signedMediaUrlCache = new Map();
+
+async function resolveSignedMediaUrl(rawUrl, roomId = '', timeoutMs = 800) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean || isManagedMediaProxyUrl(clean)) return clean;
+    const cacheKey = `${clean}|${roomId || ''}`;
+    const cached = signedMediaUrlCache.get(cacheKey);
+    if (cached && cached.expMs > Date.now() + 30_000) {
+        return cached.url;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+        const headers = { 'Content-Type': 'application/json' };
+        try {
+            const rawAuth = localStorage.getItem('pkfilmes_supabase_auth');
+            const parsed = rawAuth ? JSON.parse(rawAuth) : null;
+            const tok = parsed?.currentSession?.access_token || parsed?.access_token;
+            if (tok) headers['Authorization'] = `Bearer ${tok}`;
+        } catch (_) {}
+        const res = await fetch('/api/media-token', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                url: clean,
+                ...(roomId ? { roomId } : {}),
+                ...(isPrivateIptvUrlClient(clean) ? { private: true } : {})
+            }),
+            signal: ctrl.signal
+        });
+        if (!res.ok) return '';
+        const data = await res.json();
+        if (data?.ok && data?.url) {
+            signedMediaUrlCache.set(cacheKey, {
+                url: data.url,
+                expMs: (Number(data.exp || 0) * 1000) || (Date.now() + 3600_000)
+            });
+            return data.url;
+        }
+    } catch (_) {
+    } finally {
+        clearTimeout(timer);
+    }
+    return '';
 }
 
 function getDirectHttpsFallbackUrl(cleanUrl) {
@@ -257,7 +320,6 @@ function buildSourceCandidates(cleanUrl) {
     const isAwnagk = /awnagk\.gviudclrb\.com/i.test(cleanUrl);
     const proxyUrl = getProxyStreamUrl(cleanUrl, false);
     const proxyRetry1 = getProxyStreamUrl(cleanUrl, 1);
-    const proxyRetry2 = getProxyStreamUrl(cleanUrl, 2);
     const directHttpsUrl = getDirectHttpsFallbackUrl(cleanUrl);
     const crossHostHttpsUrl = getCrossHostHttpsFallbackUrl(cleanUrl);
     const alternateVodMirror = getAlternateVodMirrorUrl(cleanUrl);
@@ -268,11 +330,10 @@ function buildSourceCandidates(cleanUrl) {
         if (alternateVodMirror) {
             pushUnique(getProxyStreamUrl(alternateVodMirror, false));
         }
-        pushUnique(proxyRetry1);
         if (crossHostHttpsUrl) {
             pushUnique(crossHostHttpsUrl);
         }
-        pushUnique(proxyRetry2);
+        pushUnique(proxyRetry1);
         if (directHttpsUrl) {
             pushUnique(directHttpsUrl);
         }
@@ -286,14 +347,13 @@ function buildSourceCandidates(cleanUrl) {
             pushUnique(getProxyStreamUrl(alternateVodMirror, false));
         }
         pushUnique(proxyUrl);
-        pushUnique(proxyRetry1);
         if (directHttpsUrl) {
             pushUnique(directHttpsUrl);
         }
         if (crossHostHttpsUrl) {
             pushUnique(crossHostHttpsUrl);
         }
-        pushUnique(proxyRetry2);
+        pushUnique(proxyRetry1);
     }
 
     return list;
@@ -800,7 +860,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
 
     const armMetadataWatchdog = (src, extendedOnce = false, startBufEnd = 0) => {
         clearStallTimer();
-        const isDirectAttempt = !String(src || '').includes('/api/stream-video');
+        const isDirectAttempt = !isManagedMediaProxyUrl(src);
         const hasFallback = candidateIdx + 1 < candidates.length;
         const waitMs = extendedOnce
             ? (isDirectAttempt ? 2500 : 5000)
@@ -992,7 +1052,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             const mediaErr = videoEl.error;
             const errCode = Number(mediaErr?.code || 0);
             const failingUrl = currentNativeSrc || candidates[candidateIdx] || getProxyStreamUrl(cleanUrl, false);
-            if (failingUrl && !failingUrl.includes('/api/stream-video')) {
+            if (failingUrl && !isManagedMediaProxyUrl(failingUrl)) {
                 markDirectHostPenalized(failingUrl);
             }
             // Abort current failing connection cleanly so single-connection IPTV panels release the slot before next candidate
@@ -1004,10 +1064,10 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             } catch (_) {}
             const hasMoreCandidates = candidateIdx + 1 < candidates.length;
 
-            // Only probe same-origin /api/stream-video URLs so external non-CORS CDNs don't waste ~1.8s on CORS errors
+            // Only probe same-origin managed proxy URLs so external non-CORS CDNs don't waste ~1.8s on CORS errors
             const shouldProbeFailing =
                 !fromWatchdog &&
-                failingUrl.includes('/api/stream-video') &&
+                isManagedMediaProxyUrl(failingUrl) &&
                 !failingUrl.includes('_r=') &&
                 errCode === 3;
 
@@ -1020,7 +1080,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             // When the primary proxy call fails on a non-TS domain stream, resolve HTTP 302 redirects (e.g. IPTV -> Cloudflare LB HTTPS)
             // immediately before burning retry delays on dead WAF-blocked hops.
             if (
-                failingUrl.includes('/api/stream-video') &&
+                isManagedMediaProxyUrl(failingUrl) &&
                 !probedUrls.has('__resolved_https_redirect__') &&
                 !/\.(?:ts|flv)(\?|#|$)/i.test(cleanUrl)
             ) {
@@ -1223,6 +1283,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
 }
 
 window.__pkNormalizeMediaUrl = normalizeMediaUrl;
+window.__pkResolveSignedMediaUrl = resolveSignedMediaUrl;
 window.__pkResetPlayerMedia = () => {
     playerLoadSeq += 1;
     destroyExtraPlayers();

@@ -6,6 +6,7 @@ import {
   invalidateOwnProfileCache,
   invalidatePendingFriendRequestsCache
 } from './supabaseClient.js';
+import { purgeAllLocalIptvStorage, syncUserIptvFromAuthUser, syncUserVipStatus } from './iptvConfig.js';
 
 const AUTH_STORAGE_KEY = 'pkfilmes_supabase_auth';
 const PROFILE_GATE_KEY = 'pk_profile_gate_done';
@@ -14,7 +15,7 @@ const PROFILE_GATE_SEEN_UID_KEY = 'pk_profile_gate_seen_uid';
 const VERIFIED_UID_KEY = 'pk_verified_uid';
 const VERIFIED_TOKEN_KEY = 'pk_verified_token';
 const VERIFIED_AT_KEY = 'pk_verified_at';
-const SOFT_VERIFY_TTL_MS = 25000;
+const SOFT_VERIFY_TTL_MS = 300000;
 const JWT_REGEX = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 let inFlightStrictVerifyPromise = null;
 
@@ -146,6 +147,7 @@ export function purgeLocalAuthState() {
   try {
     invalidateOwnProfileCache();
     invalidatePendingFriendRequestsCache();
+    purgeAllLocalIptvStorage();
     localStorage.removeItem(AUTH_STORAGE_KEY);
     localStorage.removeItem('currentUserProfile');
     localStorage.removeItem('pk_device_onboarded');
@@ -253,6 +255,8 @@ export async function verifyStrictSupabaseAuth({ forceRefresh = false } = {}) {
                 profile: softProfileRes.data
               };
               try {
+                syncUserIptvFromAuthUser(session.user);
+                syncUserVipStatus(verifiedUid, softProfileRes.data);
                 window.__pkVerifiedAuthResult = softResult;
               } catch (_) {}
               return softResult;
@@ -325,6 +329,10 @@ export async function verifyStrictSupabaseAuth({ forceRefresh = false } = {}) {
         profile: profile || null
       };
       try {
+        syncUserIptvFromAuthUser(userData.user);
+        if (profile) {
+          syncUserVipStatus(userData.user.id, profile);
+        }
         window.__pkVerifiedAuthResult = result;
       } catch (_) {}
       return result;
@@ -393,7 +401,7 @@ export function watchStrictAuthState({ onRevoked }) {
 
   const handleVisibility = () => {
     if (!active) return;
-    if (document.visibilityState === 'visible' && Date.now() - lastCheckAt > 60000) {
+    if (document.visibilityState === 'visible' && Date.now() - lastCheckAt > 300000) {
       reverify();
     }
   };
@@ -412,7 +420,7 @@ export function watchStrictAuthState({ onRevoked }) {
     if (document.visibilityState === 'visible') {
       reverify();
     }
-  }, 240000);
+  }, 600000);
 
   function cleanup() {
     authListener?.subscription?.unsubscribe();

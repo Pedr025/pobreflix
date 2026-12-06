@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Amigos</title>
+    <title>PK FILMES - Amigos</title>
 
     <noscript>
         <meta http-equiv="refresh" content="0;url=login.html">
@@ -482,8 +482,8 @@
                         </button>
                         <div class="nf-dropdown-menu left-align" role="menu">
                             <a href="catalogo.html" class="nf-dropdown-item"><i class="fas fa-th-large"></i> Catálogo Completo</a>
-                            <a href="index.html" class="nf-dropdown-item"><i class="fas fa-tv"></i> <span>Canais ao Vivo</span></a>
-                            <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
+                            <a href="canais.html" class="nf-dropdown-item"><i class="fas fa-tv"></i> <span>Canais ao Vivo</span></a>
+                            <a href="https://linktr.ee/filmespk" target="_blank" rel="noopener noreferrer" class="nf-dropdown-item"><i class="fas fa-plus-circle"></i> <span>Pedidos</span></a>
                             <a href="amigos.html" class="nf-dropdown-item active"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
                         </div>
                     </div>
@@ -532,7 +532,7 @@
                         <a href="login.html?view=profiles" class="nf-dropdown-item"><i class="fas fa-users-cog"></i> Trocar Perfil</a>
                         <a href="amigos.html" class="nf-dropdown-item active"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
                         <a href="pkparty.html" class="nf-dropdown-item"><i class="fas fa-users"></i> <span>PK Party</span></a>
-                        <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
+                        <a href="https://linktr.ee/filmespk" target="_blank" rel="noopener noreferrer" class="nf-dropdown-item"><i class="fas fa-plus-circle"></i> <span>Pedidos</span></a>
                         <a href="catalogo.html" class="nf-dropdown-item"><i class="fas fa-film"></i> Catálogo</a>
                         <div class="nf-dropdown-divider"></div>
                         <button type="button" id="headerLogoutBtn" class="nf-dropdown-item" style="color: #f87171;">
@@ -811,11 +811,15 @@
         import { supabase, getFallbackAvatar, initGlobalAvatarSync } from './supabaseClient.js';
         import { logout } from './auth.js';
         import { enforceProtectedAppPage } from './authGuard.js';
-        
+        import amigosHeroImg from '/src/assets/images/amigos_community_hero_1795830952536.jpg';
 
         enforceProtectedAppPage();
 
-     
+        const amigosHeroBackdrop = document.getElementById('amigosHeroBackdrop');
+        if (amigosHeroBackdrop && amigosHeroImg) {
+            amigosHeroBackdrop.style.backgroundImage = `url("${amigosHeroImg}")`;
+        }
+
         const headerLogoutBtn = document.getElementById('headerLogoutBtn');
         if (headerLogoutBtn) {
             headerLogoutBtn.addEventListener('click', async () => {

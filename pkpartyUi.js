@@ -1,5 +1,6 @@
 import { supabase, fetchOwnProfileSafe } from './supabaseClient.js';
 import { getLevelFromXp, computeLocalPetDecay } from './mascoteService.js';
+import { getActiveUserIptvConfig, filterCatalogForUserIptv } from './iptvConfig.js';
 
 const sharedPetCache = new Map();
 const popupProfileCache = new Map();
@@ -366,7 +367,7 @@ let cachedMoviesCatalog = null;
 
 export async function fetchMoviesCatalog() {
   if (Array.isArray(cachedMoviesCatalog) && cachedMoviesCatalog.length > 0) {
-    return cachedMoviesCatalog;
+    return filterCatalogForUserIptv(cachedMoviesCatalog, getActiveUserIptvConfig());
   }
   try {
     const API_FILMES =
@@ -437,7 +438,7 @@ export async function fetchMoviesCatalog() {
       }
     });
     cachedMoviesCatalog = processed;
-    return processed;
+    return filterCatalogForUserIptv(processed, getActiveUserIptvConfig());
   } catch (err) {
     console.error('Erro ao buscar catálogo:', err);
     return [];
@@ -516,6 +517,29 @@ export async function openUserProfilePopup(uid, lastParticipantsMap = {}, roomUu
     }
 
     const name = data.display_name || 'Usuário';
+    const fullLinkEl = document.getElementById('userProfilePopupFullLink');
+    if (fullLinkEl) {
+      if (isUuid(uid)) {
+        const baseRaw = (data.username && String(data.username).trim()) || name;
+        const slug = baseRaw
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/^@+/, '')
+          .replace(/[^a-z0-9._-]+/g, '-')
+          .replace(/^-+|-+$/g, '') || String(uid);
+        try {
+          const rawMap = localStorage.getItem('pk_profile_slug_uid_map');
+          const map = rawMap ? JSON.parse(rawMap) : {};
+          map[slug] = uid;
+          localStorage.setItem('pk_profile_slug_uid_map', JSON.stringify(map));
+        } catch (_) {}
+        fullLinkEl.href = `/profile/${encodeURIComponent(slug)}`;
+        fullLinkEl.classList.remove('hidden');
+      } else {
+        fullLinkEl.classList.add('hidden');
+      }
+    }
     if (nameEl) {
       nameEl.innerHTML = `${escapeHtml(name)}${
         data.vip
@@ -625,7 +649,7 @@ export function openVipRequiredModal(reason) {
   if (titleEl && descEl) {
     if (reason === 'create_room') {
       titleEl.textContent = 'Limite de 2 Salas/Dia Atingido! 👑';
-      descEl.textContent = 'Contas gratuitas podem criar até 2 salas por dia (reinicia todo dia). Assine o VIP (R$ 4,99/mês) para criar salas ilimitadas!';
+      descEl.textContent = 'Contas gratuitas podem criar até 2 salas por dia (reinicia todo dia). Assine o VIP (R$ 7,99/mês) para criar salas ilimitadas e liberar +50 mil filmes e séries!';
     } else if (reason === 'gif') {
       titleEl.textContent = 'Figurinhas Exclusivas VIP! 👑';
       descEl.textContent = 'Envie figurinhas animadas de alta qualidade no chat da sala';
