@@ -639,15 +639,27 @@
             <div class="lg:col-span-5 space-y-6">
                 <!-- Config -->
                 <div class="card p-5 rounded-2xl shadow-xl">
-                    <div class="flex items-center justify-between mb-4 cursor-pointer" onclick="document.getElementById('ghFields').classList.toggle('hidden')">
+                    <div class="flex items-center justify-between mb-3 cursor-pointer gap-2" onclick="document.getElementById('ghFields').classList.toggle('hidden')">
                         <h2 class="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center"><i class="fab fa-github mr-2"></i>GitHub Config</h2>
-                        <i class="fas fa-cog text-slate-600"></i>
+                        <div class="flex items-center gap-2">
+                            <span id="ghStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Não configurado</span>
+                            <i class="fas fa-cog text-slate-600"></i>
+                        </div>
                     </div>
                     <div id="ghFields" class="space-y-3 hidden">
-                        <input type="password" id="githubToken" placeholder="Token" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs">
-                        <input type="text" id="githubRepo" placeholder="usuario/repo" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs">
-                        <input type="text" id="githubPath" placeholder="caminho.json" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs">
-                        <button onclick="loadGithubData()" class="w-full bg-slate-800 text-[10px] py-1 rounded text-slate-300">SINCRONIZAR AGORA</button>
+                        <div class="relative">
+                            <input type="password" id="githubToken" placeholder="GitHub Token (ghp_... ou github_pat_...)" autocomplete="off" oninput="onGithubConfigInputChanged()" class="w-full bg-slate-900 border border-slate-700 rounded-lg pl-3 pr-9 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
+                            <button type="button" id="toggleGithubTokenBtn" onclick="toggleGithubTokenVisibility()" title="Mostrar/Ocultar Token" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1 cursor-pointer">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                        <input type="text" id="githubRepo" placeholder="usuario/repo" oninput="onGithubConfigInputChanged()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
+                        <input type="text" id="githubPath" placeholder="filmes.json" oninput="onGithubConfigInputChanged()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
+                        <p class="text-[10px] text-slate-400 leading-relaxed">Use um Personal Access Token válido do GitHub (Classic com escopo <code class="text-slate-300">repo</code> ou Fine-grained com <code class="text-slate-300">Contents: Read and write</code>).</p>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="loadGithubData()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-[10px] font-bold py-1.5 px-2 rounded text-slate-200 transition cursor-pointer">TESTAR E SINCRONIZAR</button>
+                            <button type="button" onclick="clearGithubTokenConfig()" title="Remover token salvo" class="bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/30 text-[10px] font-bold py-1.5 px-2.5 rounded text-rose-300 transition cursor-pointer">Limpar</button>
+                        </div>
                     </div>
                 </div>
 
@@ -877,9 +889,9 @@
 
         // Initialize GitHub config (somente após login administrativo validado)
         function initAdminGithubConfig() {
-            const savedToken = localStorage.getItem('gh_githubToken') || '';
-            const savedRepo = localStorage.getItem('gh_githubRepo') || '';
-            const savedPath = localStorage.getItem('gh_githubPath') || 'filmes.json';
+            const savedToken = normalizeGithubToken(localStorage.getItem('gh_githubToken') || '');
+            const savedRepo = cleanRepoStr(localStorage.getItem('gh_githubRepo') || '');
+            const savedPath = (localStorage.getItem('gh_githubPath') || 'filmes.json').trim() || 'filmes.json';
 
             const tokenEl = document.getElementById('githubToken');
             const repoEl = document.getElementById('githubRepo');
@@ -890,7 +902,10 @@
             if (pathEl && savedPath && !pathEl.value) pathEl.value = savedPath;
 
             if (savedToken && savedRepo) {
+                setGithubConfigStatus('loading', 'Verificando...');
                 loadGithubData();
+            } else {
+                setGithubConfigStatus('idle', 'Não configurado');
             }
         }
 
@@ -960,6 +975,208 @@
                 return `${parts[0]}/${parts[1]}`;
             }
             return clean;
+        }
+
+        function normalizeGithubToken(raw) {
+            return String(raw || '')
+                .trim()
+                .replace(/^['"`]+|['"`]+$/g, '')
+                .replace(/^(?:bearer|token)\s+/i, '')
+                .replace(/[\r\n\t\s]+/g, '')
+                .trim();
+        }
+
+        function getGithubAuthHeaders(token, extraHeaders = {}) {
+            const cleanToken = normalizeGithubToken(token);
+            return {
+                ...(cleanToken ? { 'Authorization': `Bearer ${cleanToken}` } : {}),
+                'Accept': 'application/vnd.github+json',
+                ...extraHeaders
+            };
+        }
+
+        function setGithubConfigStatus(state, label) {
+            const badge = document.getElementById('ghStatusBadge');
+            const tokenEl = document.getElementById('githubToken');
+            if (badge) {
+                const styles = {
+                    ok: 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+                    error: 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40',
+                    warn: 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40',
+                    loading: 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30',
+                    idle: 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400'
+                };
+                badge.className = styles[state] || styles.idle;
+                badge.textContent = label || 'Não configurado';
+            }
+            if (tokenEl) {
+                tokenEl.classList.toggle('border-rose-500', state === 'error');
+                tokenEl.classList.toggle('ring-1', state === 'error');
+                tokenEl.classList.toggle('ring-rose-500', state === 'error');
+                tokenEl.classList.toggle('border-slate-700', state !== 'error');
+            }
+        }
+
+        function openGithubConfigPanel(focusToken = false) {
+            const fields = document.getElementById('ghFields');
+            if (fields) fields.classList.remove('hidden');
+            if (focusToken) {
+                const tokenEl = document.getElementById('githubToken');
+                if (tokenEl) {
+                    setTimeout(() => {
+                        tokenEl.focus();
+                        tokenEl.select();
+                    }, 50);
+                }
+            }
+        }
+
+        function toggleGithubTokenVisibility() {
+            const tokenEl = document.getElementById('githubToken');
+            const btn = document.getElementById('toggleGithubTokenBtn');
+            if (!tokenEl || !btn) return;
+            const show = tokenEl.type === 'password';
+            tokenEl.type = show ? 'text' : 'password';
+            btn.innerHTML = show ? '<i class="fas fa-eye-slash"></i>' : '<i class="fas fa-eye"></i>';
+        }
+
+        function onGithubConfigInputChanged() {
+            const tokenEl = document.getElementById('githubToken');
+            const repoEl = document.getElementById('githubRepo');
+            const pathEl = document.getElementById('githubPath');
+            const token = normalizeGithubToken(tokenEl ? tokenEl.value : '');
+            const repo = cleanRepoStr(repoEl ? repoEl.value : '');
+            const path = (pathEl ? pathEl.value : '').trim() || 'filmes.json';
+
+            if (tokenEl && tokenEl.value !== token && /^(?:bearer|token)\s+/i.test(tokenEl.value.trim())) {
+                tokenEl.value = token;
+            }
+            if (token) localStorage.setItem('gh_githubToken', token);
+            if (repo) localStorage.setItem('gh_githubRepo', repo);
+            if (path) localStorage.setItem('gh_githubPath', path);
+
+            setGithubConfigStatus(token && repo ? 'idle' : 'idle', token && repo ? 'Não verificado' : 'Não configurado');
+        }
+
+        function clearGithubTokenConfig() {
+            localStorage.removeItem('gh_githubToken');
+            const tokenEl = document.getElementById('githubToken');
+            if (tokenEl) {
+                tokenEl.value = '';
+                tokenEl.focus();
+            }
+            setGithubConfigStatus('idle', 'Token removido');
+            if (typeof window.adminToast === 'function') {
+                window.adminToast('Token do GitHub removido. Cole um novo token válido e clique em Testar e Sincronizar.', 'info');
+            }
+        }
+
+        function readGithubConfig(persist = true) {
+            const tokenEl = document.getElementById('githubToken');
+            const repoEl = document.getElementById('githubRepo');
+            const pathEl = document.getElementById('githubPath');
+
+            let token = normalizeGithubToken((tokenEl ? tokenEl.value : '') || localStorage.getItem('gh_githubToken') || '');
+            let repo = cleanRepoStr((repoEl ? repoEl.value : '') || localStorage.getItem('gh_githubRepo') || '');
+            let path = ((pathEl ? pathEl.value : '') || localStorage.getItem('gh_githubPath') || 'filmes.json').trim() || 'filmes.json';
+
+            if (path.includes('/')) {
+                const parts = path.split('/').filter(Boolean);
+                const last = parts[parts.length - 1];
+                if (last && (last.endsWith('.json') || last.endsWith('.html'))) {
+                    path = last;
+                }
+            }
+
+            if (persist && token && repo && path) {
+                localStorage.setItem('gh_githubToken', token);
+                localStorage.setItem('gh_githubRepo', repo);
+                localStorage.setItem('gh_githubPath', path);
+                if (tokenEl) tokenEl.value = token;
+                if (repoEl) repoEl.value = repo;
+                if (pathEl) pathEl.value = path;
+            }
+            return { token, repo, path };
+        }
+
+        function buildGithubAuthError(status, rawMessage = '', repo = '') {
+            if (status === 401) {
+                setGithubConfigStatus('error', 'Token inválido (401)');
+                openGithubConfigPanel(true);
+                return new Error(
+                    `Erro ao autenticar no GitHub (401: ${rawMessage || 'Bad credentials'}). ` +
+                    `O Personal Access Token configurado está inválido, expirado ou revogado. ` +
+                    `Abra "GitHub Config" na barra lateral, cole um novo token válido (com permissão "repo" ou "Contents: Read and write") e tente novamente.`
+                );
+            }
+            if (status === 403) {
+                setGithubConfigStatus('error', 'Sem permissão (403)');
+                openGithubConfigPanel(false);
+                return new Error(
+                    `Sem permissão no repositório "${repo || ''}" (403: ${rawMessage || 'Forbidden'}). ` +
+                    `Garanta que o token tenha permissão de leitura e escrita ("repo" ou "Contents: Read and write").`
+                );
+            }
+            return new Error(`Erro no GitHub (${status}): ${rawMessage || 'Falha desconhecida'}`);
+        }
+
+        async function verifyGithubCredentials(token, repo, { requireWrite = true } = {}) {
+            const cleanToken = normalizeGithubToken(token);
+            const cleanRepo = cleanRepoStr(repo);
+            if (!cleanToken || !cleanRepo) {
+                openGithubConfigPanel(true);
+                setGithubConfigStatus('warn', 'Configuração incompleta');
+                throw new Error('Configure o Token e o Repositório do GitHub na barra lateral antes de continuar.');
+            }
+
+            setGithubConfigStatus('loading', 'Verificando token...');
+            let userRes;
+            try {
+                userRes = await fetch('https://api.github.com/user', {
+                    headers: getGithubAuthHeaders(cleanToken)
+                });
+            } catch (netErr) {
+                setGithubConfigStatus('error', 'Erro de rede');
+                throw new Error(`Falha de conexão com a API do GitHub: ${netErr.message}`);
+            }
+            if (!userRes.ok) {
+                const errBody = await userRes.json().catch(() => ({}));
+                throw buildGithubAuthError(userRes.status, errBody.message, cleanRepo);
+            }
+            const userData = await userRes.json().catch(() => ({}));
+
+            let repoRes;
+            try {
+                repoRes = await fetch(`https://api.github.com/repos/${cleanRepo}`, {
+                    headers: getGithubAuthHeaders(cleanToken)
+                });
+            } catch (netErr) {
+                setGithubConfigStatus('error', 'Erro de rede');
+                throw new Error(`Falha de conexão ao verificar repositório "${cleanRepo}": ${netErr.message}`);
+            }
+            if (!repoRes.ok) {
+                const errBody = await repoRes.json().catch(() => ({}));
+                if (repoRes.status === 401 || repoRes.status === 403) {
+                    throw buildGithubAuthError(repoRes.status, errBody.message, cleanRepo);
+                }
+                if (repoRes.status === 404) {
+                    setGithubConfigStatus('error', 'Repo não encontrado');
+                    openGithubConfigPanel(false);
+                    throw new Error(`Repositório "${cleanRepo}" não encontrado (404) ou sem acesso para este token.`);
+                }
+                setGithubConfigStatus('error', `Erro (${repoRes.status})`);
+                throw new Error(`Erro ao acessar repositório "${cleanRepo}" (${repoRes.status}): ${errBody.message || 'Falha'}`);
+            }
+
+            const repoInfo = await repoRes.json().catch(() => ({}));
+            if (requireWrite && repoInfo.permissions && repoInfo.permissions.push === false) {
+                setGithubConfigStatus('error', 'Somente leitura');
+                openGithubConfigPanel(true);
+                throw new Error(`O token de @${userData.login || 'usuário'} tem acesso apenas de leitura em "${cleanRepo}". Gere um token com permissão de escrita ("repo" ou "Contents: Read and write").`);
+            }
+
+            setGithubConfigStatus('ok', userData.login ? `Conectado (@${userData.login})` : 'Conectado');
+            return { user: userData, repoInfo };
         }
 
         // --- Subfolder Helper Functions for GitHub 1000 Limit ---
@@ -1040,17 +1257,10 @@
             const selectEl = document.getElementById('migrationModeSelect');
             const mode = selectEl ? selectEl.value : 'letter';
 
-            let token = document.getElementById('githubToken').value.trim();
-            let repo = document.getElementById('githubRepo').value.trim();
-            let path = document.getElementById('githubPath').value.trim();
-
-            if (!token) token = localStorage.getItem('gh_githubToken') || '';
-            if (!repo) repo = localStorage.getItem('gh_githubRepo') || '';
-            if (!path) path = localStorage.getItem('gh_githubPath') || 'filmes.json';
+            const { token, repo, path } = readGithubConfig(true);
 
             if (!token || !repo || !path) {
-                const fields = document.getElementById('ghFields');
-                if (fields) fields.classList.remove('hidden');
+                openGithubConfigPanel(true);
                 openLog();
                 addLog('❌ Configure o GitHub primeiro (Token, Repositório e Caminho) na barra lateral.', 'error');
                 document.getElementById('modalTitle').innerText = 'Configuração Necessária';
@@ -1062,6 +1272,7 @@
             addLog(`Iniciando reorganização em subpastas (Modo: ${mode === 'letter' ? 'Inicial A-Z' : 'Lotes de 900'})...`, 'info');
 
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 addLog('Obtendo base mais recente do GitHub...', 'info');
                 const result = await fetchFileFromGithub(token, repo, path);
                 let content = result.content || [];
@@ -1109,7 +1320,7 @@
 
                 let put = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
                     method: 'PUT',
-                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                    headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         message: `Reorganizar subpastas (${modifiedCount} itens -> /${mode}/)`,
                         content: safeEncodeBase64(JSON.stringify(content, null, 2)),
@@ -1123,7 +1334,7 @@
                     sha = retryResult.sha;
                     put = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
                         method: 'PUT',
-                        headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                        headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                         body: JSON.stringify({
                             message: `Reorganizar subpastas (${modifiedCount} itens -> /${mode}/) [Retry]`,
                             content: safeEncodeBase64(JSON.stringify(content, null, 2)),
@@ -1140,8 +1351,11 @@
                     githubData = content;
                     renderAddedContent();
                 } else {
-                    const err = await put.json();
-                    throw new Error(err.message);
+                    const err = await put.json().catch(() => ({}));
+                    if (put.status === 401 || put.status === 403) {
+                        throw buildGithubAuthError(put.status, err.message, repo);
+                    }
+                    throw new Error(err.message || `Erro (${put.status})`);
                 }
             } catch (e) {
                 addLog('Erro na transferência: ' + e.message, 'error');
@@ -1186,11 +1400,12 @@
             // 1. Tentar Contents API com header raw (funciona para arquivos de qualquer tamanho até 100MB)
             try {
                 const rawRes = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
-                    headers: { 
-                        'Authorization': `token ${token}`,
-                        'Accept': 'application/vnd.github.v3.raw'
-                    }
+                    headers: getGithubAuthHeaders(token, { 'Accept': 'application/vnd.github.v3.raw' })
                 });
+                if (rawRes.status === 401 || rawRes.status === 403) {
+                    const errBody = await rawRes.json().catch(() => ({}));
+                    throw buildGithubAuthError(rawRes.status, errBody.message, repo);
+                }
                 if (rawRes.ok) {
                     const text = await rawRes.text();
                     const arr = extractArray(text);
@@ -1206,7 +1421,7 @@
                                 const dirUrl = parentDir 
                                     ? `https://api.github.com/repos/${repo}/contents/${parentDir}` 
                                     : `https://api.github.com/repos/${repo}/contents`;
-                                const dirRes = await fetch(dirUrl, { headers: { 'Authorization': `token ${token}` } });
+                                const dirRes = await fetch(dirUrl, { headers: getGithubAuthHeaders(token) });
                                 if (dirRes.ok) {
                                     const dirData = await dirRes.json();
                                     if (Array.isArray(dirData)) {
@@ -1220,6 +1435,9 @@
                     }
                 }
             } catch (err) {
+                if (err && /401|403|Bad credentials|Forbidden/i.test(String(err.message || ''))) {
+                    throw err;
+                }
                 console.warn("Erro no fetch raw de contents:", err);
             }
 
@@ -1232,7 +1450,11 @@
                     ? `https://api.github.com/repos/${repo}/contents/${parentDir}` 
                     : `https://api.github.com/repos/${repo}/contents`;
                 
-                const dirRes = await fetch(dirUrl, { headers: { 'Authorization': `token ${token}` } });
+                const dirRes = await fetch(dirUrl, { headers: getGithubAuthHeaders(token) });
+                if (dirRes.status === 401 || dirRes.status === 403) {
+                    const errBody = await dirRes.json().catch(() => ({}));
+                    throw buildGithubAuthError(dirRes.status, errBody.message, repo);
+                }
                 if (dirRes.ok) {
                     const dirData = await dirRes.json();
                     if (Array.isArray(dirData)) {
@@ -1243,7 +1465,11 @@
 
                 if (sha) {
                     const blobUrl = `https://api.github.com/repos/${repo}/git/blobs/${sha}`;
-                    const blobRes = await fetch(blobUrl, { headers: { 'Authorization': `token ${token}` } });
+                    const blobRes = await fetch(blobUrl, { headers: getGithubAuthHeaders(token) });
+                    if (blobRes.status === 401 || blobRes.status === 403) {
+                        const errBody = await blobRes.json().catch(() => ({}));
+                        throw buildGithubAuthError(blobRes.status, errBody.message, repo);
+                    }
                     if (blobRes.ok) {
                         const blobData = await blobRes.json();
                         const arr = extractArray(blobData);
@@ -1253,14 +1479,21 @@
                     }
                 }
             } catch (err) {
+                if (err && /401|403|Bad credentials|Forbidden/i.test(String(err.message || ''))) {
+                    throw err;
+                }
                 console.warn("Erro no fetch via Blobs API:", err);
             }
 
             // 3. Fallback: Contents API padrão (JSON Base64)
             try {
                 const res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { 
-                    headers: { 'Authorization': `token ${token}`, 'Accept': 'application/vnd.github.v3+json' } 
+                    headers: getGithubAuthHeaders(token, { 'Accept': 'application/vnd.github.v3+json' }) 
                 });
+                if (res.status === 401 || res.status === 403) {
+                    const errBody = await res.json().catch(() => ({}));
+                    throw buildGithubAuthError(res.status, errBody.message, repo);
+                }
                 if (res.ok) {
                     const data = await res.json();
                     sha = data.sha || sha;
@@ -1270,10 +1503,13 @@
                     }
                 }
             } catch (err) {
+                if (err && /401|403|Bad credentials|Forbidden/i.test(String(err.message || ''))) {
+                    throw err;
+                }
                 console.warn("Erro no fetch Contents API padrão:", err);
             }
 
-            // 4. Cache local como proteção extrema
+            // 4. Cache local como proteção extrema (apenas quando não houve erro de autenticação)
             if (Array.isArray(window.githubData) && window.githubData.length > 0) {
                 return { content: window.githubData, sha: sha };
             }
@@ -1292,26 +1528,11 @@
         }
 
         async function loadGithubData() {
-            let token = document.getElementById('githubToken').value.trim();
-            let repo = document.getElementById('githubRepo').value.trim();
-            let path = document.getElementById('githubPath').value.trim();
-            
-            if (!token) token = localStorage.getItem('gh_githubToken') || '';
-            if (!repo) repo = localStorage.getItem('gh_githubRepo') || '';
-            if (!path) path = localStorage.getItem('gh_githubPath') || 'filmes.json';
-
-            repo = cleanRepoStr(repo);
-            if (path.includes('/')) {
-                const parts = path.split('/').filter(Boolean);
-                const last = parts[parts.length - 1];
-                if (last && (last.endsWith('.json') || last.endsWith('.html'))) {
-                    path = last;
-                }
-            }
+            let { token, repo, path } = readGithubConfig(true);
 
             if (!token || !repo || !path) {
-                const fields = document.getElementById('ghFields');
-                if (fields) fields.classList.remove('hidden');
+                openGithubConfigPanel(true);
+                setGithubConfigStatus('warn', 'Configuração incompleta');
                 openLog();
                 addLog('❌ Preencha Token, Repositório e Caminho nas configurações da lateral antes de sincronizar.', 'error');
                 document.getElementById('modalTitle').innerText = 'Atenção';
@@ -1319,19 +1540,11 @@
                 return;
             }
 
-            // Save to localStorage and update inputs
-            localStorage.setItem('gh_githubToken', token);
-            localStorage.setItem('gh_githubRepo', repo);
-            localStorage.setItem('gh_githubPath', path);
-
-            if (document.getElementById('githubToken')) document.getElementById('githubToken').value = token;
-            if (document.getElementById('githubRepo')) document.getElementById('githubRepo').value = repo;
-            if (document.getElementById('githubPath')) document.getElementById('githubPath').value = path;
-
             const countLabel = document.getElementById('addedCount');
             if (countLabel) countLabel.innerText = 'Sincronizando...';
 
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: false });
                 let result = await fetchFileFromGithub(token, repo, path);
                 let content = result.content || [];
 
@@ -1367,11 +1580,18 @@
                 renderAddedContent();
             } catch (e) { 
                 console.error('Error loading GitHub data:', e); 
+                const badgeEl = document.getElementById('ghStatusBadge');
+                if (badgeEl && badgeEl.textContent === 'Verificando token...') {
+                    setGithubConfigStatus('error', 'Erro ao sincronizar');
+                }
                 openLog();
                 addLog(`❌ Erro ao sincronizar com GitHub: ${e.message}`, 'error');
                 document.getElementById('modalTitle').innerText = 'Erro de Sincronização';
                 document.getElementById('closeModalBtn').classList.remove('hidden');
-                if (countLabel) countLabel.innerText = 'ERRO AO SINCRONIZAR';
+                if (countLabel) {
+                    countLabel.classList.remove('animate-pulse');
+                    countLabel.innerText = 'ERRO AO SINCRONIZAR';
+                }
             }
         }
 
@@ -1776,24 +1996,10 @@ s.textContent = '▼';
             
             if (!(await window.adminConfirm(`Tem certeza que deseja remover "${item.nome}"?`))) return;
             
-            let token = document.getElementById('githubToken').value.trim();
-            let repo = document.getElementById('githubRepo').value.trim();
-            let path = document.getElementById('githubPath').value.trim();
-
-            if (!token) token = localStorage.getItem('gh_githubToken') || '';
-            if (!repo) repo = localStorage.getItem('gh_githubRepo') || '';
-            if (!path) path = localStorage.getItem('gh_githubPath') || 'filmes.json';
-
-            repo = cleanRepoStr(repo);
-            if (path.includes('/')) {
-                const parts = path.split('/').filter(Boolean);
-                const last = parts[parts.length - 1];
-                if (last && (last.endsWith('.json') || last.endsWith('.html'))) {
-                    path = last;
-                }
-            }
+            const { token, repo, path } = readGithubConfig(true);
             
             if (!token || !repo || !path) {
+                openGithubConfigPanel(true);
                 window.adminToast('Configure o GitHub com Token, Repositório e Caminho para poder remover.', 'warning');
                 return;
             }
@@ -1802,6 +2008,7 @@ s.textContent = '▼';
             addLog('Conectando ao GitHub para remover...', 'info');
             
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 addLog(`Carregando base de dados "${path}"...`, 'info');
                 let result = await fetchFileFromGithub(token, repo, path);
                 let content = result.content;
@@ -1847,7 +2054,7 @@ s.textContent = '▼';
                 
                 const put = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
                     method: 'PUT',
-                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                    headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         message: `Remover: ${item.nome} (${content.length} itens)`,
                         content: safeEncodeBase64(JSON.stringify(content, null, 2)),
@@ -1868,7 +2075,7 @@ s.textContent = '▼';
                     addLog(`Buscando se ${individualFilename} existe no GitHub para exclusão...`, 'info');
                     try {
                         const getIndividual = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
-                            headers: { 'Authorization': `token ${token}` }
+                            headers: getGithubAuthHeaders(token)
                         });
                         if (getIndividual.ok) {
                             const individualData = await getIndividual.json();
@@ -1876,7 +2083,7 @@ s.textContent = '▼';
                             addLog(`Excluindo arquivo individual ${individualFilename} do GitHub...`, 'info');
                             const deleteIndividual = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
                                 method: 'DELETE',
-                                headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                                headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                                 body: JSON.stringify({
                                     message: `Remover HTML: ${id}`,
                                     sha: individualSha
@@ -1902,8 +2109,11 @@ s.textContent = '▼';
                     renderAdminLiveList();
                     document.getElementById('previewCard').classList.add('hidden');
                 } else {
-                    const err = await put.json();
-                    throw new Error(err.message);
+                    const err = await put.json().catch(() => ({}));
+                    if (put.status === 401 || put.status === 403) {
+                        throw buildGithubAuthError(put.status, err.message, repo);
+                    }
+                    throw new Error(err.message || `Erro (${put.status})`);
                 }
             } catch (e) {
                 addLog('Erro ao remover: ' + e.message, 'error');
@@ -1925,24 +2135,10 @@ s.textContent = '▼';
         async function quickUpdateItem(itemIdStr) {
             if (!(await window.adminConfirm(`Deseja atualizar o item ${itemIdStr}?`))) return;
 
-            let token = document.getElementById('githubToken').value.trim();
-            let repo = document.getElementById('githubRepo').value.trim();
-            let path = document.getElementById('githubPath').value.trim();
-
-            if (!token) token = localStorage.getItem('gh_githubToken') || '';
-            if (!repo) repo = localStorage.getItem('gh_githubRepo') || '';
-            if (!path) path = localStorage.getItem('gh_githubPath') || 'filmes.json';
-
-            repo = cleanRepoStr(repo);
-            if (path.includes('/')) {
-                const parts = path.split('/').filter(Boolean);
-                const last = parts[parts.length - 1];
-                if (last && (last.endsWith('.json') || last.endsWith('.html'))) {
-                    path = last;
-                }
-            }
+            const { token, repo, path } = readGithubConfig(true);
 
             if (!token || !repo || !path) {
+                openGithubConfigPanel(true);
                 window.adminToast('Configure o GitHub primeiro.', 'warning');
                 return;
             }
@@ -1951,8 +2147,10 @@ s.textContent = '▼';
             addLog(`Atualizando ${itemIdStr}...`, 'info');
 
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 let result = await fetchFileFromGithub(token, repo, path);
                 let content = result.content;
+                let sha = result.sha;
 
                 if (!Array.isArray(content) || content.length === 0) {
                     if (Array.isArray(githubData) && githubData.length > 0) {
@@ -1987,7 +2185,7 @@ s.textContent = '▼';
 
                 const put = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
                     method: 'PUT',
-                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                    headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         message: `Update: Sincronização rápida de ${item.nome}`,
                         content: safeEncodeBase64(JSON.stringify(content, null, 2)),
@@ -2001,7 +2199,11 @@ s.textContent = '▼';
                     renderAddedContent();
                     document.getElementById('closeModalBtn').classList.remove('hidden');
                 } else {
-                    throw new Error('Falha ao atualizar no GitHub');
+                    const err = await put.json().catch(() => ({}));
+                    if (put.status === 401 || put.status === 403) {
+                        throw buildGithubAuthError(put.status, err.message, repo);
+                    }
+                    throw new Error(err.message || 'Falha ao atualizar no GitHub');
                 }
             } catch (e) {
                 addLog('Erro: ' + e.message, 'error');
@@ -2023,11 +2225,10 @@ s.textContent = '▼';
             
             if (!(await window.adminConfirm(`Existem ${missingCount} itens sem código RAVE na base. Deseja atualizar apenas estes itens?`))) return;
             
-            const token = document.getElementById('githubToken').value.trim();
-            const repo = document.getElementById('githubRepo').value.trim();
-            const path = document.getElementById('githubPath').value.trim();
+            const { token, repo, path } = readGithubConfig(true);
             
             if (!token || !repo || !path) {
+                openGithubConfigPanel(true);
                 window.adminToast('Configure o GitHub primeiro para poder atualizar todos os dados.', 'warning');
                 return;
             }
@@ -2036,9 +2237,14 @@ s.textContent = '▼';
             addLog(`Iniciando sincronização para ${missingCount} itens sem RAVE...`, 'info');
             
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 let content = [];
                 let sha = null;
-                const get = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { headers: { 'Authorization': `token ${token}` } });
+                const get = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { headers: getGithubAuthHeaders(token) });
+                if (get.status === 401 || get.status === 403) {
+                    const err = await get.json().catch(() => ({}));
+                    throw buildGithubAuthError(get.status, err.message, repo);
+                }
                 if (get.ok) {
                     const data = await get.json();
                     sha = data.sha;
@@ -2086,7 +2292,7 @@ s.textContent = '▼';
                 
                 const put = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
                     method: 'PUT',
-                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                    headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         message: `Update: Sincronização de ${updatedCount} raves ausentes`,
                         content: safeEncodeBase64(JSON.stringify(content, null, 2)),
@@ -2102,8 +2308,11 @@ s.textContent = '▼';
                     githubData = content;
                     renderAddedContent();
                 } else {
-                    const err = await put.json();
-                    throw new Error(err.message);
+                    const err = await put.json().catch(() => ({}));
+                    if (put.status === 401 || put.status === 403) {
+                        throw buildGithubAuthError(put.status, err.message, repo);
+                    }
+                    throw new Error(err.message || `Erro (${put.status})`);
                 }
             } catch (e) {
                 addLog('Erro na atualização: ' + e.message, 'error');
@@ -2119,11 +2328,10 @@ s.textContent = '▼';
             
             if (!(await window.adminConfirm(`Isso irá atualizar o código RAVE e metadados para todos os ${githubData.length} itens existentes na base. Deseja continuar?`))) return;
             
-            const token = document.getElementById('githubToken').value.trim();
-            const repo = document.getElementById('githubRepo').value.trim();
-            const path = document.getElementById('githubPath').value.trim();
+            const { token, repo, path } = readGithubConfig(true);
             
             if (!token || !repo || !path) {
+                openGithubConfigPanel(true);
                 window.adminToast('Configure o GitHub primeiro para poder atualizar todos os dados.', 'warning');
                 return;
             }
@@ -2132,9 +2340,14 @@ s.textContent = '▼';
             addLog('Iniciando sincronização geral...', 'info');
             
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 let content = [];
                 let sha = null;
-                const get = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { headers: { 'Authorization': `token ${token}` } });
+                const get = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { headers: getGithubAuthHeaders(token) });
+                if (get.status === 401 || get.status === 403) {
+                    const err = await get.json().catch(() => ({}));
+                    throw buildGithubAuthError(get.status, err.message, repo);
+                }
                 if (get.ok) {
                     const data = await get.json();
                     sha = data.sha;
@@ -2178,7 +2391,7 @@ s.textContent = '▼';
                 
                 const put = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
                     method: 'PUT',
-                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                    headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         message: `Update: Sincronização geral de Raves e metadados`,
                         content: safeEncodeBase64(JSON.stringify(content, null, 2)),
@@ -2194,8 +2407,11 @@ s.textContent = '▼';
                     githubData = content;
                     renderAddedContent();
                 } else {
-                    const err = await put.json();
-                    throw new Error(err.message);
+                    const err = await put.json().catch(() => ({}));
+                    if (put.status === 401 || put.status === 403) {
+                        throw buildGithubAuthError(put.status, err.message, repo);
+                    }
+                    throw new Error(err.message || `Erro (${put.status})`);
                 }
             } catch (e) {
                 addLog('Erro na atualização: ' + e.message, 'error');
@@ -2212,37 +2428,22 @@ s.textContent = '▼';
                 return;
             }
             
-            let token = document.getElementById('githubToken').value.trim();
-            let repo = document.getElementById('githubRepo').value.trim();
-            let path = document.getElementById('githubPath').value.trim();
-            
-            if (!token) token = localStorage.getItem('gh_githubToken') || '';
-            if (!repo) repo = localStorage.getItem('gh_githubRepo') || '';
-            if (!path) path = localStorage.getItem('gh_githubPath') || 'filmes.json';
+            const { token, repo, path } = readGithubConfig(true);
             
             if (!token || !repo || !path) {
-                const fields = document.getElementById('ghFields');
-                if (fields) fields.classList.remove('hidden');
+                openGithubConfigPanel(true);
                 openLog();
                 addLog('❌ Configure o GitHub primeiro (Token, Repositório e Caminho) na barra lateral.', 'error');
                 document.getElementById('modalTitle').innerText = 'Configuração Necessária';
                 document.getElementById('closeModalBtn').classList.remove('hidden');
                 return;
             }
-
-            // Garantir que salvou no localStorage e preencheu campos
-            localStorage.setItem('gh_githubToken', token);
-            localStorage.setItem('gh_githubRepo', repo);
-            localStorage.setItem('gh_githubPath', path);
-            
-            if (document.getElementById('githubToken')) document.getElementById('githubToken').value = token;
-            if (document.getElementById('githubRepo')) document.getElementById('githubRepo').value = repo;
-            if (document.getElementById('githubPath')) document.getElementById('githubPath').value = path;
             
             openLog();
             addLog(`Iniciando exportação individual de ${githubData.length} itens...`, 'info');
             
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 // Obter o diretório correto
                 const pathParts = path.split('/');
                 pathParts.pop();
@@ -2253,7 +2454,7 @@ s.textContent = '▼';
                 let shaMap = {};
                 try {
                     const getDir = await fetch(`https://api.github.com/repos/${repo}/contents/${dir.slice(0, -1) || ''}`, {
-                        headers: { 'Authorization': `token ${token}` }
+                        headers: getGithubAuthHeaders(token)
                     });
                     if (getDir.ok) {
                         const filesList = await getDir.json();
@@ -2320,7 +2521,7 @@ s.textContent = '▼';
                     try {
                         let putIndividual = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
                             method: 'PUT',
-                            headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                            headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                             body: JSON.stringify({
                                 message: `Bulk Export HTML: ${itemIdStr}`,
                                 content: safeEncodeBase64(rave),
@@ -2332,7 +2533,7 @@ s.textContent = '▼';
                         if (putIndividual.status === 409 || (!putIndividual.ok && !individualSha)) {
                             addLog(`   ⚠️ Conflito de SHA detectado para ${individualFilename}. Obtendo SHA do GitHub...`, 'info');
                             const getFile = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
-                                headers: { 'Authorization': `token ${token}` }
+                                headers: getGithubAuthHeaders(token)
                             });
                             if (getFile.ok) {
                                 const fileData = await getFile.json();
@@ -2342,7 +2543,7 @@ s.textContent = '▼';
                                 
                                 putIndividual = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
                                     method: 'PUT',
-                                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                                    headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                                     body: JSON.stringify({
                                         message: `Bulk Export HTML: ${itemIdStr} (Retry)`,
                                         content: safeEncodeBase64(rave),
@@ -2358,8 +2559,11 @@ s.textContent = '▼';
                             shaMap[individualFilename] = putData.content.sha;
                             addLog(`   ✓ [SUCESSO] ${individualFilename} salvo com sucesso!`, 'success');
                         } else {
-                            failCount++;
                             const errData = await putIndividual.json().catch(() => ({ message: 'Erro desconhecido' }));
+                            if (putIndividual.status === 401 || putIndividual.status === 403) {
+                                throw buildGithubAuthError(putIndividual.status, errData.message, repo);
+                            }
+                            failCount++;
                             addLog(`   ✗ [FALHA] Erro ao salvar ${individualFilename}: ${errData.message}`, 'error');
                             console.error(`Erro ao salvar individual ${itemIdStr}`, errData);
                         }
@@ -2483,19 +2687,10 @@ s.textContent = '▼';
         }
 
         async function rebuildFilmesJsonFromGithub() {
-            let token = document.getElementById('githubToken').value.trim();
-            let repo = document.getElementById('githubRepo').value.trim();
-            let path = document.getElementById('githubPath').value.trim() || 'filmes.json';
-
-            if (!token) token = localStorage.getItem('gh_githubToken') || '';
-            if (!repo) repo = localStorage.getItem('gh_githubRepo') || '';
-            if (!path) path = localStorage.getItem('gh_githubPath') || 'filmes.json';
-
-            repo = cleanRepoStr(repo);
+            const { token, repo, path } = readGithubConfig(true);
 
             if (!token || !repo) {
-                const fields = document.getElementById('ghFields');
-                if (fields) fields.classList.remove('hidden');
+                openGithubConfigPanel(true);
                 openLog();
                 addLog('❌ Configure o Token e Repositório do GitHub na barra lateral primeiro!', 'error');
                 document.getElementById('modalTitle').innerText = 'Configuração Necessária';
@@ -2503,24 +2698,20 @@ s.textContent = '▼';
                 return;
             }
 
-            // Save credentials to localStorage and fill inputs if empty
-            localStorage.setItem('gh_githubToken', token);
-            localStorage.setItem('gh_githubRepo', repo);
-            localStorage.setItem('gh_githubPath', path);
-
-            if (document.getElementById('githubToken')) document.getElementById('githubToken').value = token;
-            if (document.getElementById('githubRepo')) document.getElementById('githubRepo').value = repo;
-            if (document.getElementById('githubPath')) document.getElementById('githubPath').value = path;
-
             openLog();
             addLog(`🔍 Conectando ao GitHub para listar todos os arquivos do repositório ${repo}...`, 'info');
 
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 // 1. Obter a árvore completa de arquivos do repositório via Git Trees API
                 let activeBranch = 'main';
                 let treeRes = await fetch(`https://api.github.com/repos/${repo}/git/trees/main?recursive=1`, {
-                    headers: { 'Authorization': `token ${token}` }
+                    headers: getGithubAuthHeaders(token)
                 });
+                if (treeRes.status === 401 || treeRes.status === 403) {
+                    const err = await treeRes.json().catch(() => ({}));
+                    throw buildGithubAuthError(treeRes.status, err.message, repo);
+                }
 
                 let treeData = null;
                 if (treeRes.ok) {
@@ -2528,8 +2719,12 @@ s.textContent = '▼';
                 } else {
                     // Tentar master como fallback de branch
                     const treeResMaster = await fetch(`https://api.github.com/repos/${repo}/git/trees/master?recursive=1`, {
-                        headers: { 'Authorization': `token ${token}` }
+                        headers: getGithubAuthHeaders(token)
                     });
+                    if (treeResMaster.status === 401 || treeResMaster.status === 403) {
+                        const err = await treeResMaster.json().catch(() => ({}));
+                        throw buildGithubAuthError(treeResMaster.status, err.message, repo);
+                    }
                     if (treeResMaster.ok) {
                         activeBranch = 'master';
                         treeData = await treeResMaster.json();
@@ -2571,10 +2766,7 @@ s.textContent = '▼';
                             if (entry.sha) {
                                 try {
                                     const blobRes = await fetch(`https://api.github.com/repos/${repo}/git/blobs/${entry.sha}`, {
-                                        headers: { 
-                                            'Authorization': `token ${token}`,
-                                            'Accept': 'application/vnd.github.v3.raw'
-                                        }
+                                        headers: getGithubAuthHeaders(token, { 'Accept': 'application/vnd.github.v3.raw' })
                                     });
                                     if (blobRes.ok) {
                                         text = await blobRes.text();
@@ -2586,7 +2778,7 @@ s.textContent = '▼';
                             if (!text && entry.sha) {
                                 try {
                                     const blobRes = await fetch(`https://api.github.com/repos/${repo}/git/blobs/${entry.sha}`, {
-                                        headers: { 'Authorization': `token ${token}` }
+                                        headers: getGithubAuthHeaders(token)
                                     });
                                     if (blobRes.ok) {
                                         const blobJson = await blobRes.json();
@@ -2608,7 +2800,7 @@ s.textContent = '▼';
                                 for (const rawUrl of urlsToTry) {
                                     try {
                                         let rawRes = await fetch(rawUrl, {
-                                            headers: { 'Authorization': `token ${token}` }
+                                            headers: getGithubAuthHeaders(token)
                                         });
                                         if (!rawRes.ok) {
                                             rawRes = await fetch(rawUrl);
@@ -2665,7 +2857,7 @@ s.textContent = '▼';
                 addLog(`Gravando a base completa com ${recoveredList.length} itens em "${path}" no GitHub...`, 'info');
                 let putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
                     method: 'PUT',
-                    headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                    headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         message: `Restaurar filmes.json completo com ${recoveredList.length} itens extraídos dos arquivos do GitHub`,
                         content: safeEncodeBase64(JSON.stringify(recoveredList, null, 2)),
@@ -2680,7 +2872,7 @@ s.textContent = '▼';
                     targetSha = retryTarget.sha;
                     putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
                         method: 'PUT',
-                        headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                        headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                         body: JSON.stringify({
                             message: `Restaurar filmes.json completo com ${recoveredList.length} itens (Retry SHA)`,
                             content: safeEncodeBase64(JSON.stringify(recoveredList, null, 2)),
@@ -2706,7 +2898,10 @@ s.textContent = '▼';
                     document.getElementById('closeModalBtn').classList.remove('hidden');
                 } else {
                     const errJson = await putRes.json().catch(() => ({}));
-                    throw new Error(`Falha ao salvar no GitHub: ${errJson.message || putRes.statusText}`);
+                    if (putRes.status === 401 || putRes.status === 403) {
+                        throw buildGithubAuthError(putRes.status, errJson.message, repo);
+                    }
+                    throw new Error(`Falha ao salvar no GitHub (${putRes.status}): ${errJson.message || putRes.statusText}`);
                 }
 
             } catch(e) {
@@ -3049,13 +3244,7 @@ s.textContent = '▼';
         }
 
         async function submitToGithub() {
-            let token = document.getElementById('githubToken').value.trim();
-            let repo = document.getElementById('githubRepo').value.trim();
-            let path = document.getElementById('githubPath').value.trim();
-
-            if (!token) token = localStorage.getItem('gh_githubToken') || '';
-            if (!repo) repo = localStorage.getItem('gh_githubRepo') || '';
-            if (!path) path = localStorage.getItem('gh_githubPath') || 'filmes.json';
+            const { token, repo, path } = readGithubConfig(true);
 
             const mp4 = document.getElementById('finalMp4').value.trim();
             const manualName = document.getElementById('manualName').value.trim();
@@ -3064,8 +3253,7 @@ s.textContent = '▼';
             const rave = document.getElementById('raveCode').value;
 
             if (!token || !repo || !path) {
-                const fields = document.getElementById('ghFields');
-                if (fields) fields.classList.remove('hidden');
+                openGithubConfigPanel(true);
                 openLog();
                 addLog('❌ Configure o GitHub (Token, Repositório e Caminho) na barra lateral antes de salvar.', 'error');
                 document.getElementById('modalTitle').innerText = 'Configuração Necessária';
@@ -3079,10 +3267,6 @@ s.textContent = '▼';
                 document.getElementById('closeModalBtn').classList.remove('hidden');
                 return;
             }
-
-            localStorage.setItem('gh_githubToken', token);
-            localStorage.setItem('gh_githubRepo', repo);
-            localStorage.setItem('gh_githubPath', path);
 
             // Montar ID final
             let finalId = selectedItem.id;
@@ -3129,29 +3313,15 @@ s.textContent = '▼';
             if (!pendingSaveObj) return;
             document.getElementById('saveConfirmModal').classList.add('hidden');
 
-            let token = document.getElementById('githubToken').value.trim();
-            let repo = document.getElementById('githubRepo').value.trim();
-            let path = document.getElementById('githubPath').value.trim();
+            let { token, repo, path } = readGithubConfig(true);
             const finalObj = pendingSaveObj;
             const rave = pendingRaveCode;
-
-            if (!token) token = localStorage.getItem('gh_githubToken') || '';
-            if (!repo) repo = localStorage.getItem('gh_githubRepo') || '';
-            if (!path) path = localStorage.getItem('gh_githubPath') || 'filmes.json';
-
-            repo = cleanRepoStr(repo);
-            if (path.includes('/')) {
-                const parts = path.split('/').filter(Boolean);
-                const last = parts[parts.length - 1];
-                if (last && (last.endsWith('.json') || last.endsWith('.html'))) {
-                    path = last;
-                }
-            }
 
             openLog();
             addLog('Conectando ao GitHub...', 'info');
 
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 addLog(`Carregando base de dados "${path}"...`, 'info');
                 let result = await fetchFileFromGithub(token, repo, path);
                 let content = result.content;
@@ -3265,7 +3435,7 @@ s.textContent = '▼';
                     let individualSha = null;
                     try {
                         const getIndividual = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
-                            headers: { 'Authorization': `token ${token}` }
+                            headers: getGithubAuthHeaders(token)
                         });
                         if (getIndividual.ok) {
                             const individualData = await getIndividual.json();
@@ -3281,7 +3451,7 @@ s.textContent = '▼';
                     addLog(`Enviando ${individualFilename} para o GitHub...`, 'info');
                     let putIndividual = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
                         method: 'PUT',
-                        headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                        headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                         body: JSON.stringify({
                             message: `Create/Update HTML: ${finalObj.id}`,
                             content: safeEncodeBase64(rave),
@@ -3293,7 +3463,7 @@ s.textContent = '▼';
                     if (putIndividual.status === 409) {
                         addLog(`⚠️ Conflito de SHA para ${individualFilename}. Obtendo SHA atualizado...`, 'info');
                         const getIndRetry = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
-                            headers: { 'Authorization': `token ${token}` }
+                            headers: getGithubAuthHeaders(token)
                         });
                         if (getIndRetry.ok) {
                             const dataIndRetry = await getIndRetry.json();
@@ -3301,7 +3471,7 @@ s.textContent = '▼';
                             addLog(`Retentando salvar ${individualFilename} com SHA atualizado...`, 'info');
                             putIndividual = await fetch(`https://api.github.com/repos/${repo}/contents/${individualPath}`, {
                                 method: 'PUT',
-                                headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                                headers: getGithubAuthHeaders(token, { 'Content-Type': 'application/json' }),
                                 body: JSON.stringify({
                                     message: `Create/Update HTML: ${finalObj.id} (Retry)`,
                                     content: safeEncodeBase64(rave),
@@ -3314,8 +3484,8 @@ s.textContent = '▼';
                     if (putIndividual.ok) {
                         addLog(`ARQUIVO ${individualFilename} SALVO COM SUCESSO NO GITHUB!`, 'success');
                     } else {
-                        const errIndJson = await putIndividual.json();
-                        addLog(`Aviso: Erro ao salvar arquivo individual ${individualFilename}: ${errIndJson.message}`, 'error');
+                        const errIndJson = await putIndividual.json().catch(() => ({}));
+                        addLog(`Aviso: Erro ao salvar arquivo individual ${individualFilename}: ${errIndJson.message || putIndividual.status}`, 'error');
                     }
                     
                     addLog('PROCESSO DE PUBLICAÇÃO CONCLUÍDO!', 'success');
@@ -3323,8 +3493,11 @@ s.textContent = '▼';
                     document.getElementById('closeModalBtn').classList.remove('hidden');
                     loadGithubData(); // Recarregar base local
                 } else {
-                    const err = await put.json();
-                    throw new Error(err.message);
+                    const err = await put.json().catch(() => ({}));
+                    if (put.status === 401 || put.status === 403) {
+                        throw buildGithubAuthError(put.status, err.message, repo);
+                    }
+                    throw new Error(err.message || `Erro (${put.status})`);
                 }
             } catch (e) {
                 addLog('Erro: ' + e.message, 'error');
@@ -3359,27 +3532,29 @@ s.textContent = '▼';
 
         
         async function commitCatalogFileToGithub({ token, repo, path, textContent, sha = null, message = 'Update catalog', onRetryConflict = null, logFn = addLog }) {
+            const cleanToken = normalizeGithubToken(token);
+            const cleanRepo = cleanRepoStr(repo);
             const cleanPath = String(path || 'filmes.json').replace(/^\/+/, '');
             const utf8Bytes = new TextEncoder().encode(textContent).byteLength;
             const CONTENTS_MAX_BYTES = 4 * 1024 * 1024;
+            const ghHeaders = getGithubAuthHeaders(cleanToken, { 'Content-Type': 'application/json' });
 
             const runGitDataCommit = async (currentText) => {
                 if (typeof logFn === 'function') {
                     const mb = (new TextEncoder().encode(currentText).byteLength / (1024 * 1024)).toFixed(2);
                     logFn(`Enviando base (${mb} MB) via GitHub Git Blobs API...`, 'info');
                 }
-                const ghHeaders = {
-                    'Authorization': `token ${token}`,
-                    'Content-Type': 'application/json'
-                };
                 const encodedB64 = safeEncodeBase64(currentText);
-                const blobRes = await fetch(`https://api.github.com/repos/${repo}/git/blobs`, {
+                const blobRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/blobs`, {
                     method: 'POST',
                     headers: ghHeaders,
                     body: JSON.stringify({ content: encodedB64, encoding: 'base64' })
                 });
                 if (!blobRes.ok) {
                     const errBody = await blobRes.json().catch(() => ({}));
+                    if (blobRes.status === 401 || blobRes.status === 403) {
+                        throw buildGithubAuthError(blobRes.status, errBody.message, cleanRepo);
+                    }
                     throw new Error(`Falha ao criar blob no GitHub (${blobRes.status}): ${errBody.message || 'Erro'}`);
                 }
                 const blobData = await blobRes.json();
@@ -3387,7 +3562,7 @@ s.textContent = '▼';
 
                 let defaultBranch = 'main';
                 try {
-                    const repoInfoRes = await fetch(`https://api.github.com/repos/${repo}`, { headers: { 'Authorization': `token ${token}` } });
+                    const repoInfoRes = await fetch(`https://api.github.com/repos/${cleanRepo}`, { headers: getGithubAuthHeaders(cleanToken) });
                     if (repoInfoRes.ok) {
                         const repoInfo = await repoInfoRes.json();
                         if (repoInfo.default_branch) defaultBranch = repoInfo.default_branch;
@@ -3395,24 +3570,27 @@ s.textContent = '▼';
                 } catch (_) {}
 
                 const pushTreeToBranch = async (branch) => {
-                    const refRes = await fetch(`https://api.github.com/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`, {
-                        headers: { 'Authorization': `token ${token}` }
+                    const refRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/ref/heads/${encodeURIComponent(branch)}`, {
+                        headers: getGithubAuthHeaders(cleanToken)
                     });
                     if (!refRes.ok) {
                         const errRef = await refRes.json().catch(() => ({}));
+                        if (refRes.status === 401 || refRes.status === 403) {
+                            throw buildGithubAuthError(refRes.status, errRef.message, cleanRepo);
+                        }
                         throw new Error(`Branch "${branch}" não encontrada (${refRes.status}): ${errRef.message || 'Erro'}`);
                     }
                     const refData = await refRes.json();
                     const headSha = refData.object.sha;
 
-                    const commitRes = await fetch(`https://api.github.com/repos/${repo}/git/commits/${headSha}`, {
-                        headers: { 'Authorization': `token ${token}` }
+                    const commitRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/commits/${headSha}`, {
+                        headers: getGithubAuthHeaders(cleanToken)
                     });
                     if (!commitRes.ok) throw new Error(`Erro ao ler commit atual (${commitRes.status})`);
                     const commitData = await commitRes.json();
                     const baseTreeSha = commitData.tree.sha;
 
-                    const treeRes = await fetch(`https://api.github.com/repos/${repo}/git/trees`, {
+                    const treeRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/trees`, {
                         method: 'POST',
                         headers: ghHeaders,
                         body: JSON.stringify({
@@ -3422,11 +3600,14 @@ s.textContent = '▼';
                     });
                     if (!treeRes.ok) {
                         const errTree = await treeRes.json().catch(() => ({}));
+                        if (treeRes.status === 401 || treeRes.status === 403) {
+                            throw buildGithubAuthError(treeRes.status, errTree.message, cleanRepo);
+                        }
                         throw new Error(`Erro ao criar árvore Git (${treeRes.status}): ${errTree.message || 'Erro'}`);
                     }
                     const treeData = await treeRes.json();
 
-                    const newCommitRes = await fetch(`https://api.github.com/repos/${repo}/git/commits`, {
+                    const newCommitRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/commits`, {
                         method: 'POST',
                         headers: ghHeaders,
                         body: JSON.stringify({
@@ -3437,11 +3618,14 @@ s.textContent = '▼';
                     });
                     if (!newCommitRes.ok) {
                         const errCommit = await newCommitRes.json().catch(() => ({}));
+                        if (newCommitRes.status === 401 || newCommitRes.status === 403) {
+                            throw buildGithubAuthError(newCommitRes.status, errCommit.message, cleanRepo);
+                        }
                         throw new Error(`Erro ao criar commit (${newCommitRes.status}): ${errCommit.message || 'Erro'}`);
                     }
                     const newCommitData = await newCommitRes.json();
 
-                    return await fetch(`https://api.github.com/repos/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+                    return await fetch(`https://api.github.com/repos/${cleanRepo}/git/refs/heads/${encodeURIComponent(branch)}`, {
                         method: 'PATCH',
                         headers: ghHeaders,
                         body: JSON.stringify({ sha: newCommitData.sha, force: false })
@@ -3460,15 +3644,20 @@ s.textContent = '▼';
                 return await runGitDataCommit(textContent);
             }
 
-            let putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${cleanPath}`, {
+            let putRes = await fetch(`https://api.github.com/repos/${cleanRepo}/contents/${cleanPath}`, {
                 method: 'PUT',
-                headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                headers: ghHeaders,
                 body: JSON.stringify({
                     message,
                     content: safeEncodeBase64(textContent),
                     ...(sha ? { sha } : {})
                 })
             });
+
+            if (putRes.status === 401 || putRes.status === 403) {
+                const errBody = await putRes.json().catch(() => ({}));
+                throw buildGithubAuthError(putRes.status, errBody.message, cleanRepo);
+            }
 
             if (putRes.status === 409 && typeof onRetryConflict === 'function') {
                 const retry = await onRetryConflict();
@@ -3477,15 +3666,19 @@ s.textContent = '▼';
                     if (retryBytes > CONTENTS_MAX_BYTES) {
                         return await runGitDataCommit(retry.textContent);
                     }
-                    putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${cleanPath}`, {
+                    putRes = await fetch(`https://api.github.com/repos/${cleanRepo}/contents/${cleanPath}`, {
                         method: 'PUT',
-                        headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                        headers: ghHeaders,
                         body: JSON.stringify({
                             message: `${message} (Retry SHA)`,
                             content: safeEncodeBase64(retry.textContent),
                             ...(retry.sha ? { sha: retry.sha } : {})
                         })
                     });
+                    if (putRes.status === 401 || putRes.status === 403) {
+                        const errBody = await putRes.json().catch(() => ({}));
+                        throw buildGithubAuthError(putRes.status, errBody.message, cleanRepo);
+                    }
                 }
             }
 
@@ -3855,29 +4048,17 @@ s.textContent = '▼';
                 return;
             }
 
-            let token = document.getElementById('githubToken').value.trim() || localStorage.getItem('gh_githubToken') || '';
-            let repo = document.getElementById('githubRepo').value.trim() || localStorage.getItem('gh_githubRepo') || '';
-            let path = document.getElementById('githubPath').value.trim() || localStorage.getItem('gh_githubPath') || 'filmes.json';
-            repo = cleanRepoStr(repo);
-            if (path.includes('/')) {
-                const parts = path.split('/').filter(Boolean);
-                const last = parts[parts.length - 1];
-                if (last && (last.endsWith('.json') || last.endsWith('.html'))) path = last;
-            }
+            let { token, repo, path } = readGithubConfig(true);
 
             if (!token || !repo || !path) {
-                const fields = document.getElementById('ghFields');
-                if (fields) fields.classList.remove('hidden');
+                openGithubConfigPanel(true);
+                setGithubConfigStatus('warn', 'Configuração incompleta');
                 openLog();
                 addLog('❌ Configure o GitHub (Token, Repositório e Caminho) na barra lateral antes de enviar.', 'error');
                 document.getElementById('modalTitle').innerText = 'Configuração Necessária';
                 document.getElementById('closeModalBtn').classList.remove('hidden');
                 return;
             }
-
-            localStorage.setItem('gh_githubToken', token);
-            localStorage.setItem('gh_githubRepo', repo);
-            localStorage.setItem('gh_githubPath', path);
 
             const useTmdb = Boolean(document.getElementById('iptvFetchTmdb') && document.getElementById('iptvFetchTmdb').checked);
             const includeRave = Boolean(document.getElementById('iptvIncludeRave') && document.getElementById('iptvIncludeRave').checked);
@@ -3910,6 +4091,9 @@ s.textContent = '▼';
             };
 
             try {
+                setProgress(1, 'Validando credenciais e permissão de escrita no GitHub...');
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
+
                 setProgress(2, 'Carregando base atual do GitHub...');
                 let result = await fetchFileFromGithub(token, repo, path);
                 let content = Array.isArray(result.content) ? result.content : [];
@@ -4123,6 +4307,9 @@ s.textContent = '▼';
 
                 if (!res.ok) {
                     const errBody = await res.json().catch(() => ({}));
+                    if (res.status === 401 || res.status === 403) {
+                        throw buildGithubAuthError(res.status, errBody.message, repo);
+                    }
                     throw new Error(`Erro ao gravar no GitHub (${res.status}): ${errBody.message || 'Falha desconhecida'}`);
                 }
 
@@ -4188,13 +4375,9 @@ s.textContent = '▼';
                 return;
             }
 
-            let token = document.getElementById('githubToken').value.trim() || localStorage.getItem('gh_githubToken') || '';
-            let repo = document.getElementById('githubRepo').value.trim() || localStorage.getItem('gh_githubRepo') || '';
-            let path = document.getElementById('githubPath').value.trim() || localStorage.getItem('gh_githubPath') || 'filmes.json';
-            repo = cleanRepoStr(repo);
+            const { token, repo, path } = readGithubConfig(true);
             if (!token || !repo || !path) {
-                const fields = document.getElementById('ghFields');
-                if (fields) fields.classList.remove('hidden');
+                openGithubConfigPanel(true);
                 window.adminToast('Configure Token, Repositório e Caminho do GitHub na lateral.', 'error');
                 return;
             }
@@ -4202,6 +4385,7 @@ s.textContent = '▼';
             openLog();
             addLog(`Carregando "${path}" para substituir domínio "${oldDom}" -> "${newDom}"...`, 'info');
             try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
                 const res = await fetchFileFromGithub(token, repo, path);
                 let content = Array.isArray(res.content) ? res.content : [];
                 if (content.length === 0 && Array.isArray(githubData) && githubData.length > 0) {
@@ -4244,6 +4428,9 @@ s.textContent = '▼';
                 });
                 if (!putRes.ok) {
                     const errBody = await putRes.json().catch(() => ({}));
+                    if (putRes.status === 401 || putRes.status === 403) {
+                        throw buildGithubAuthError(putRes.status, errBody.message, repo);
+                    }
                     throw new Error(`Erro (${putRes.status}): ${errBody.message || 'Falha'}`);
                 }
                 githubData = content;
