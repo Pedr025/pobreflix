@@ -1479,7 +1479,8 @@
 
             // 1. Tentar Contents API com header raw (funciona para arquivos de qualquer tamanho até 100MB)
             try {
-                const rawRes = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
+                const rawRes = await fetch(ghNoCacheUrl(`https://api.github.com/repos/${repo}/contents/${path}`), {
+                    cache: 'no-store',
                     headers: getGithubAuthHeaders(token, { 'Accept': 'application/vnd.github.v3.raw' })
                 });
                 if (rawRes.status === 401 || rawRes.status === 403) {
@@ -1501,7 +1502,7 @@
                                 const dirUrl = parentDir 
                                     ? `https://api.github.com/repos/${repo}/contents/${parentDir}` 
                                     : `https://api.github.com/repos/${repo}/contents`;
-                                const dirRes = await fetch(dirUrl, { headers: getGithubAuthHeaders(token) });
+                                const dirRes = await fetch(ghNoCacheUrl(dirUrl), { cache: 'no-store', headers: getGithubAuthHeaders(token) });
                                 if (dirRes.ok) {
                                     const dirData = await dirRes.json();
                                     if (Array.isArray(dirData)) {
@@ -1530,7 +1531,7 @@
                     ? `https://api.github.com/repos/${repo}/contents/${parentDir}` 
                     : `https://api.github.com/repos/${repo}/contents`;
                 
-                const dirRes = await fetch(dirUrl, { headers: getGithubAuthHeaders(token) });
+                const dirRes = await fetch(ghNoCacheUrl(dirUrl), { cache: 'no-store', headers: getGithubAuthHeaders(token) });
                 if (dirRes.status === 401 || dirRes.status === 403) {
                     const errBody = await dirRes.json().catch(() => ({}));
                     throw buildGithubAuthError(dirRes.status, errBody.message, repo);
@@ -1545,7 +1546,7 @@
 
                 if (sha) {
                     const blobUrl = `https://api.github.com/repos/${repo}/git/blobs/${sha}`;
-                    const blobRes = await fetch(blobUrl, { headers: getGithubAuthHeaders(token) });
+                    const blobRes = await fetch(blobUrl, { cache: 'no-store', headers: getGithubAuthHeaders(token) });
                     if (blobRes.status === 401 || blobRes.status === 403) {
                         const errBody = await blobRes.json().catch(() => ({}));
                         throw buildGithubAuthError(blobRes.status, errBody.message, repo);
@@ -1567,7 +1568,8 @@
 
             // 3. Fallback: Contents API padrão (JSON Base64)
             try {
-                const res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { 
+                const res = await fetch(ghNoCacheUrl(`https://api.github.com/repos/${repo}/contents/${path}`), { 
+                    cache: 'no-store',
                     headers: getGithubAuthHeaders(token, { 'Accept': 'application/vnd.github.v3+json' }) 
                 });
                 if (res.status === 401 || res.status === 403) {
@@ -3612,6 +3614,12 @@ s.textContent = '▼';
 
         
         const _ghDefaultBranchCache = new Map();
+        const _ghBranchHeadShaCache = new Map();
+
+        function ghNoCacheUrl(url) {
+            const sep = url.includes('?') ? '&' : '?';
+            return `${url}${sep}_ts=${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        }
 
         async function buildCatalogGitBlobPayloadAsync(catalogItems, onProgress = null) {
             const encoder = new TextEncoder();
@@ -3758,22 +3766,35 @@ s.textContent = '▼';
                 }
 
                 const pushTreeToBranch = async (branch) => {
-                    const refRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/ref/heads/${encodeURIComponent(branch)}`, {
-                        headers: getGithubAuthHeaders(cleanToken)
-                    });
-                    if (!refRes.ok) {
-                        const errRef = await refRes.json().catch(() => ({}));
-                        if (refRes.status === 401 || refRes.status === 403) {
-                            throw buildGithubAuthError(refRes.status, errRef.message, cleanRepo);
+                    const branchCacheKey = `${cleanRepo}|${branch}`;
+                    const fetchLatestHeadSha = async () => {
+                        const refRes = await fetch(
+                            ghNoCacheUrl(`https://api.github.com/repos/${cleanRepo}/git/ref/heads/${encodeURIComponent(branch)}`),
+                            { cache: 'no-store', headers: getGithubAuthHeaders(cleanToken) }
+                        );
+                        if (!refRes.ok) {
+                            const errRef = await refRes.json().catch(() => ({}));
+                            if (refRes.status === 401 || refRes.status === 403) {
+                                throw buildGithubAuthError(refRes.status, errRef.message, cleanRepo);
+                            }
+                            throw new Error(`Branch "${branch}" não encontrada (${refRes.status}): ${errRef.message || 'Erro'}`);
                         }
-                        throw new Error(`Branch "${branch}" não encontrada (${refRes.status}): ${errRef.message || 'Erro'}`);
-                    }
-                    const refData = await refRes.json();
-                    const headSha = refData.object.sha;
+                        const refData = await refRes.json();
+                        return refData && refData.object ? refData.object.sha : '';
+                    };
 
-                    const commitRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/commits/${headSha}`, {
-                        headers: getGithubAuthHeaders(cleanToken)
-                    });
+                    let headSha = await fetchLatestHeadSha();
+                    const trackedHead = _ghBranchHeadShaCache.get(branchCacheKey);
+                    if (trackedHead && headSha === trackedHead.prevSha && trackedHead.headSha) {
+                        await new Promise(r => setTimeout(r, 350));
+                        const recheckedSha = await fetchLatestHeadSha();
+                        headSha = (recheckedSha && recheckedSha !== trackedHead.prevSha) ? recheckedSha : trackedHead.headSha;
+                    }
+
+                    const commitRes = await fetch(
+                        ghNoCacheUrl(`https://api.github.com/repos/${cleanRepo}/git/commits/${headSha}`),
+                        { cache: 'no-store', headers: getGithubAuthHeaders(cleanToken) }
+                    );
                     if (!commitRes.ok) throw new Error(`Erro ao ler commit atual (${commitRes.status})`);
                     const commitData = await commitRes.json();
                     const baseTreeSha = commitData.tree.sha;
@@ -3813,17 +3834,33 @@ s.textContent = '▼';
                     }
                     const newCommitData = await newCommitRes.json();
 
-                    return await fetch(`https://api.github.com/repos/${cleanRepo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+                    const patchRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/refs/heads/${encodeURIComponent(branch)}`, {
                         method: 'PATCH',
                         headers: ghHeaders,
                         body: JSON.stringify({ sha: newCommitData.sha, force: false })
                     });
+                    if (patchRes.ok) {
+                        _ghBranchHeadShaCache.set(branchCacheKey, {
+                            headSha: newCommitData.sha,
+                            prevSha: headSha
+                        });
+                    }
+                    return patchRes;
                 };
 
-                let patchRes = await pushTreeToBranch(defaultBranch);
-                if (patchRes.status === 422 || patchRes.status === 409) {
-                    if (typeof logFn === 'function') logFn('⚠️ Branch atualizada concorrentemente, reenviando commit...', 'info');
+                const MAX_REF_RETRIES = 4;
+                let patchRes = null;
+                for (let attempt = 0; attempt <= MAX_REF_RETRIES; attempt++) {
                     patchRes = await pushTreeToBranch(defaultBranch);
+                    if (patchRes.ok || (patchRes.status !== 422 && patchRes.status !== 409)) {
+                        break;
+                    }
+                    if (attempt < MAX_REF_RETRIES) {
+                        if (typeof logFn === 'function') {
+                            logFn(`⚠️ Branch atualizada concorrentemente, sincronizando HEAD (${attempt + 1}/${MAX_REF_RETRIES})...`, 'warn');
+                        }
+                        await new Promise(r => setTimeout(r, 400 * (attempt + 1)));
+                    }
                 }
                 return patchRes;
             };
