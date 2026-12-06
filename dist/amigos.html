@@ -163,8 +163,7 @@
             root.classList.add('pk-auth-locked');
             function getSafeNext() {
                 try {
-                    var cleanPath = (window.location.pathname || '').replace(/^\/+/, '');
-                    var seg = (cleanPath.indexOf('profile/') === 0) ? cleanPath : (cleanPath.split('/')[0] || 'index.html');
+                    var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0] || 'index.html';
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
                     var full = seg + qs + hash;
@@ -267,10 +266,7 @@
                         }
                         if (page === 'catalogo.html') {
                             var grid = document.getElementById('resultsGrid');
-                            var genreRows = document.getElementById('catalogGenreRows');
-                            var gridReady = !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
-                            var rowsReady = !!(genreRows && !genreRows.querySelector('.skeleton') && genreRows.children.length > 0);
-                            return gridReady || rowsReady;
+                            return !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
                         }
                         if (page === 'pesquisar.html') {
                             var tr = document.getElementById('trendingRow');
@@ -944,11 +940,11 @@
     };
 })();
 </script>
-  <script type="module" crossorigin src="/assets/amigos-Cf7YKqI_.js"></script>
+  <script type="module" crossorigin src="/assets/amigos-B2Zs6YwA.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
-  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-BQBcBSPO.js">
-  <link rel="modulepreload" crossorigin href="/assets/auth-CgAyw9zs.js">
-  <link rel="modulepreload" crossorigin href="/assets/authGuard-C8dW5dCj.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-BIVB1P1o.js">
+  <link rel="modulepreload" crossorigin href="/assets/auth-D1WdSTQh.js">
+  <link rel="modulepreload" crossorigin href="/assets/authGuard-D8I7deTI.js">
 </head>
 
 <body class="bg-[#000000] text-white">

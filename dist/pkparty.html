@@ -1363,8 +1363,7 @@
             root.classList.add('pk-auth-locked');
             function getSafeNext() {
                 try {
-                    var cleanPath = (window.location.pathname || '').replace(/^\/+/, '');
-                    var seg = (cleanPath.indexOf('profile/') === 0) ? cleanPath : (cleanPath.split('/')[0] || 'index.html');
+                    var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0] || 'index.html';
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
                     var full = seg + qs + hash;
@@ -1467,10 +1466,7 @@
                         }
                         if (page === 'catalogo.html') {
                             var grid = document.getElementById('resultsGrid');
-                            var genreRows = document.getElementById('catalogGenreRows');
-                            var gridReady = !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
-                            var rowsReady = !!(genreRows && !genreRows.querySelector('.skeleton') && genreRows.children.length > 0);
-                            return gridReady || rowsReady;
+                            return !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
                         }
                         if (page === 'pesquisar.html') {
                             var tr = document.getElementById('trendingRow');
@@ -2020,17 +2016,17 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/pkparty-ChAy9OPa.js"></script>
+  <script type="module" crossorigin src="/assets/pkparty-5iYuuvm3.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
-  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-BQBcBSPO.js">
-  <link rel="modulepreload" crossorigin href="/assets/auth-CgAyw9zs.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-BIVB1P1o.js">
+  <link rel="modulepreload" crossorigin href="/assets/auth-D1WdSTQh.js">
   <link rel="modulepreload" crossorigin href="/assets/utils-3im5APZy.js">
-  <link rel="modulepreload" crossorigin href="/assets/mascoteService-BQAxu-Ob.js">
-  <link rel="modulepreload" crossorigin href="/assets/pkpartyUi-BICtAxlP.js">
+  <link rel="modulepreload" crossorigin href="/assets/mascoteService-BKbWpyQV.js">
+  <link rel="modulepreload" crossorigin href="/assets/pkpartyUi-Bx7ylDsm.js">
   <link rel="modulepreload" crossorigin href="/assets/hls-sJrtmf0T.js">
   <link rel="modulepreload" crossorigin href="/assets/mpegts-CopVxug2.js">
   <link rel="modulepreload" crossorigin href="/assets/preload-helper-ckwbz45p.js">
-  <link rel="modulepreload" crossorigin href="/assets/authGuard-C8dW5dCj.js">
+  <link rel="modulepreload" crossorigin href="/assets/authGuard-D8I7deTI.js">
 </head>
 <body class="bg-[#000000] text-white">
     <div id="pkAuthGateOverlay" aria-hidden="true">
