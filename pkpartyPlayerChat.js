@@ -720,10 +720,10 @@ function buildVideoSourceCandidates(rawOriginalUrl, primarySrc) {
     if (crossHostHttpsUrl) {
       pushUnique(crossHostHttpsUrl);
     }
-    if (directHttpsUrl && !isLikelyIptvVodUrl(normalized)) {
+    pushUnique(proxyRetry2);
+    if (directHttpsUrl) {
       pushUnique(directHttpsUrl);
     }
-    pushUnique(proxyRetry2);
     if (!isHttpsPage && !isAwnagk) {
       pushUnique(normalized);
     }
@@ -871,6 +871,21 @@ async function diagnoseVideoProxyFailure(rawOriginalUrl, mediaError = null) {
     }
   }
 
+  if (sawHtml || lastStatus === 403 || lastStatus >= 500) {
+    try {
+      const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanOriginal)}`, {
+        cache: 'no-store'
+      });
+      if (resolveRes.ok) {
+        const resolveData = await resolveRes.json();
+        if (resolveData?.redirected && resolveData?.httpsUrl) {
+          const resolvedKind = /\.m3u8(\?|#|$)/i.test(resolveData.httpsUrl) ? 'hls' : 'native';
+          return { ok: true, kind: resolvedKind, url: resolveData.httpsUrl, message: '' };
+        }
+      }
+    } catch (_) {}
+  }
+
   if (sawHtml || lastStatus === 403 || lastStatus === 401) {
     return { ok: false, message: 'O servidor deste vídeo bloqueou ou expirou o acesso no momento. Tente outro título!' };
   }
@@ -986,6 +1001,13 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   destroyHlsPlayer();
   hideVideoRetryOverlay();
   showBufferingSpinner();
+
+  try {
+    videoPlayer.setAttribute('playsinline', '');
+    videoPlayer.setAttribute('webkit-playsinline', '');
+    videoPlayer.setAttribute('referrerpolicy', 'no-referrer');
+    videoPlayer.removeAttribute('crossorigin');
+  } catch (_) {}
 
   const isHls =
     /\.m3u8(\?|#|$)/i.test(rawOriginalUrl || '') ||
@@ -1273,6 +1295,44 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
       }
       if (seq !== mediaLoadSeq) return;
 
+      if (
+        normalizedOriginal &&
+        failingUrl.includes('/api/stream-video') &&
+        !probedUrls.has('__resolved_https_redirect__') &&
+        !/\.(?:ts|flv)(\?|#|$)/i.test(normalizedOriginal)
+      ) {
+        probedUrls.add('__resolved_https_redirect__');
+        try {
+          const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(normalizedOriginal)}`, {
+            cache: 'no-store'
+          });
+          if (resolveRes.ok) {
+            const resolveData = await resolveRes.json();
+            const resolvedHttps = resolveData?.httpsUrl;
+            if (resolvedHttps && (resolveData?.redirected || resolvedHttps !== directHttpsFallback)) {
+              const toInsert = [];
+              if (!sourceCandidates.includes(resolvedHttps)) toInsert.push(resolvedHttps);
+              if (directHttpsFallback && directHttpsFallback !== resolvedHttps && !sourceCandidates.includes(directHttpsFallback)) {
+                toInsert.push(directHttpsFallback);
+              }
+              if (toInsert.length > 0) {
+                sourceCandidates.splice(candidateIdx + 1, 0, ...toInsert);
+              }
+              if (resolveData?.redirected) {
+                const targetIdx = sourceCandidates.indexOf(resolvedHttps);
+                if (targetIdx > candidateIdx) {
+                  candidateIdx = targetIdx;
+                  if (/\.m3u8(\?|#|$)/i.test(resolvedHttps) && mountHls(resolvedHttps)) return;
+                  mountNativeSrc(resolvedHttps);
+                  return;
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if (seq !== mediaLoadSeq) return;
+
       if (candidateIdx + 1 < sourceCandidates.length) {
         candidateIdx += 1;
         const nextSrc = sourceCandidates[candidateIdx];
@@ -1284,6 +1344,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
           await new Promise((r) => setTimeout(r, backoffMs));
           if (seq !== mediaLoadSeq) return;
         }
+        if (/\.m3u8(\?|#|$)/i.test(nextSrc) && mountHls(nextSrc)) return;
         mountNativeSrc(nextSrc);
         return;
       }
@@ -1301,22 +1362,6 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
           mpegtsTriedForSeq = seq;
           return;
         }
-      }
-      if (normalizedOriginal && !probedUrls.has('__resolved_https_redirect__')) {
-        probedUrls.add('__resolved_https_redirect__');
-        try {
-          const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(normalizedOriginal)}`);
-          if (resolveRes.ok) {
-            const resolveData = await resolveRes.json();
-            const resolvedHttps = resolveData?.httpsUrl;
-            if (resolvedHttps && !sourceCandidates.includes(resolvedHttps) && !isLikelyIptvVodUrl(normalizedOriginal)) {
-              sourceCandidates.push(resolvedHttps);
-              candidateIdx = sourceCandidates.length - 1;
-              mountNativeSrc(resolvedHttps);
-              return;
-            }
-          }
-        } catch (_) {}
       }
       if (seq !== mediaLoadSeq) return;
 

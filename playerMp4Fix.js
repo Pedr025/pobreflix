@@ -272,10 +272,10 @@ function buildSourceCandidates(cleanUrl) {
         if (crossHostHttpsUrl) {
             pushUnique(crossHostHttpsUrl);
         }
-        if (directHttpsUrl && !isLikelyIptvVodUrl(cleanUrl)) {
+        pushUnique(proxyRetry2);
+        if (directHttpsUrl) {
             pushUnique(directHttpsUrl);
         }
-        pushUnique(proxyRetry2);
         if (!isHttpsPage && !isAwnagk) {
             pushUnique(cleanUrl);
         }
@@ -559,6 +559,19 @@ async function diagnoseStreamFailure(cleanUrl, mediaError = null) {
         } finally {
             clearTimeout(timer);
         }
+    }
+
+    if (sawHtml || lastStatus === 403 || lastStatus >= 500) {
+        try {
+            const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanUrl)}`, { cache: 'no-store' });
+            if (resolveRes.ok) {
+                const resolveData = await resolveRes.json();
+                if (resolveData?.redirected && resolveData?.httpsUrl) {
+                    const resolvedKind = /\.m3u8(\?|#|$)/i.test(resolveData.httpsUrl) ? 'hls' : 'native';
+                    return { ok: true, kind: resolvedKind, url: resolveData.httpsUrl, message: '' };
+                }
+            }
+        } catch (_) {}
     }
 
     if (sawHtml || lastStatus === 403 || lastStatus === 401 || /redetoons\.?|redetoon/i.test(cleanUrl)) {
@@ -1004,6 +1017,45 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             }
             if (seq !== playerLoadSeq) return;
 
+            // When the primary proxy call fails on a non-TS domain stream, resolve HTTP 302 redirects (e.g. IPTV -> Cloudflare LB HTTPS)
+            // immediately before burning retry delays on dead WAF-blocked hops.
+            if (
+                failingUrl.includes('/api/stream-video') &&
+                !probedUrls.has('__resolved_https_redirect__') &&
+                !/\.(?:ts|flv)(\?|#|$)/i.test(cleanUrl)
+            ) {
+                probedUrls.add('__resolved_https_redirect__');
+                try {
+                    const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanUrl)}`, {
+                        cache: 'no-store'
+                    });
+                    if (resolveRes.ok) {
+                        const resolveData = await resolveRes.json();
+                        const resolvedHttps = resolveData?.httpsUrl;
+                        if (resolvedHttps && (resolveData?.redirected || resolvedHttps !== directHttpsFallback)) {
+                            const toInsert = [];
+                            if (!candidates.includes(resolvedHttps)) toInsert.push(resolvedHttps);
+                            if (directHttpsFallback && directHttpsFallback !== resolvedHttps && !candidates.includes(directHttpsFallback)) {
+                                toInsert.push(directHttpsFallback);
+                            }
+                            if (toInsert.length > 0) {
+                                candidates.splice(candidateIdx + 1, 0, ...toInsert);
+                            }
+                            if (resolveData?.redirected) {
+                                const targetIdx = candidates.indexOf(resolvedHttps);
+                                if (targetIdx > candidateIdx) {
+                                    candidateIdx = targetIdx;
+                                    if (/\.m3u8(\?|#|$)/i.test(resolvedHttps) && (await mountHls(resolvedHttps))) return;
+                                    mountNativeUrl(resolvedHttps);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+            if (seq !== playerLoadSeq) return;
+
             if (candidateIdx + 1 < candidates.length) {
                 candidateIdx += 1;
                 const nextUrl = candidates[candidateIdx];
@@ -1013,6 +1065,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                     await new Promise((r) => setTimeout(r, backoffMs));
                     if (seq !== playerLoadSeq) return;
                 }
+                if (/\.m3u8(\?|#|$)/i.test(nextUrl) && (await mountHls(nextUrl))) return;
                 mountNativeUrl(nextUrl);
                 return;
             }
@@ -1021,22 +1074,6 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                 if (await tryProbeAndMountStream(getProxyStreamUrl(cleanUrl, 'p1'), 3500)) return;
                 if (alternateVodMirror && (await tryProbeAndMountStream(getProxyStreamUrl(alternateVodMirror, 'p2'), 3500))) return;
                 if (directStreamFallback && directStreamFallback.includes('/api/stream-video') && (await tryProbeAndMountStream(directStreamFallback, 3500))) return;
-            }
-            if (!probedUrls.has('__resolved_https_redirect__')) {
-                probedUrls.add('__resolved_https_redirect__');
-                try {
-                    const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanUrl)}`);
-                    if (resolveRes.ok) {
-                        const resolveData = await resolveRes.json();
-                        const resolvedHttps = resolveData?.httpsUrl;
-                        if (resolvedHttps && !candidates.includes(resolvedHttps) && !isLikelyIptvVodUrl(cleanUrl)) {
-                            candidates.push(resolvedHttps);
-                            candidateIdx = candidates.length - 1;
-                            mountNativeUrl(resolvedHttps);
-                            return;
-                        }
-                    }
-                } catch (_) {}
             }
             if (seq !== playerLoadSeq) return;
 

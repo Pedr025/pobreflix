@@ -1104,39 +1104,91 @@ export async function handleStreamVideoFetch(
 
     if (reqMode === "resolve" && method === "GET") {
       try {
-        const startParsed = await assertSafeExternalUrl(targetUrl, dnsLookup, inEdgeRuntime);
-        const linked = createLinkedTimeoutSignal(parentAbort, 4500);
+        let curParsed = await assertSafeExternalUrl(targetUrl, dnsLookup, inEdgeRuntime);
+        const startUrlStr = curParsed.toString();
+        const linked = createLinkedTimeoutSignal(parentAbort, 5500);
         try {
-          let resolvedTarget = startParsed.toString();
-          const hopReqHeaders: Record<string, string> = {
-            "User-Agent": BROWSER_UA,
-            Accept: "*/*"
+          let resolvedTarget = startUrlStr;
+          const resolveCookieJar = new Map<string, string>();
+          const applyResolveCookies = (headers: Headers) => {
+            const list: string[] =
+              typeof (headers as any).getSetCookie === "function"
+                ? ((headers as any).getSetCookie() as string[])
+                : headers.get("set-cookie")
+                  ? [headers.get("set-cookie") as string]
+                  : [];
+            for (const rawCookie of list) {
+              const kv = String(rawCookie || "").split(";")[0].trim();
+              const eq = kv.indexOf("=");
+              if (eq > 0) {
+                resolveCookieJar.set(kv.slice(0, eq).trim(), kv.slice(eq + 1).trim());
+              }
+            }
           };
-          if (targetUrl.toLowerCase().includes("redetoons.")) {
-            hopReqHeaders["Referer"] = "https://redetoons.fun/";
-          }
-          const hopRes = await fetch(startParsed.toString(), {
-            method: "GET",
-            headers: hopReqHeaders,
-            redirect: "manual",
-            signal: linked.signal
-          });
-          if (hopRes.status >= 300 && hopRes.status < 400) {
-            const loc = hopRes.headers.get("location");
-            try { await hopRes.body?.cancel?.(); } catch {}
-            if (loc) {
-              const absLoc = new URL(loc.trim().replace(/ /g, "%20"), startParsed).toString();
+
+          const resolveSingleHop = async (u: URL, ua: string): Promise<Response> => {
+            const hopHeaders: Record<string, string> = {
+              "User-Agent": ua,
+              Accept: "*/*"
+            };
+            if (u.hostname.toLowerCase().includes("redetoons.")) {
+              hopHeaders["Referer"] = "https://redetoons.fun/";
+            }
+            if (resolveCookieJar.size > 0) {
+              hopHeaders["Cookie"] = Array.from(resolveCookieJar.entries())
+                .map(([k, v]) => `${k}=${v}`)
+                .join("; ");
+            }
+            if (transport?.nodeFetchSingleHop) {
+              const r = await transport.nodeFetchSingleHop(u, "GET", hopHeaders, linked.signal, 4500, { noKeepAlive: true });
+              return r.response;
+            }
+            return await fetch(u.toString(), {
+              method: "GET",
+              headers: hopHeaders,
+              redirect: "manual",
+              signal: linked.signal
+            });
+          };
+
+          for (let hop = 0; hop < 4; hop++) {
+            let hopRes = await resolveSingleHop(curParsed, BROWSER_UA);
+            if (hop === 0 && (hopRes.status === 403 || hopRes.status >= 500)) {
+              try { await hopRes.body?.cancel?.(); } catch {}
+              hopRes = await resolveSingleHop(curParsed, MEDIA_UA);
+            }
+            applyResolveCookies(hopRes.headers);
+            if (hopRes.status >= 300 && hopRes.status < 400) {
+              const loc = hopRes.headers.get("location");
+              try { await hopRes.body?.cancel?.(); } catch {}
+              if (!loc) break;
+              const absLoc = new URL(loc.trim().replace(/ /g, "%20"), curParsed).toString();
               const safeLoc = await assertSafeExternalUrl(absLoc, dnsLookup, inEdgeRuntime);
               resolvedTarget = safeLoc.toString();
+              if (extractRootHost(safeLoc.hostname) !== extractRootHost(curParsed.hostname)) {
+                resolveCookieJar.clear();
+              }
+              curParsed = safeLoc;
+              continue;
             }
-          } else {
             try { await hopRes.body?.cancel?.(); } catch {}
+            break;
           }
-          const httpsUrl = resolvedTarget
-            .replace(/^http:\/\//i, "https://")
-            .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
+
+          const resolvedParsed = new URL(resolvedTarget);
+          const rHost = resolvedParsed.hostname.replace(/^\[|\]$/g, "");
+          const rIsRawIp = detectIpVersion(rHost) !== 0;
+          const rHasCustomPort =
+            Boolean(resolvedParsed.port) && resolvedParsed.port !== "80" && resolvedParsed.port !== "443";
+          const httpsUrl =
+            !rIsRawIp && !rHasCustomPort
+              ? resolvedTarget
+                  .replace(/^http:\/\//i, "https://")
+                  .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1")
+              : "";
           return jsonFetchResponse(200, {
             ok: true,
+            redirected: resolvedTarget !== startUrlStr,
             resolvedUrl: resolvedTarget,
             httpsUrl
           });
@@ -1673,7 +1725,23 @@ export async function handleStreamVideoFetch(
       try {
         await response.body?.cancel?.();
       } catch {}
-      return jsonFetchResponse(502, { error: "Origem retornou página HTML em vez de vídeo." });
+      let wafHttps = "";
+      try {
+        const finalObj = new URL(resolvedFinalUrl);
+        const fHost = finalObj.hostname.replace(/^\[|\]$/g, "");
+        const fRawIp = detectIpVersion(fHost) !== 0;
+        const fCustomPort = Boolean(finalObj.port) && finalObj.port !== "80" && finalObj.port !== "443";
+        if (!fRawIp && !fCustomPort) {
+          wafHttps = resolvedFinalUrl
+            .replace(/^http:\/\//i, "https://")
+            .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
+        }
+      } catch {}
+      return jsonFetchResponse(
+        502,
+        { error: "Origem retornou página HTML em vez de vídeo.", resolvedHttps: wafHttps || undefined },
+        wafHttps ? { "X-PK-Resolved-Https": wafHttps } : undefined
+      );
     }
 
     if (response.status >= 400) {
