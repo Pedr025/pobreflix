@@ -362,12 +362,17 @@
                         <div id="iptvPreviewList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1"></div>
                     </div>
 
-                    <div class="flex flex-col sm:flex-row gap-3 pt-1">
-                        <button type="button" id="btnIptvAnalyze" onclick="parseIptvList(true, true)" class="sm:w-1/3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
-                            <i class="fas fa-list-check"></i> ANALISAR LISTA
-                        </button>
-                        <button type="button" id="btnIptvSubmit" onclick="submitIptvToGithub()" class="sm:w-2/3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-emerald-900/30 text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
-                            <i class="fab fa-github text-sm"></i> <span id="btnIptvSubmitLabel">ENVIAR PARA GITHUB (FILMES.JSON)</span>
+                    <div class="space-y-2.5 pt-1">
+                        <div class="flex flex-col sm:flex-row gap-3">
+                            <button type="button" id="btnIptvAnalyze" onclick="parseIptvList(true, true)" class="sm:w-1/3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
+                                <i class="fas fa-list-check"></i> ANALISAR LISTA
+                            </button>
+                            <button type="button" id="btnIptvSubmit" onclick="submitIptvToGithub()" class="sm:w-2/3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-emerald-900/30 text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
+                                <i class="fab fa-github text-sm"></i> <span id="btnIptvSubmitLabel">ENVIAR PARA GITHUB (FILMES.JSON)</span>
+                            </button>
+                        </div>
+                        <button type="button" id="btnIptvSeriesSubmit" onclick="submitIptvToGithub({ seriesOnly: true })" class="w-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-purple-900/30 text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fas fa-tv text-sm"></i> <span id="btnIptvSeriesSubmitLabel">PERCORRER E ADICIONAR SÉRIES (TMDB + EPS IGUAL CAMPO SÉRIES)</span>
                         </button>
                     </div>
                 </div>
@@ -4004,6 +4009,7 @@ s.textContent = '▼';
             const progressWrap = document.getElementById('iptvProgressWrap');
             const turboNotice = document.getElementById('iptvTurboNotice');
             const btnSubmit = document.getElementById('btnIptvSubmit');
+            const btnSeriesSubmit = document.getElementById('btnIptvSeriesSubmit');
             const btnAnalyze = document.getElementById('btnIptvAnalyze');
 
             if (textarea) {
@@ -4015,6 +4021,7 @@ s.textContent = '▼';
             clearIptvLiveLog();
             if (turboNotice) turboNotice.classList.add('hidden');
             if (btnSubmit) btnSubmit.disabled = false;
+            if (btnSeriesSubmit) btnSeriesSubmit.disabled = false;
             if (btnAnalyze) btnAnalyze.disabled = false;
 
             setIptvFileBanner(null);
@@ -4051,29 +4058,37 @@ s.textContent = '▼';
             let seasonNum = null;
             let episodeNum = null;
 
-            const epMatch = s.match(/^(.*?)\s*(?:[-–:|]\s*)?(?:[ST](\d{1,2})\s*[-.\s]*E(\d{1,3})|(\d{1,2})x(\d{1,3}))(?:\b.*)?$/i);
-            const tempEpMatch = !epMatch ? s.match(/^(.*?)\s*(?:[-–:|]\s*)?(?:temporada|temp\.?)\s*(\d{1,2})\s*(?:epis[oó]dio|ep\.?)\s*(\d{1,3})(?:\b.*)?$/i) : null;
-            const epOnlyMatch = (!epMatch && !tempEpMatch) ? s.match(/^(.*?)\s*(?:[-–:|]\s*)?(?:epis[oó]dio|ep\.?)\s*(\d{1,3})(?:\b.*)?$/i) : null;
+            const epMatch = s.match(/^(.*?)\s*(?:[-–:|(\[]\s*)?(?:[ST](\d{1,2})\s*[-.\s]*(?:EP?|EPS?\.?)\s*(\d{1,3})|(\d{1,2})x(\d{1,3}))(?:\s*[)\]]|\b.*)?$/i);
+            const tempEpMatch = !epMatch ? s.match(/^(.*?)\s*(?:[-–:|(\[]\s*)?(?:(\d{1,2})[ªaºo]?\s*(?:temporada|temp\.?)|(?:temporada|temp\.?)\s*(\d{1,2}))\s*(?:[-–:|,\s]*)(?:epis[oó]dio|cap[ií]tulo|ep\.?|cap\.?)\s*(\d{1,3})(?:\s*[)\]]|\b.*)?$/i) : null;
+            const epOnlyMatch = (!epMatch && !tempEpMatch) ? s.match(/^(.*?)\s*(?:[-–:|(\[]\s*)?(?:epis[oó]dio|cap[ií]tulo|ep\.?|cap\.?)\s*(\d{1,3})(?:\s*[)\]]|\b.*)?$/i) : null;
 
             if (epMatch) {
-                s = epMatch[1].replace(/[-–:|]+$/, '').trim();
+                s = epMatch[1].replace(/[-–:|(\[]+$/, '').trim();
                 seasonNum = parseInt(epMatch[2] || epMatch[4], 10);
                 episodeNum = parseInt(epMatch[3] || epMatch[5], 10);
             } else if (tempEpMatch) {
-                s = tempEpMatch[1].replace(/[-–:|]+$/, '').trim();
-                seasonNum = parseInt(tempEpMatch[2], 10);
-                episodeNum = parseInt(tempEpMatch[3], 10);
+                s = tempEpMatch[1].replace(/[-–:|(\[]+$/, '').trim();
+                seasonNum = parseInt(tempEpMatch[2] || tempEpMatch[3], 10);
+                episodeNum = parseInt(tempEpMatch[4], 10);
             } else if (epOnlyMatch) {
-                s = epOnlyMatch[1].replace(/[-–:|]+$/, '').trim();
+                s = epOnlyMatch[1].replace(/[-–:|(\[]+$/, '').trim();
                 seasonNum = 1;
                 episodeNum = parseInt(epOnlyMatch[2], 10);
-            } else if (isSerieHint) {
+            }
+
+            const tailTempMatch = s.match(/(?:[-–:|]\s*|\s+)(?:(\d{1,2})[ªaºo]?\s*(?:temporada|temp\.?)|(?:temporada|temp\.?)\s*(\d{1,2}))\s*$/i);
+            if (tailTempMatch) {
+                if (!seasonNum) seasonNum = parseInt(tailTempMatch[1] || tailTempMatch[2], 10);
+                s = s.slice(0, tailTempMatch.index).replace(/[-–:|(\[]+$/, '').trim();
+            }
+
+            if ((isSerieHint || seasonNum) && !episodeNum) {
                 const trailEp = s.match(/^(.*?)\s*(?:[-–:|]\s*|\s+)(\d{1,3})$/);
                 if (trailEp && trailEp[1].trim().length >= 2) {
                     const num = parseInt(trailEp[2], 10);
                     if (num > 0 && num < 1900) {
                         s = trailEp[1].trim();
-                        seasonNum = 1;
+                        seasonNum = seasonNum || 1;
                         episodeNum = num;
                     }
                 }
@@ -4150,10 +4165,11 @@ s.textContent = '▼';
                 const RE_QUALITY_TAGS = /\\[[^\\]]*(?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional|h264|h265|hevc|1080p|720p)[^\\]]*\\]/gi;
                 const RE_PAREN_QUALITY = /\\((?:4k|uhd|fhd|hd|sd|cam|dub|dublado|leg|legendado|dual|nacional|1080p|720p)\\)/gi;
                 const RE_YEAR_END = /\\(\\s*((?:19|20)\\d{2})\\s*\\)\\s*$/;
-                const RE_EPISODE = /^(.*?)\\s*(?:[-–:|]\\s*)?(?:[ST](\\d{1,2})\\s*[-.\\s]*E(\\d{1,3})|(\\d{1,2})x(\\d{1,3}))(?:\\b.*)?$/i;
-                const RE_TEMP_EP = /^(.*?)\\s*(?:[-–:|]\\s*)?(?:temporada|temp\\.?)\\s*(\\d{1,2})\\s*(?:epis[oó]dio|ep\\.?)\\s*(\\d{1,3})(?:\\b.*)?$/i;
-                const RE_EP_ONLY = /^(.*?)\\s*(?:[-–:|]\\s*)?(?:epis[oó]dio|ep\\.?)\\s*(\\d{1,3})(?:\\b.*)?$/i;
+                const RE_EPISODE = /^(.*?)\\s*(?:[-–:|(\\[]\\s*)?(?:[ST](\\d{1,2})\\s*[-.\\s]*(?:EP?|EPS?\\.?)\\s*(\\d{1,3})|(\\d{1,2})x(\\d{1,3}))(?:\\s*[)\\]]|\\b.*)?$/i;
+                const RE_TEMP_EP = /^(.*?)\\s*(?:[-–:|(\\[]\\s*)?(?:(\\d{1,2})[ªaºo]?\\s*(?:temporada|temp\\.?)|(?:temporada|temp\\.?)\\s*(\\d{1,2}))\\s*(?:[-–:|,\\s]*)(?:epis[oó]dio|cap[ií]tulo|ep\\.?|cap\\.?)\\s*(\\d{1,3})(?:\\s*[)\\]]|\\b.*)?$/i;
+                const RE_EP_ONLY = /^(.*?)\\s*(?:[-–:|(\\[]\\s*)?(?:epis[oó]dio|cap[ií]tulo|ep\\.?|cap\\.?)\\s*(\\d{1,3})(?:\\s*[)\\]]|\\b.*)?$/i;
                 const RE_TRAIL_NUM = /^(.*?)\\s*(?:[-–:|]\\s*|\\s+)(\\d{1,3})$/;
+                const RE_TAIL_TEMP = /(?:[-–:|]\\s*)?(?:(\\d{1,2})[ªaºo]?\\s*(?:temporada|temp\\.?)|(?:temporada|temp\\.?)\\s*(\\d{1,2}))\\s*$/i;
                 const RE_SERIES_HINT = /\\/series\\/|s[eé]ries?|novelas?|doramas?|miniss[eé]ries?|temporada/i;
                 const CAT_MAP = {
                     'FILMES': 'Filmes',
@@ -4216,24 +4232,32 @@ s.textContent = '▼';
                     const epOnlyMatch = (!epMatch && !tempEpMatch) ? s.match(RE_EP_ONLY) : null;
 
                     if (epMatch) {
-                        s = epMatch[1].replace(/[-–:|]+$/, '').trim();
+                        s = epMatch[1].replace(/[-–:|(\\[]+$/, '').trim();
                         seasonNum = parseInt(epMatch[2] || epMatch[4], 10);
                         episodeNum = parseInt(epMatch[3] || epMatch[5], 10);
                     } else if (tempEpMatch) {
-                        s = tempEpMatch[1].replace(/[-–:|]+$/, '').trim();
-                        seasonNum = parseInt(tempEpMatch[2], 10);
-                        episodeNum = parseInt(tempEpMatch[3], 10);
+                        s = tempEpMatch[1].replace(/[-–:|(\\[]+$/, '').trim();
+                        seasonNum = parseInt(tempEpMatch[2] || tempEpMatch[3], 10);
+                        episodeNum = parseInt(tempEpMatch[4], 10);
                     } else if (epOnlyMatch) {
-                        s = epOnlyMatch[1].replace(/[-–:|]+$/, '').trim();
+                        s = epOnlyMatch[1].replace(/[-–:|(\\[]+$/, '').trim();
                         seasonNum = 1;
                         episodeNum = parseInt(epOnlyMatch[2], 10);
-                    } else if (isSerieHint) {
+                    }
+
+                    const tailTempMatch = s.match(RE_TAIL_TEMP);
+                    if (tailTempMatch) {
+                        if (!seasonNum) seasonNum = parseInt(tailTempMatch[1] || tailTempMatch[2], 10);
+                        s = s.slice(0, tailTempMatch.index).replace(/[-–:|(\\[]+$/, '').trim();
+                    }
+
+                    if ((isSerieHint || seasonNum) && !episodeNum) {
                         const trail = s.match(RE_TRAIL_NUM);
                         if (trail && trail[1].trim().length >= 2) {
                             const num = parseInt(trail[2], 10);
                             if (num > 0 && num < 1900) {
                                 s = trail[1].trim();
-                                seasonNum = 1;
+                                seasonNum = seasonNum || 1;
                                 episodeNum = num;
                             }
                         }
@@ -4346,11 +4370,11 @@ s.textContent = '▼';
                             const isSerie = Boolean((seasonNum && episodeNum) || isSerieHint);
 
                             if (isSerie && (!seasonNum || !episodeNum)) {
-                                seasonNum = 1;
-                                const sKey = (searchTitle || cleanNome).toLowerCase();
+                                seasonNum = seasonNum || 1;
+                                const sKey = (searchTitle || cleanNome).toLowerCase() + '|S' + seasonNum;
                                 const nextEp = (seriesAutoEpCounter.get(sKey) || 0) + 1;
                                 seriesAutoEpCounter.set(sKey, nextEp);
-                                episodeNum = nextEp;
+                                episodeNum = episodeNum || nextEp;
                             }
 
                             const fallbackBaseId = 'iptv-' + hashHex((searchTitle || cleanNome).toLowerCase() + '|' + (isSerie ? 'tv' : 'movie') + '|' + year);
@@ -4629,11 +4653,11 @@ s.textContent = '▼';
                     const isSerie = Boolean((seasonNum && episodeNum) || isSerieHint);
 
                     if (isSerie && (!seasonNum || !episodeNum)) {
-                        seasonNum = 1;
-                        const sKey = (searchTitle || cleanNome).toLowerCase();
+                        seasonNum = seasonNum || 1;
+                        const sKey = `${(searchTitle || cleanNome).toLowerCase()}|S${seasonNum}`;
                         const nextEp = (seriesAutoEpCounter.get(sKey) || 0) + 1;
                         seriesAutoEpCounter.set(sKey, nextEp);
-                        episodeNum = nextEp;
+                        episodeNum = episodeNum || nextEp;
                     }
 
                     const fallbackBaseId = 'iptv-' + iptvHashHex((searchTitle || cleanNome).toLowerCase() + '|' + (isSerie ? 'tv' : 'movie') + '|' + year);
@@ -4766,10 +4790,12 @@ s.textContent = '▼';
                 const progressPct = document.getElementById('iptvProgressPct');
                 const skipBtn = document.getElementById('iptvSkipTmdbBtn');
                 const btnSubmit = document.getElementById('btnIptvSubmit');
+                const btnSeriesSubmit = document.getElementById('btnIptvSeriesSubmit');
                 const btnAnalyze = document.getElementById('btnIptvAnalyze');
 
                 iptvUploadCancelled = false;
                 if (btnSubmit) btnSubmit.disabled = true;
+                if (btnSeriesSubmit) btnSeriesSubmit.disabled = true;
                 if (btnAnalyze) btnAnalyze.disabled = true;
                 if (skipBtn) skipBtn.classList.add('hidden');
                 if (progressWrap) progressWrap.classList.remove('hidden');
@@ -4809,6 +4835,7 @@ s.textContent = '▼';
                     }, 1200);
                 } finally {
                     if (btnSubmit) btnSubmit.disabled = false;
+                    if (btnSeriesSubmit) btnSeriesSubmit.disabled = false;
                     if (btnAnalyze) btnAnalyze.disabled = false;
                 }
             } else {
@@ -4841,13 +4868,18 @@ s.textContent = '▼';
             99: "Documentário", 18: "Drama", 10751: "Família", 14: "Fantasia",
             36: "História", 27: "Terror", 10402: "Música", 9648: "Mistério",
             10749: "Romance", 878: "Ficção científica", 10770: "Cinema TV",
-            53: "Thriller", 10752: "Guerra", 37: "Faroeste"
+            53: "Thriller", 10752: "Guerra", 37: "Faroeste",
+            10759: "Action & Adventure", 10762: "Kids", 10763: "News",
+            10764: "Reality", 10765: "Sci-Fi & Fantasy", 10766: "Soap",
+            10767: "Talk", 10768: "War & Politics"
         };
 
         let iptvUserTouchedTmdb = false;
         let iptvUserTouchedRave = false;
         const _iptvTmdbInFlightMap = new Map();
         const _iptvTmdbSessionCache = new Map();
+        const _iptvTmdbSeasonInFlightMap = new Map();
+        const _iptvTmdbSeasonCache = new Map();
         let _iptvTmdbIdbLoaded = false;
         const IPTV_SESSION_STORAGE_KEY = 'pk_iptv_batch_sessions_v1';
         const IPTV_TMDB_IDB_NAME = 'pk_iptv_tmdb_cache_db';
@@ -4889,7 +4921,11 @@ s.textContent = '▼';
                         const rows = req.result || [];
                         for (let i = 0; i < rows.length; i++) {
                             if (rows[i] && rows[i].k) {
-                                _iptvTmdbSessionCache.set(rows[i].k, rows[i].v || null);
+                                if (rows[i].k.startsWith('tvseason|')) {
+                                    _iptvTmdbSeasonCache.set(rows[i].k.slice(9), rows[i].v || {});
+                                } else {
+                                    _iptvTmdbSessionCache.set(rows[i].k, rows[i].v || null);
+                                }
                             }
                         }
                         resolve();
@@ -5029,6 +5065,7 @@ s.textContent = '▼';
             const box = document.getElementById('iptvSessionBox');
             const textEl = document.getElementById('iptvSessionText');
             const btnLabel = document.getElementById('btnIptvSubmitLabel');
+            const btnSeriesLabel = document.getElementById('btnIptvSeriesSubmitLabel');
             const batchSizeEl = document.getElementById('iptvBatchSize');
             const batchSize = batchSizeEl ? Number(batchSizeEl.value || 5000) : 5000;
 
@@ -5039,7 +5076,18 @@ s.textContent = '▼';
             if (!parsedIptvEntries || parsedIptvEntries.length === 0) {
                 if (box) box.classList.add('hidden');
                 if (btnLabel) btnLabel.textContent = 'ENVIAR PARA GITHUB (FILMES.JSON)';
+                if (btnSeriesLabel) btnSeriesLabel.textContent = 'PERCORRER E ADICIONAR SÉRIES (TMDB + EPS IGUAL CAMPO SÉRIES)';
                 return;
+            }
+
+            let seriesTotal = 0;
+            for (let i = 0; i < parsedIptvEntries.length; i++) {
+                if (parsedIptvEntries[i] && parsedIptvEntries[i].isSerie) seriesTotal++;
+            }
+            if (btnSeriesLabel) {
+                btnSeriesLabel.textContent = seriesTotal > 0
+                    ? `PERCORRER E ADICIONAR SÉRIES (${seriesTotal.toLocaleString('pt-BR')} EPS • IGUAL CAMPO SÉRIES)`
+                    : 'PERCORRER E ADICIONAR SÉRIES (NENHUMA SÉRIE NA LISTA)';
             }
 
             const { repo, path } = readGithubConfig(false);
@@ -5114,21 +5162,25 @@ s.textContent = '▼';
             const flightKey = entry.isSerie ? noYearKey : cacheKey;
 
             const promise = (async () => {
-                const doSearch = async (useYear, attempt = 0) => {
-                    const yearParam = (useYear && entry.year)
-                        ? (type === 'movie' ? `&year=${encodeURIComponent(entry.year)}` : `&first_air_date_year=${encodeURIComponent(entry.year)}`)
-                        : '';
-                    const url = `https://api.themoviedb.org/3/search/${type}?query=${encodeURIComponent(entry.searchTitle)}&language=pt-BR${yearParam}`;
+                const fetchTmdbJson = async (url, attempt = 0) => {
                     const res = await fetch(url, {
                         headers: { 'Authorization': `Bearer ${TMDB_TOKEN}`, 'Content-Type': 'application/json' }
                     });
                     if (res.status === 429 && attempt < 4) {
                         const retryAfter = parseInt(res.headers.get('Retry-After') || '1', 10);
                         await new Promise(r => setTimeout(r, Math.max(700, retryAfter * 1000)));
-                        return await doSearch(useYear, attempt + 1);
+                        return await fetchTmdbJson(url, attempt + 1);
                     }
                     if (!res.ok) return null;
-                    const data = await res.json();
+                    return await res.json();
+                };
+
+                const doSearch = async (useYear) => {
+                    const yearParam = (useYear && entry.year)
+                        ? (type === 'movie' ? `&year=${encodeURIComponent(entry.year)}` : `&first_air_date_year=${encodeURIComponent(entry.year)}`)
+                        : '';
+                    const url = `https://api.themoviedb.org/3/search/${type}?query=${encodeURIComponent(entry.searchTitle)}&language=pt-BR${yearParam}`;
+                    const data = await fetchTmdbJson(url);
                     return data && data.results && data.results[0] ? data.results[0] : null;
                 };
 
@@ -5140,13 +5192,30 @@ s.textContent = '▼';
                 let resolved = null;
                 if (best && best.id) {
                     const genreId = Array.isArray(best.genre_ids) && best.genre_ids.length > 0 ? best.genre_ids[0] : 0;
-                    const genreName = entry.isSerie ? 'Séries' : (IPTV_TMDB_GENRE_MAP[genreId] || 'Geral');
+                    let resolvedTitle = best.title || best.name || entry.searchTitle;
+                    let resolvedPoster = best.poster_path ? `https://image.tmdb.org/t/p/w500${best.poster_path}` : '';
+                    let resolvedGenre = IPTV_TMDB_GENRE_MAP[genreId] || (entry.isSerie ? 'Séries' : 'Geral');
+                    let resolvedDate = best.release_date || best.first_air_date || (entry.year ? `${entry.year}-01-01` : '2025-01-01');
+
+                    // Igual ao campo "Séries": busca detalhes da série (/tv/{id}) para pegar nome e gênero exatos em pt-BR
+                    if (entry.isSerie) {
+                        const tvDetails = await fetchTmdbJson(`https://api.themoviedb.org/3/tv/${best.id}?language=pt-BR`);
+                        if (tvDetails) {
+                            if (tvDetails.name) resolvedTitle = tvDetails.name;
+                            if (tvDetails.poster_path) resolvedPoster = `https://image.tmdb.org/t/p/w500${tvDetails.poster_path}`;
+                            if (Array.isArray(tvDetails.genres) && tvDetails.genres.length > 0 && tvDetails.genres[0].name) {
+                                resolvedGenre = tvDetails.genres[0].name;
+                            }
+                            if (tvDetails.first_air_date) resolvedDate = tvDetails.first_air_date;
+                        }
+                    }
+
                     resolved = {
                         tmdbId: String(best.id),
-                        title: best.title || best.name || entry.searchTitle,
-                        capa: best.poster_path ? `https://image.tmdb.org/t/p/w500${best.poster_path}` : '',
-                        categoria: genreName && genreName !== 'Geral' ? genreName : entry.categoria,
-                        releaseDate: best.release_date || best.first_air_date || (entry.year ? `${entry.year}-01-01` : '2025-01-01')
+                        title: resolvedTitle,
+                        capa: resolvedPoster,
+                        categoria: resolvedGenre && resolvedGenre !== 'Geral' ? resolvedGenre : entry.categoria,
+                        releaseDate: resolvedDate
                     };
                 }
                 cacheMap.set(cacheKey, resolved);
@@ -5168,15 +5237,67 @@ s.textContent = '▼';
             }
         }
 
+        async function lookupTmdbSeasonEpisodes(tmdbId, seasonNum, pendingPersist = null) {
+            const cleanId = String(tmdbId || '').trim();
+            const sNum = parseInt(seasonNum, 10) || 1;
+            if (!/^\d+$/.test(cleanId)) return {};
+            const sKey = `${cleanId}|${sNum}`;
+            if (_iptvTmdbSeasonCache.has(sKey)) {
+                return _iptvTmdbSeasonCache.get(sKey) || {};
+            }
+            if (_iptvTmdbSeasonInFlightMap.has(sKey)) {
+                return await _iptvTmdbSeasonInFlightMap.get(sKey);
+            }
+
+            const promise = (async () => {
+                const fetchSeason = async (attempt = 0) => {
+                    const url = `https://api.themoviedb.org/3/tv/${cleanId}/season/${sNum}?language=pt-BR`;
+                    const res = await fetch(url, {
+                        headers: { 'Authorization': `Bearer ${TMDB_TOKEN}`, 'Content-Type': 'application/json' }
+                    });
+                    if (res.status === 429 && attempt < 4) {
+                        const retryAfter = parseInt(res.headers.get('Retry-After') || '1', 10);
+                        await new Promise(r => setTimeout(r, Math.max(700, retryAfter * 1000)));
+                        return await fetchSeason(attempt + 1);
+                    }
+                    if (!res.ok) return null;
+                    return await res.json();
+                };
+
+                const epMap = {};
+                const data = await fetchSeason();
+                if (data && Array.isArray(data.episodes)) {
+                    for (let i = 0; i < data.episodes.length; i++) {
+                        const ep = data.episodes[i];
+                        if (ep && ep.episode_number !== undefined && ep.name) {
+                            epMap[String(ep.episode_number)] = String(ep.name).trim();
+                        }
+                    }
+                }
+                _iptvTmdbSeasonCache.set(sKey, epMap);
+                if (pendingPersist) pendingPersist.push({ k: `tvseason|${sKey}`, v: epMap });
+                return epMap;
+            })();
+
+            _iptvTmdbSeasonInFlightMap.set(sKey, promise);
+            try {
+                return await promise;
+            } finally {
+                _iptvTmdbSeasonInFlightMap.delete(sKey);
+            }
+        }
+
         function cancelIptvUpload() {
             iptvUploadCancelled = true;
             if (iptvIsParsing) {
                 stopActiveIptvWorker();
                 const progressWrap = document.getElementById('iptvProgressWrap');
                 const btnSubmit = document.getElementById('btnIptvSubmit');
+                const btnSeriesSubmit = document.getElementById('btnIptvSeriesSubmit');
                 const btnAnalyze = document.getElementById('btnIptvAnalyze');
                 if (progressWrap) progressWrap.classList.add('hidden');
                 if (btnSubmit) btnSubmit.disabled = false;
+                if (btnSeriesSubmit) btnSeriesSubmit.disabled = false;
                 if (btnAnalyze) btnAnalyze.disabled = false;
                 if (typeof window.adminToast === 'function') {
                     window.adminToast('Leitura da lista M3U cancelada.', 'info');
@@ -5206,14 +5327,24 @@ s.textContent = '▼';
             return cleaned;
         }
 
-        async function submitIptvToGithub() {
+        async function submitIptvToGithub(options = {}) {
+            const seriesOnly = Boolean(options && options.seriesOnly);
             if (iptvIsParsing) {
                 window.adminToast('Aguarde terminar a leitura da lista M3U antes de enviar.', 'warning');
                 return;
             }
-            const parsedEntries = await parseIptvList(false, false);
-            if (!parsedEntries || parsedEntries.length === 0) {
+            const allParsedEntries = await parseIptvList(false, false);
+            if (!allParsedEntries || allParsedEntries.length === 0) {
                 window.adminToast('Cole ou carregue uma lista IPTV válida antes de enviar.', 'warning');
+                return;
+            }
+
+            const parsedEntries = seriesOnly
+                ? allParsedEntries.filter(e => e && e.isSerie)
+                : allParsedEntries;
+
+            if (seriesOnly && parsedEntries.length === 0) {
+                window.adminToast('Nenhuma série ou episódio detectado nesta lista IPTV.', 'warning');
                 return;
             }
 
@@ -5229,7 +5360,9 @@ s.textContent = '▼';
                 return;
             }
 
-            const useTmdb = Boolean(document.getElementById('iptvFetchTmdb') && document.getElementById('iptvFetchTmdb').checked);
+            const useTmdb = seriesOnly
+                ? true
+                : Boolean(document.getElementById('iptvFetchTmdb') && document.getElementById('iptvFetchTmdb').checked);
             const rawIncludeRave = Boolean(document.getElementById('iptvIncludeRave') && document.getElementById('iptvIncludeRave').checked);
             const includeRave = rawIncludeRave && parsedEntries.length <= 2500;
             const dupEl = document.getElementById('iptvDuplicateMode');
@@ -5241,6 +5374,7 @@ s.textContent = '▼';
             const batchExecution = batchExecEl ? batchExecEl.value : 'auto';
 
             const btn = document.getElementById('btnIptvSubmit');
+            const btnSeries = document.getElementById('btnIptvSeriesSubmit');
             const progressWrap = document.getElementById('iptvProgressWrap');
             const progressBar = document.getElementById('iptvProgressBar');
             const progressText = document.getElementById('iptvProgressText');
@@ -5250,9 +5384,15 @@ s.textContent = '▼';
             iptvUploadCancelled = false;
             iptvSkipRemainingTmdb = false;
             if (btn) btn.disabled = true;
+            if (btnSeries) btnSeries.disabled = true;
             if (progressWrap) progressWrap.classList.remove('hidden');
             clearIptvLiveLog();
             if (skipBtn) skipBtn.classList.toggle('hidden', !useTmdb);
+
+            if (seriesOnly) {
+                const ignoredMovies = allParsedEntries.length - parsedEntries.length;
+                appendIptvLiveLog(`📺 Modo Séries ativado (igual campo Séries): ${parsedEntries.length.toLocaleString('pt-BR')} episódios detectados (${ignoredMovies.toLocaleString('pt-BR')} filmes pulados).`, 'info');
+            }
 
             const setProgress = (pct, msg) => {
                 const clamped = Math.max(0, Math.min(100, Math.round(pct)));
@@ -5331,12 +5471,12 @@ s.textContent = '▼';
                         const baseSeriesTitle = String(item.nome || '').split(' - ')[0].trim();
                         const sNorm = normTitleKey(baseSeriesTitle);
                         if (sNorm) {
-                            if (!bySeriesNameMap.has(sNorm)) {
+                            if (!bySeriesNameMap.has(sNorm) || (/^\d+$/.test(epIdMatch[1]) && !/^\d+$/.test(bySeriesNameMap.get(sNorm).baseId))) {
                                 bySeriesNameMap.set(sNorm, {
                                     baseId: epIdMatch[1],
                                     nome: baseSeriesTitle,
                                     capa: item.capa || '',
-                                    categoria: 'Séries'
+                                    categoria: item.categoria || 'Séries'
                                 });
                             }
                             bySeriesEpSet.add(`${sNorm}|S${parseInt(epIdMatch[2], 10)}E${parseInt(epIdMatch[3], 10)}`);
@@ -5441,6 +5581,7 @@ s.textContent = '▼';
                     const spanPct = (batchLen / workEntries.length) * 92;
 
                     const tmdbMatches = new Array(batchLen).fill(null);
+                    const batchSeasonEpisodesMap = new Map(); // "tmdbId|seasonNum" -> { epNumStr: epName }
 
                     if (useTmdb && !iptvSkipRemainingTmdb) {
                         // Deduplica títulos/séries únicos dentro do lote antes de chamar a API do TMDB!
@@ -5449,12 +5590,12 @@ s.textContent = '▼';
                             const entry = workEntries[batchStart + relIdx];
                             if (entry.isSerie) {
                                 const knownSeries = bySeriesNameMap.get(normTitleKey(entry.searchTitle));
-                                if (knownSeries) {
+                                if (knownSeries && /^\d+$/.test(String(knownSeries.baseId))) {
                                     tmdbMatches[relIdx] = {
                                         tmdbId: knownSeries.baseId,
                                         title: knownSeries.nome,
                                         capa: knownSeries.capa,
-                                        categoria: 'Séries',
+                                        categoria: knownSeries.categoria || 'Séries',
                                         releaseDate: '2025-01-01'
                                     };
                                     continue;
@@ -5496,11 +5637,11 @@ s.textContent = '▼';
                         }
 
                         const uniqueTasks = Array.from(uniqueMap.values());
+                        const pendingPersist = [];
                         if (uniqueTasks.length > 0) {
                             const CONCURRENCY = 35;
                             let taskCursor = 0;
                             let tasksDone = 0;
-                            const pendingPersist = [];
 
                             const workers = Array.from({ length: Math.min(CONCURRENCY, uniqueTasks.length) }, async () => {
                                 while (taskCursor < uniqueTasks.length && !iptvUploadCancelled && !iptvSkipRemainingTmdb) {
@@ -5517,16 +5658,58 @@ s.textContent = '▼';
                                     }
                                     tasksDone++;
                                     if (tasksDone % 25 === 0 || tasksDone === uniqueTasks.length) {
-                                        const pct = basePct + (tasksDone / uniqueTasks.length) * (spanPct * 0.52);
+                                        const pct = basePct + (tasksDone / uniqueTasks.length) * (spanPct * 0.36);
                                         setProgress(pct, `${batchLabel} • TMDB único: ${tasksDone.toLocaleString('pt-BR')}/${uniqueTasks.length.toLocaleString('pt-BR')} (${batchLen.toLocaleString('pt-BR')} itens)`);
                                     }
                                 }
                             });
                             await Promise.all(workers);
+                        }
 
-                            if (pendingPersist.length > 0) {
-                                persistIptvTmdbCacheRows(pendingPersist).catch(() => {});
+                        // Buscar nomes oficiais dos episódios por temporada no TMDB (igual ao campo Séries!)
+                        const uniqueSeasonsMap = new Map();
+                        for (let relIdx = 0; relIdx < batchLen; relIdx++) {
+                            const entry = workEntries[batchStart + relIdx];
+                            const tmdb = tmdbMatches[relIdx];
+                            if (!entry || !entry.isSerie || !tmdb || !tmdb.tmdbId) continue;
+                            const tmdbIdStr = String(tmdb.tmdbId).trim();
+                            if (!/^\d+$/.test(tmdbIdStr)) continue;
+                            const sNum = entry.seasonNum || 1;
+                            const sk = `${tmdbIdStr}|${sNum}`;
+                            if (_iptvTmdbSeasonCache.has(sk)) {
+                                batchSeasonEpisodesMap.set(sk, _iptvTmdbSeasonCache.get(sk) || {});
+                            } else if (!uniqueSeasonsMap.has(sk)) {
+                                uniqueSeasonsMap.set(sk, { tmdbId: tmdbIdStr, seasonNum: sNum });
                             }
+                        }
+
+                        const seasonTasks = Array.from(uniqueSeasonsMap.values());
+                        if (seasonTasks.length > 0 && !iptvUploadCancelled && !iptvSkipRemainingTmdb) {
+                            const CONCURRENCY = 35;
+                            let sCursor = 0;
+                            let sDone = 0;
+                            const seasonWorkers = Array.from({ length: Math.min(CONCURRENCY, seasonTasks.length) }, async () => {
+                                while (sCursor < seasonTasks.length && !iptvUploadCancelled && !iptvSkipRemainingTmdb) {
+                                    const st = seasonTasks[sCursor++];
+                                    const sk = `${st.tmdbId}|${st.seasonNum}`;
+                                    try {
+                                        const epMap = await lookupTmdbSeasonEpisodes(st.tmdbId, st.seasonNum, pendingPersist);
+                                        batchSeasonEpisodesMap.set(sk, epMap || {});
+                                    } catch (_) {
+                                        batchSeasonEpisodesMap.set(sk, {});
+                                    }
+                                    sDone++;
+                                    if (sDone % 25 === 0 || sDone === seasonTasks.length) {
+                                        const pct = basePct + spanPct * (0.36 + (sDone / seasonTasks.length) * 0.2);
+                                        setProgress(pct, `${batchLabel} • Temporadas/Eps TMDB: ${sDone.toLocaleString('pt-BR')}/${seasonTasks.length.toLocaleString('pt-BR')}`);
+                                    }
+                                }
+                            });
+                            await Promise.all(seasonWorkers);
+                        }
+
+                        if (pendingPersist.length > 0) {
+                            persistIptvTmdbCacheRows(pendingPersist).catch(() => {});
                         }
                     }
 
@@ -5557,17 +5740,28 @@ s.textContent = '▼';
                         const tmdb = tmdbMatches[relIdx];
                         const rawBaseId = tmdb && tmdb.tmdbId ? String(tmdb.tmdbId) : entry.fallbackId.split('_')[0];
                         const baseId = rawBaseId.replace(/_/g, '-');
+                        const sNum = entry.seasonNum || 1;
+                        const eNum = entry.episodeNum || 1;
                         const finalId = entry.isSerie
-                            ? `${baseId}_S${entry.seasonNum || 1}E${entry.episodeNum || 1}`
+                            ? `${baseId}_S${sNum}E${eNum}`
                             : baseId;
 
                         const resolvedTitle = tmdb && tmdb.title ? tmdb.title : entry.searchTitle;
-                        const finalNome = entry.isSerie
-                            ? `${resolvedTitle} - T${entry.seasonNum || 1}E${entry.episodeNum || 1} - Episódio ${entry.episodeNum || 1}`
-                            : (tmdb && tmdb.title ? tmdb.title : entry.nome);
+                        let finalNome;
+                        if (entry.isSerie) {
+                            const seasonEpMap = batchSeasonEpisodesMap.get(`${baseId}|${sNum}`) || _iptvTmdbSeasonCache.get(`${baseId}|${sNum}`);
+                            const tmdbEpName = seasonEpMap && seasonEpMap[String(eNum)] ? seasonEpMap[String(eNum)] : '';
+                            finalNome = `${resolvedTitle} - T${sNum}E${eNum} - ${tmdbEpName || ('Episódio ' + eNum)}`;
+                        } else {
+                            finalNome = tmdb && tmdb.title ? tmdb.title : entry.nome;
+                        }
 
-                        const finalCapa = entry.hasLogo ? entry.capa : ((tmdb && tmdb.capa) || entry.capa);
-                        const finalCategoria = entry.isSerie ? 'Séries' : ((tmdb && tmdb.categoria) || entry.categoria || 'Filmes');
+                        const finalCapa = (entry.isSerie && tmdb && tmdb.capa)
+                            ? tmdb.capa
+                            : (entry.hasLogo ? entry.capa : ((tmdb && tmdb.capa) || entry.capa));
+                        const finalCategoria = entry.isSerie
+                            ? ((tmdb && tmdb.categoria && tmdb.categoria !== 'Geral') ? tmdb.categoria : 'Séries')
+                            : ((tmdb && tmdb.categoria) || entry.categoria || 'Filmes');
                         const releaseDate = (tmdb && tmdb.releaseDate) || (entry.year ? `${entry.year}-01-01` : '2025-01-01');
 
                         const finalTitleKey = normTitleKey(resolvedTitle || finalNome);
@@ -5578,11 +5772,20 @@ s.textContent = '▼';
 
                         if (existingItem) {
                             if (duplicateMode === 'update_and_add') {
+                                let didUpdate = false;
                                 if (existingItem.player !== entry.player) {
                                     if (typeof existingItem.rave === 'string' && existingItem.player) {
                                         existingItem.rave = existingItem.rave.split(existingItem.player).join(entry.player);
                                     }
                                     existingItem.player = entry.player;
+                                    didUpdate = true;
+                                }
+                                if (seriesOnly && entry.isSerie && tmdb) {
+                                    if (finalNome && existingItem.nome !== finalNome) { existingItem.nome = finalNome; didUpdate = true; }
+                                    if (finalCapa && existingItem.capa !== finalCapa) { existingItem.capa = finalCapa; didUpdate = true; }
+                                    if (finalCategoria && existingItem.categoria !== finalCategoria) { existingItem.categoria = finalCategoria; didUpdate = true; }
+                                }
+                                if (didUpdate) {
                                     batchUpdated++;
                                 } else {
                                     batchSkipped++;
@@ -5622,9 +5825,9 @@ s.textContent = '▼';
                                 const sNorm = normTitleKey(resolvedTitle);
                                 if (sNorm) {
                                     if (!bySeriesNameMap.has(sNorm)) {
-                                        bySeriesNameMap.set(sNorm, { baseId, nome: resolvedTitle, capa: finalCapa, categoria: 'Séries' });
+                                        bySeriesNameMap.set(sNorm, { baseId, nome: resolvedTitle, capa: finalCapa, categoria: finalCategoria });
                                     }
-                                    bySeriesEpSet.add(`${sNorm}|S${entry.seasonNum || 1}E${entry.episodeNum || 1}`);
+                                    bySeriesEpSet.add(`${sNorm}|S${sNum}E${eNum}`);
                                 }
                             } else if (finalTitleKey && !byTitleMap.has(finalTitleKey)) {
                                 byTitleMap.set(finalTitleKey, itemObj);
@@ -5759,6 +5962,7 @@ s.textContent = '▼';
                 document.getElementById('closeModalBtn').classList.remove('hidden');
             } finally {
                 if (btn) btn.disabled = false;
+                if (btnSeries) btnSeries.disabled = false;
                 if (skipBtn) skipBtn.classList.add('hidden');
             }
         }
