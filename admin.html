@@ -276,17 +276,17 @@
                             </span>
                         </label>
                         <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                            <input type="checkbox" id="iptvFetchTmdb" checked class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+                            <input type="checkbox" id="iptvFetchTmdb" onchange="iptvUserTouchedTmdb = true" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
                             <span>
                                 <strong class="text-slate-200 block">Buscar ID e Gênero no TMDB</strong>
-                                <span class="text-[10px] text-slate-400">Identifica ID real, gênero e metadados igual à aba Filmes.</span>
+                                <span class="text-[10px] text-slate-400">Opcional. Deixe desmarcado em listas gigantes (+10 mil) para enviar em segundos usando os dados do M3U.</span>
                             </span>
                         </label>
                         <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                            <input type="checkbox" id="iptvIncludeRave" checked class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+                            <input type="checkbox" id="iptvIncludeRave" onchange="iptvUserTouchedRave = true" class="mt-0.5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
                             <span>
-                                <strong class="text-slate-200 block">Gerar campo Rave HTML</strong>
-                                <span class="text-[10px] text-slate-400">Formato 100% idêntico aos itens enviados manualmente.</span>
+                                <strong class="text-slate-200 block">Gerar campo Rave HTML (Legado)</strong>
+                                <span class="text-[10px] text-slate-400">Desmarcado por padrão — o player não usa e em listas grandes causa erro de tamanho.</span>
                             </span>
                         </label>
                         <div>
@@ -296,6 +296,42 @@
                                 <option value="add_only">Manter existentes e adicionar apenas novos</option>
                             </select>
                         </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Tamanho do Lote (por sessão)</label>
+                            <select id="iptvBatchSize" onchange="refreshIptvSessionUi()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                                <option value="5000">5.000 itens por lote</option>
+                                <option value="10000" selected>10.000 itens por lote (Recomendado)</option>
+                                <option value="25000">25.000 itens por lote</option>
+                                <option value="50000">50.000 itens por lote</option>
+                                <option value="0">Tudo de uma vez (listas pequenas)</option>
+                            </select>
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Modo de Envio em Lotes</label>
+                            <select id="iptvBatchExecution" onchange="refreshIptvSessionUi()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                                <option value="auto" selected>Contínuo: salvar todos os lotes de 10k em sequência automática</option>
+                                <option value="single">Por sessão: salvar 1 lote (10k) e pausar para você continuar depois</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="iptvTurboNotice" class="hidden flex items-start gap-2.5 bg-sky-950/40 border border-sky-500/30 rounded-xl px-3.5 py-2.5 text-[11px] text-sky-200">
+                        <i class="fas fa-bolt text-sky-400 mt-0.5 shrink-0"></i>
+                        <div id="iptvTurboNoticeText">
+                            Modo Turbo ativo para lista grande: envio em lotes seguros para evitar erros de memória/string.
+                        </div>
+                    </div>
+
+                    <div id="iptvSessionBox" class="hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-amber-950/35 border border-amber-500/35 rounded-xl px-3.5 py-2.5 text-xs">
+                        <div class="min-w-0">
+                            <p class="font-bold text-amber-300 flex items-center gap-1.5">
+                                <i class="fas fa-bookmark"></i> Sessão em andamento detectada
+                            </p>
+                            <p id="iptvSessionText" class="text-[11px] text-amber-200/85 mt-0.5"></p>
+                        </div>
+                        <button type="button" onclick="resetIptvBatchSession()" class="px-3 py-1.5 rounded-lg bg-slate-900/80 hover:bg-red-500/20 border border-slate-700 hover:border-red-500/40 text-[10px] font-bold text-slate-200 hover:text-red-300 transition shrink-0 cursor-pointer">
+                            Zerar sessão (recomeçar do 1)
+                        </button>
                     </div>
 
                     <div id="iptvProgressWrap" class="hidden space-y-2 bg-slate-950/80 border border-emerald-500/30 rounded-xl p-3.5">
@@ -329,7 +365,7 @@
                             <i class="fas fa-list-check"></i> ANALISAR LISTA
                         </button>
                         <button type="button" id="btnIptvSubmit" onclick="submitIptvToGithub()" class="sm:w-2/3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-emerald-900/30 text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer">
-                            <i class="fab fa-github text-sm"></i> ENVIAR PARA GITHUB (FILMES.JSON)
+                            <i class="fab fa-github text-sm"></i> <span id="btnIptvSubmitLabel">ENVIAR PARA GITHUB (FILMES.JSON)</span>
                         </button>
                     </div>
                 </div>
@@ -3568,24 +3604,128 @@ s.textContent = '▼';
         }
 
         
-        async function commitCatalogFileToGithub({ token, repo, path, textContent, sha = null, message = 'Update catalog', onRetryConflict = null, logFn = addLog }) {
+        const _ghDefaultBranchCache = new Map();
+
+        async function buildCatalogGitBlobPayloadAsync(catalogItems, onProgress = null) {
+            const encoder = new TextEncoder();
+            const b64Parts = [];
+            const SLICE_SIZE = 2000;
+            const total = Array.isArray(catalogItems) ? catalogItems.length : 0;
+            let totalJsonBytes = 0;
+            let carry = new Uint8Array(0);
+
+            const encodeAlignedChunk = (bytes, isFinal) => {
+                let combined;
+                if (carry.length > 0) {
+                    combined = new Uint8Array(carry.length + bytes.length);
+                    combined.set(carry, 0);
+                    combined.set(bytes, carry.length);
+                } else {
+                    combined = bytes;
+                }
+
+                const alignedLen = isFinal ? combined.length : (combined.length - (combined.length % 3));
+                carry = isFinal ? new Uint8Array(0) : combined.slice(alignedLen);
+
+                if (alignedLen > 0) {
+                    const slice = combined.subarray(0, alignedLen);
+                    const BLOCK = 3 * 1024 * 1024; // múltiplo de 3 para btoa sem padding intermediário
+                    const SUB = 0x8000;
+                    for (let off = 0; off < slice.length; off += BLOCK) {
+                        const block = slice.subarray(off, Math.min(off + BLOCK, slice.length));
+                        const strParts = [];
+                        for (let j = 0; j < block.length; j += SUB) {
+                            strParts.push(String.fromCharCode.apply(null, block.subarray(j, j + SUB)));
+                        }
+                        b64Parts.push(btoa(strParts.join('')));
+                    }
+                }
+            };
+
+            if (total === 0) {
+                const emptyBytes = encoder.encode('[]');
+                totalJsonBytes = emptyBytes.byteLength;
+                encodeAlignedChunk(emptyBytes, true);
+            } else {
+                const openBytes = encoder.encode('[');
+                totalJsonBytes += openBytes.byteLength;
+                encodeAlignedChunk(openBytes, false);
+
+                let wroteAny = false;
+                for (let i = 0; i < total; i += SLICE_SIZE) {
+                    const end = Math.min(i + SLICE_SIZE, total);
+                    const slice = [];
+                    for (let k = i; k < end; k++) {
+                        if (catalogItems[k] && typeof catalogItems[k] === 'object') {
+                            slice.push(catalogItems[k]);
+                        }
+                    }
+                    if (slice.length > 0) {
+                        const sliceJson = JSON.stringify(slice);
+                        let inner = sliceJson.slice(1, -1);
+                        if (wroteAny && inner.length > 0) {
+                            inner = ',' + inner;
+                        }
+                        wroteAny = true;
+                        const chunkBytes = encoder.encode(inner);
+                        totalJsonBytes += chunkBytes.byteLength;
+                        if (totalJsonBytes > 95 * 1024 * 1024) {
+                            const err = new Error(`Base atingiu ${(totalJsonBytes / (1024 * 1024)).toFixed(1)} MB e ultrapassou o limite de 100 MB por arquivo do GitHub.`);
+                            err.code = 'GITHUB_BLOB_TOO_LARGE';
+                            throw err;
+                        }
+                        encodeAlignedChunk(chunkBytes, false);
+                    }
+                    if (typeof onProgress === 'function') {
+                        onProgress(Math.round((end / total) * 100), totalJsonBytes);
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
+
+                const closeBytes = encoder.encode(']');
+                totalJsonBytes += closeBytes.byteLength;
+                encodeAlignedChunk(closeBytes, true);
+            }
+
+            const blob = new Blob(['{"encoding":"base64","content":"', ...b64Parts, '"}'], {
+                type: 'application/json'
+            });
+            return { blob, totalJsonBytes };
+        }
+
+        async function commitCatalogFileToGithub({ token, repo, path, textContent = null, catalogItems = null, sha = null, message = 'Update catalog', onRetryConflict = null, logFn = addLog, onEncodeProgress = null }) {
             const cleanToken = normalizeGithubToken(token);
             const cleanRepo = cleanRepoStr(repo);
             const cleanPath = String(path || 'filmes.json').replace(/^\/+/, '');
-            const utf8Bytes = new TextEncoder().encode(textContent).byteLength;
             const CONTENTS_MAX_BYTES = 4 * 1024 * 1024;
             const ghHeaders = getGithubAuthHeaders(cleanToken, { 'Content-Type': 'application/json' });
 
-            const runGitDataCommit = async (currentText) => {
-                if (typeof logFn === 'function') {
-                    const mb = (new TextEncoder().encode(currentText).byteLength / (1024 * 1024)).toFixed(2);
-                    logFn(`Codificando e enviando base (${mb} MB) via GitHub Git Blobs API...`, 'info');
+            const runGitDataCommit = async (currentText, currentItems = null) => {
+                let blobPayloadBody;
+                if (Array.isArray(currentItems)) {
+                    const { blob, totalJsonBytes } = await buildCatalogGitBlobPayloadAsync(currentItems, onEncodeProgress);
+                    if (typeof logFn === 'function') {
+                        const mb = (totalJsonBytes / (1024 * 1024)).toFixed(2);
+                        logFn(`Enviando base em streaming (${mb} MB, ${currentItems.length.toLocaleString('pt-BR')} itens) via GitHub Git Blobs API...`, 'info');
+                    }
+                    blobPayloadBody = blob;
+                } else {
+                    const txt = String(currentText || '');
+                    const rawBytes = new TextEncoder().encode(txt).byteLength;
+                    if (typeof logFn === 'function') {
+                        const mb = (rawBytes / (1024 * 1024)).toFixed(2);
+                        logFn(`Codificando e enviando base (${mb} MB) via GitHub Git Blobs API...`, 'info');
+                    }
+                    const encodedB64 = await safeEncodeBase64Async(txt);
+                    blobPayloadBody = new Blob(['{"encoding":"base64","content":"', encodedB64, '"}'], {
+                        type: 'application/json'
+                    });
                 }
-                const encodedB64 = await safeEncodeBase64Async(currentText);
+
                 const blobRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/blobs`, {
                     method: 'POST',
                     headers: ghHeaders,
-                    body: JSON.stringify({ content: encodedB64, encoding: 'base64' })
+                    body: blobPayloadBody
                 });
                 if (!blobRes.ok) {
                     const errBody = await blobRes.json().catch(() => ({}));
@@ -3597,14 +3737,18 @@ s.textContent = '▼';
                 const blobData = await blobRes.json();
                 const blobSha = blobData.sha;
 
-                let defaultBranch = 'main';
-                try {
-                    const repoInfoRes = await fetch(`https://api.github.com/repos/${cleanRepo}`, { headers: getGithubAuthHeaders(cleanToken) });
-                    if (repoInfoRes.ok) {
-                        const repoInfo = await repoInfoRes.json();
-                        if (repoInfo.default_branch) defaultBranch = repoInfo.default_branch;
-                    }
-                } catch (_) {}
+                let defaultBranch = _ghDefaultBranchCache.get(cleanRepo) || '';
+                if (!defaultBranch) {
+                    defaultBranch = 'main';
+                    try {
+                        const repoInfoRes = await fetch(`https://api.github.com/repos/${cleanRepo}`, { headers: getGithubAuthHeaders(cleanToken) });
+                        if (repoInfoRes.ok) {
+                            const repoInfo = await repoInfoRes.json();
+                            if (repoInfo.default_branch) defaultBranch = repoInfo.default_branch;
+                        }
+                    } catch (_) {}
+                    _ghDefaultBranchCache.set(cleanRepo, defaultBranch);
+                }
 
                 const pushTreeToBranch = async (branch) => {
                     const refRes = await fetch(`https://api.github.com/repos/${cleanRepo}/git/ref/heads/${encodeURIComponent(branch)}`, {
@@ -3677,8 +3821,23 @@ s.textContent = '▼';
                 return patchRes;
             };
 
+            if (Array.isArray(catalogItems)) {
+                if (catalogItems.length > 2500) {
+                    return await runGitDataCommit(null, catalogItems);
+                }
+                textContent = JSON.stringify(catalogItems, null, 2);
+                const smallBytes = new TextEncoder().encode(textContent).byteLength;
+                if (smallBytes > CONTENTS_MAX_BYTES) {
+                    textContent = JSON.stringify(catalogItems);
+                    if (new TextEncoder().encode(textContent).byteLength > CONTENTS_MAX_BYTES) {
+                        return await runGitDataCommit(null, catalogItems);
+                    }
+                }
+            }
+
+            const utf8Bytes = new TextEncoder().encode(textContent || '').byteLength;
             if (utf8Bytes > CONTENTS_MAX_BYTES) {
-                return await runGitDataCommit(textContent);
+                return await runGitDataCommit(textContent, null);
             }
 
             let putRes = await fetch(`https://api.github.com/repos/${cleanRepo}/contents/${cleanPath}`, {
@@ -3793,6 +3952,8 @@ s.textContent = '▼';
             stopActiveIptvWorker();
             iptvLoadedFile = file;
             iptvSourceDirty = true;
+            iptvUserTouchedTmdb = false;
+            iptvUserTouchedRave = false;
 
             const textarea = document.getElementById('iptvRawInput');
             // Para evitar que listas grandes (>200 KB) travem a renderização do DOM do textarea,
@@ -3831,12 +3992,15 @@ s.textContent = '▼';
             stopActiveIptvWorker();
             iptvLoadedFile = null;
             iptvSourceDirty = false;
+            iptvUserTouchedTmdb = false;
+            iptvUserTouchedRave = false;
             parsedIptvEntries = [];
             parsedIptvSkippedCount = 0;
 
             const textarea = document.getElementById('iptvRawInput');
             const fileInput = document.getElementById('iptvFileInput');
             const progressWrap = document.getElementById('iptvProgressWrap');
+            const turboNotice = document.getElementById('iptvTurboNotice');
             const btnSubmit = document.getElementById('btnIptvSubmit');
             const btnAnalyze = document.getElementById('btnIptvAnalyze');
 
@@ -3846,11 +4010,13 @@ s.textContent = '▼';
             }
             if (fileInput) fileInput.value = '';
             if (progressWrap) progressWrap.classList.add('hidden');
+            if (turboNotice) turboNotice.classList.add('hidden');
             if (btnSubmit) btnSubmit.disabled = false;
             if (btnAnalyze) btnAnalyze.disabled = false;
 
             setIptvFileBanner(null);
             renderIptvStatsAndPreview(0);
+            refreshIptvSessionUi();
         }
 
         function iptvHashHex(str) {
@@ -4558,6 +4724,8 @@ s.textContent = '▼';
             parsedIptvSkippedCount = result.skippedCount;
             iptvSourceDirty = false;
             renderIptvStatsAndPreview(result.skippedCount);
+            applyIptvTurboDefaultsIfNeeded(result.entries.length);
+            refreshIptvSessionUi();
 
             if (iptvLoadedFile) {
                 setIptvFileBanner(iptvLoadedFile, `${result.entries.length.toLocaleString('pt-BR')} itens VOD prontos`);
@@ -4573,49 +4741,192 @@ s.textContent = '▼';
             return result.entries;
         }
 
+        let iptvUserTouchedTmdb = false;
+        let iptvUserTouchedRave = false;
+        const _iptvTmdbInFlightMap = new Map();
+        const _iptvTmdbSessionCache = new Map();
+        const IPTV_SESSION_STORAGE_KEY = 'pk_iptv_batch_sessions_v1';
+
+        function applyIptvTurboDefaultsIfNeeded(entryCount) {
+            const turboNotice = document.getElementById('iptvTurboNotice');
+            const turboText = document.getElementById('iptvTurboNoticeText');
+            const tmdbEl = document.getElementById('iptvFetchTmdb');
+            const raveEl = document.getElementById('iptvIncludeRave');
+            const batchSizeEl = document.getElementById('iptvBatchSize');
+
+            if (entryCount >= 2500) {
+                if (tmdbEl && !iptvUserTouchedTmdb) tmdbEl.checked = false;
+                if (raveEl && !iptvUserTouchedRave) raveEl.checked = false;
+                if (batchSizeEl && batchSizeEl.value === '0') batchSizeEl.value = '10000';
+                if (turboNotice) turboNotice.classList.remove('hidden');
+                if (turboText) {
+                    const batchVal = batchSizeEl ? Number(batchSizeEl.value || 10000) : 10000;
+                    const lotes = batchVal > 0 ? Math.ceil(entryCount / batchVal) : 1;
+                    turboText.textContent = `Modo Turbo ativo (${entryCount.toLocaleString('pt-BR')} itens): dividido em ${lotes.toLocaleString('pt-BR')} lotes de ${(batchVal || entryCount).toLocaleString('pt-BR')} com streaming direto para evitar erro de string e travamento.`;
+                }
+            } else {
+                if (turboNotice) turboNotice.classList.add('hidden');
+            }
+        }
+
+        function getIptvListFingerprint(entries) {
+            if (!Array.isArray(entries) || entries.length === 0) return '';
+            const total = entries.length;
+            const first = entries[0] ? entries[0].player : '';
+            const mid = entries[Math.floor(total / 2)] ? entries[Math.floor(total / 2)].player : '';
+            const last = entries[total - 1] ? entries[total - 1].player : '';
+            const fileName = iptvLoadedFile ? `${iptvLoadedFile.name}:${iptvLoadedFile.size}` : 'textarea';
+            return `${fileName}|${total}|${iptvHashHex(first + '|' + mid + '|' + last)}`;
+        }
+
+        function getIptvSessionKey(repo, path, fingerprint) {
+            return `${cleanRepoStr(repo || '')}|${String(path || 'filmes.json').trim()}|${fingerprint}`;
+        }
+
+        function readAllIptvBatchSessions() {
+            try {
+                const raw = localStorage.getItem(IPTV_SESSION_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : {};
+                return (parsed && typeof parsed === 'object') ? parsed : {};
+            } catch (_) {
+                return {};
+            }
+        }
+
+        function loadIptvBatchSession(repo, path, fingerprint) {
+            if (!fingerprint) return null;
+            const all = readAllIptvBatchSessions();
+            const session = all[getIptvSessionKey(repo, path, fingerprint)];
+            if (!session || typeof session !== 'object') return null;
+            return session;
+        }
+
+        function saveIptvBatchSession(repo, path, fingerprint, data) {
+            if (!fingerprint) return;
+            try {
+                const all = readAllIptvBatchSessions();
+                const key = getIptvSessionKey(repo, path, fingerprint);
+                all[key] = { ...data, updatedAt: Date.now() };
+                // Mantém apenas as 10 sessões mais recentes para não lotar localStorage
+                const entries = Object.entries(all).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0)).slice(0, 10);
+                localStorage.setItem(IPTV_SESSION_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+            } catch (_) {}
+        }
+
+        function clearIptvBatchSession(repo, path, fingerprint) {
+            if (!fingerprint) return;
+            try {
+                const all = readAllIptvBatchSessions();
+                delete all[getIptvSessionKey(repo, path, fingerprint)];
+                localStorage.setItem(IPTV_SESSION_STORAGE_KEY, JSON.stringify(all));
+            } catch (_) {}
+        }
+
+        function refreshIptvSessionUi() {
+            const box = document.getElementById('iptvSessionBox');
+            const textEl = document.getElementById('iptvSessionText');
+            const btnLabel = document.getElementById('btnIptvSubmitLabel');
+            const batchSizeEl = document.getElementById('iptvBatchSize');
+            const batchSize = batchSizeEl ? Number(batchSizeEl.value || 10000) : 10000;
+
+            if (!parsedIptvEntries || parsedIptvEntries.length === 0) {
+                if (box) box.classList.add('hidden');
+                if (btnLabel) btnLabel.textContent = 'ENVIAR PARA GITHUB (FILMES.JSON)';
+                return;
+            }
+
+            const { repo, path } = readGithubConfig(false);
+            const fp = getIptvListFingerprint(parsedIptvEntries);
+            const session = loadIptvBatchSession(repo, path, fp);
+
+            if (session && Number(session.nextIndex) > 0 && Number(session.nextIndex) < parsedIptvEntries.length) {
+                const nextIdx = Number(session.nextIndex);
+                const endIdx = batchSize > 0 ? Math.min(nextIdx + batchSize, parsedIptvEntries.length) : parsedIptvEntries.length;
+                if (box) box.classList.remove('hidden');
+                if (textEl) {
+                    textEl.textContent = `${nextIdx.toLocaleString('pt-BR')} / ${parsedIptvEntries.length.toLocaleString('pt-BR')} itens já processados (+${Number(session.totalAdded || 0).toLocaleString('pt-BR')} novos, ~${Number(session.totalUpdated || 0).toLocaleString('pt-BR')} atualizados). Próximo lote: ${(nextIdx + 1).toLocaleString('pt-BR')} até ${endIdx.toLocaleString('pt-BR')}.`;
+                }
+                if (btnLabel) {
+                    btnLabel.textContent = `CONTINUAR SESSÃO (ITEM ${(nextIdx + 1).toLocaleString('pt-BR')} - ${endIdx.toLocaleString('pt-BR')})`;
+                }
+            } else {
+                if (box) box.classList.add('hidden');
+                if (btnLabel) {
+                    if (batchSize > 0 && parsedIptvEntries.length > batchSize) {
+                        btnLabel.textContent = `ENVIAR EM LOTES DE ${batchSize.toLocaleString('pt-BR')} PARA GITHUB`;
+                    } else {
+                        btnLabel.textContent = 'ENVIAR PARA GITHUB (FILMES.JSON)';
+                    }
+                }
+            }
+        }
+
+        function resetIptvBatchSession() {
+            const { repo, path } = readGithubConfig(false);
+            const fp = getIptvListFingerprint(parsedIptvEntries);
+            clearIptvBatchSession(repo, path, fp);
+            refreshIptvSessionUi();
+            if (typeof window.adminToast === 'function') {
+                window.adminToast('Sessão zerada! O próximo envio começará do item 1.', 'info');
+            }
+        }
+
         async function lookupTmdbForIptvEntry(entry, cacheMap) {
             const type = entry.isSerie ? 'tv' : 'movie';
             const cacheKey = `${type}|${entry.searchTitle.toLowerCase()}|${entry.year || ''}`;
             if (cacheMap.has(cacheKey)) {
                 return cacheMap.get(cacheKey);
             }
-
-            const doSearch = async (useYear) => {
-                const yearParam = (useYear && entry.year)
-                    ? (type === 'movie' ? `&year=${encodeURIComponent(entry.year)}` : `&first_air_date_year=${encodeURIComponent(entry.year)}`)
-                    : '';
-                const url = `https://api.themoviedb.org/3/search/${type}?query=${encodeURIComponent(entry.searchTitle)}&language=pt-BR${yearParam}`;
-                const res = await fetch(url, {
-                    headers: { 'Authorization': `Bearer ${TMDB_TOKEN}`, 'Content-Type': 'application/json' }
-                });
-                if (res.status === 429) {
-                    await new Promise(r => setTimeout(r, 1200));
-                    return await doSearch(useYear);
-                }
-                if (!res.ok) return null;
-                const data = await res.json();
-                return data && data.results && data.results[0] ? data.results[0] : null;
-            };
-
-            let best = await doSearch(true);
-            if (!best && entry.year) {
-                best = await doSearch(false);
+            if (_iptvTmdbInFlightMap.has(cacheKey)) {
+                return await _iptvTmdbInFlightMap.get(cacheKey);
             }
 
-            let resolved = null;
-            if (best && best.id) {
-                const genreId = Array.isArray(best.genre_ids) && best.genre_ids.length > 0 ? best.genre_ids[0] : 0;
-                const genreName = entry.isSerie ? 'Séries' : await getGenre(genreId);
-                resolved = {
-                    tmdbId: String(best.id),
-                    title: best.title || best.name || entry.searchTitle,
-                    capa: best.poster_path ? `https://image.tmdb.org/t/p/w500${best.poster_path}` : entry.capa,
-                    categoria: genreName && genreName !== 'Geral' ? genreName : entry.categoria,
-                    releaseDate: best.release_date || best.first_air_date || (entry.year ? `${entry.year}-01-01` : '2025-01-01')
+            const promise = (async () => {
+                const doSearch = async (useYear, attempt = 0) => {
+                    const yearParam = (useYear && entry.year)
+                        ? (type === 'movie' ? `&year=${encodeURIComponent(entry.year)}` : `&first_air_date_year=${encodeURIComponent(entry.year)}`)
+                        : '';
+                    const url = `https://api.themoviedb.org/3/search/${type}?query=${encodeURIComponent(entry.searchTitle)}&language=pt-BR${yearParam}`;
+                    const res = await fetch(url, {
+                        headers: { 'Authorization': `Bearer ${TMDB_TOKEN}`, 'Content-Type': 'application/json' }
+                    });
+                    if (res.status === 429 && attempt < 3) {
+                        const retryAfter = parseInt(res.headers.get('Retry-After') || '1', 10);
+                        await new Promise(r => setTimeout(r, Math.max(800, retryAfter * 1000)));
+                        return await doSearch(useYear, attempt + 1);
+                    }
+                    if (!res.ok) return null;
+                    const data = await res.json();
+                    return data && data.results && data.results[0] ? data.results[0] : null;
                 };
+
+                let best = await doSearch(true);
+                if (!best && entry.year) {
+                    best = await doSearch(false);
+                }
+
+                let resolved = null;
+                if (best && best.id) {
+                    const genreId = Array.isArray(best.genre_ids) && best.genre_ids.length > 0 ? best.genre_ids[0] : 0;
+                    const genreName = entry.isSerie ? 'Séries' : await getGenre(genreId);
+                    resolved = {
+                        tmdbId: String(best.id),
+                        title: best.title || best.name || entry.searchTitle,
+                        capa: best.poster_path ? `https://image.tmdb.org/t/p/w500${best.poster_path}` : entry.capa,
+                        categoria: genreName && genreName !== 'Geral' ? genreName : entry.categoria,
+                        releaseDate: best.release_date || best.first_air_date || (entry.year ? `${entry.year}-01-01` : '2025-01-01')
+                    };
+                }
+                cacheMap.set(cacheKey, resolved);
+                return resolved;
+            })();
+
+            _iptvTmdbInFlightMap.set(cacheKey, promise);
+            try {
+                return await promise;
+            } finally {
+                _iptvTmdbInFlightMap.delete(cacheKey);
             }
-            cacheMap.set(cacheKey, resolved);
-            return resolved;
         }
 
         function cancelIptvUpload() {
@@ -4636,6 +4947,23 @@ s.textContent = '▼';
 
         function skipTmdbAndContinueIptv() {
             iptvSkipRemainingTmdb = true;
+        }
+
+        async function stripRaveFromCatalogAsync(catalog) {
+            const cleaned = new Array(catalog.length);
+            for (let i = 0; i < catalog.length; i++) {
+                const m = catalog[i];
+                if (m && typeof m === 'object' && m.rave !== undefined) {
+                    const { rave, ...rest } = m;
+                    cleaned[i] = rest;
+                } else {
+                    cleaned[i] = m;
+                }
+                if (i > 0 && i % 20000 === 0) {
+                    await new Promise(r => setTimeout(r, 0));
+                }
+            }
+            return cleaned;
         }
 
         async function submitIptvToGithub() {
@@ -4662,13 +4990,45 @@ s.textContent = '▼';
             }
 
             const useTmdb = Boolean(document.getElementById('iptvFetchTmdb') && document.getElementById('iptvFetchTmdb').checked);
-            const includeRave = Boolean(document.getElementById('iptvIncludeRave') && document.getElementById('iptvIncludeRave').checked);
+            const rawIncludeRave = Boolean(document.getElementById('iptvIncludeRave') && document.getElementById('iptvIncludeRave').checked);
+            const includeRave = rawIncludeRave && entries.length <= 2500;
             const dupEl = document.getElementById('iptvDuplicateMode');
             const duplicateMode = dupEl ? dupEl.value : 'update_and_add';
+            const batchSizeEl = document.getElementById('iptvBatchSize');
+            const batchExecEl = document.getElementById('iptvBatchExecution');
+            const selectedBatchSize = batchSizeEl ? Number(batchSizeEl.value || 10000) : 10000;
+            const batchSize = selectedBatchSize > 0 ? selectedBatchSize : entries.length;
+            const batchExecution = batchExecEl ? batchExecEl.value : 'auto';
 
-            const confirmed = await window.adminConfirm(
-                `Deseja processar e enviar ${entries.length.toLocaleString('pt-BR')} itens da lista IPTV para "${path}" no GitHub (${duplicateMode === 'update_and_add' ? 'atualizando links existentes + novos' : 'somente novos'})?`
-            );
+            const fingerprint = getIptvListFingerprint(entries);
+            const savedSession = loadIptvBatchSession(repo, path, fingerprint);
+            let startIndex = (savedSession && Number(savedSession.nextIndex) > 0 && Number(savedSession.nextIndex) < entries.length)
+                ? Number(savedSession.nextIndex)
+                : 0;
+            let cumulativeAdded = savedSession && startIndex > 0 ? Number(savedSession.totalAdded || 0) : 0;
+            let cumulativeUpdated = savedSession && startIndex > 0 ? Number(savedSession.totalUpdated || 0) : 0;
+            let cumulativeSkipped = savedSession && startIndex > 0 ? Number(savedSession.totalSkipped || 0) : 0;
+
+            const remainingCount = entries.length - startIndex;
+            const totalBatches = Math.ceil(entries.length / batchSize);
+            const firstBatchEnd = Math.min(startIndex + batchSize, entries.length);
+
+            let confirmMsg = '';
+            if (batchExecution === 'single' && remainingCount > batchSize) {
+                confirmMsg = `Enviar 1 lote desta sessão: itens ${(startIndex + 1).toLocaleString('pt-BR')} até ${firstBatchEnd.toLocaleString('pt-BR')} (de ${entries.length.toLocaleString('pt-BR')}) para "${path}" no GitHub?`;
+            } else if (startIndex > 0) {
+                confirmMsg = `Continuar sessão do item ${(startIndex + 1).toLocaleString('pt-BR')} até ${entries.length.toLocaleString('pt-BR')} em lotes de ${batchSize.toLocaleString('pt-BR')} para "${path}" no GitHub?`;
+            } else if (entries.length > batchSize) {
+                confirmMsg = `Enviar ${entries.length.toLocaleString('pt-BR')} itens em ${totalBatches.toLocaleString('pt-BR')} lotes de ${batchSize.toLocaleString('pt-BR')} (salvando no GitHub a cada lote) para "${path}"?`;
+            } else {
+                confirmMsg = `Deseja processar e enviar ${entries.length.toLocaleString('pt-BR')} itens da lista IPTV para "${path}" no GitHub (${duplicateMode === 'update_and_add' ? 'atualizando links existentes + novos' : 'somente novos'})?`;
+            }
+
+            if (rawIncludeRave && entries.length > 2500) {
+                confirmMsg += ' (O campo Rave HTML será omitido automaticamente para evitar erro de string e respeitar o limite de 100 MB do GitHub.)';
+            }
+
+            const confirmed = await window.adminConfirm(confirmMsg);
             if (!confirmed) return;
 
             const btn = document.getElementById('btnIptvSubmit');
@@ -4690,10 +5050,15 @@ s.textContent = '▼';
                 if (progressPct) progressPct.textContent = clamped + '%';
                 if (progressText) progressText.textContent = msg;
             };
+            const yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
 
             try {
                 setProgress(1, 'Validando credenciais e permissão de escrita no GitHub...');
                 await verifyGithubCredentials(token, repo, { requireWrite: true });
+
+                if (useTmdb && typeof getGenre === 'function') {
+                    try { await getGenre(28); } catch (_) {}
+                }
 
                 setProgress(2, 'Carregando base atual do GitHub...');
                 let result = await fetchFileFromGithub(token, repo, path);
@@ -4716,25 +5081,8 @@ s.textContent = '▼';
                     }
                 }
 
-                let existingCache = Array.isArray(githubData) && githubData.length > 0 ? githubData : [];
-                if (existingCache.length === 0) {
-                    try {
-                        const c = localStorage.getItem('cached_filmes_db');
-                        if (c) {
-                            const parsedC = safeJsonParse(c, []);
-                            if (Array.isArray(parsedC) && parsedC.length > 0) existingCache = parsedC;
-                        }
-                    } catch (_) {}
-                }
-                if (existingCache.length > 0) {
-                    if (content.length === 0) {
-                        content = [...existingCache];
-                    } else if (content.length < existingCache.length) {
-                        const m = new Map();
-                        existingCache.forEach(x => { if (x && x.id) m.set(String(x.id), x); });
-                        content.forEach(x => { if (x && x.id) m.set(String(x.id), x); });
-                        content = Array.from(m.values());
-                    }
+                if (content.length === 0 && Array.isArray(githubData) && githubData.length > 0) {
+                    content = githubData.slice();
                 }
 
                 if (iptvUploadCancelled) {
@@ -4742,220 +5090,309 @@ s.textContent = '▼';
                     return;
                 }
 
-                const byIdMap = new Map();
-                const byTitleMap = new Map();
-                const normTitleKey = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
-
-                content.forEach((item, idx) => {
-                    if (!item) return;
-                    if (item.id !== undefined && item.id !== null) byIdMap.set(String(item.id), idx);
-                    const k = normTitleKey(item.nome);
-                    if (k && !byTitleMap.has(k)) byTitleMap.set(k, idx);
-                });
-
-                const tmdbCache = new Map();
-                const tmdbMatches = new Array(entries.length).fill(null);
-
-                if (useTmdb) {
-                    const CONCURRENCY = 10;
-                    let cursor = 0;
-                    let doneCount = 0;
-                    const workers = Array.from({ length: Math.min(CONCURRENCY, entries.length) }, async () => {
-                        while (cursor < entries.length && !iptvUploadCancelled && !iptvSkipRemainingTmdb) {
-                            const idx = cursor++;
-                            const entry = entries[idx];
-                            const existingTitleIdx = byTitleMap.get(normTitleKey(entry.nome));
-                            if (existingTitleIdx !== undefined) {
-                                const ex = content[existingTitleIdx];
-                                tmdbMatches[idx] = {
-                                    tmdbId: String(ex.id).split('_')[0],
-                                    title: ex.nome,
-                                    capa: ex.capa,
-                                    categoria: ex.categoria,
-                                    releaseDate: '2025-01-01'
-                                };
-                            } else {
-                                try {
-                                    tmdbMatches[idx] = await lookupTmdbForIptvEntry(entry, tmdbCache);
-                                } catch (_) {
-                                    tmdbMatches[idx] = null;
-                                }
-                            }
-                            doneCount++;
-                            if (doneCount % 25 === 0 || doneCount === entries.length) {
-                                const pct = 5 + (doneCount / entries.length) * 65;
-                                setProgress(pct, `Buscando metadados no TMDB: ${doneCount.toLocaleString('pt-BR')} / ${entries.length.toLocaleString('pt-BR')}`);
-                            }
-                        }
-                    });
-                    await Promise.all(workers);
-                }
-
-                if (iptvUploadCancelled) {
-                    setProgress(0, 'Importação cancelada.');
-                    return;
-                }
-
-                if (skipBtn) skipBtn.classList.add('hidden');
-                setProgress(75, 'Montando objetos no padrão FILMES/SÉRIES...');
-
-                let addedCount = 0;
-                let updatedCount = 0;
-                let skippedExistingCount = 0;
-                const newItemsToPrepend = [];
-
-                const yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
-
-                for (let i = 0; i < entries.length; i++) {
-                    if (iptvUploadCancelled) {
-                        setProgress(0, 'Importação cancelada.');
-                        return;
-                    }
-                    if (i > 0 && i % 300 === 0) {
-                        setProgress(75 + (i / entries.length) * 10, `Montando objetos (${i.toLocaleString('pt-BR')} / ${entries.length.toLocaleString('pt-BR')})...`);
-                        await yieldToMain();
-                    }
-
-                    const entry = entries[i];
-                    const tmdb = tmdbMatches[i];
-                    const baseId = tmdb && tmdb.tmdbId ? String(tmdb.tmdbId) : entry.fallbackId.split('_')[0];
-                    const finalId = (entry.isSerie && entry.seasonNum && entry.episodeNum)
-                        ? `${baseId}_S${entry.seasonNum}E${entry.episodeNum}`
-                        : baseId;
-
-                    const resolvedTitle = tmdb && tmdb.title ? tmdb.title : entry.searchTitle;
-                    const finalNome = entry.isSerie
-                        ? (entry.seasonNum && entry.episodeNum
-                            ? `${resolvedTitle} - T${entry.seasonNum}E${entry.episodeNum} - ${resolvedTitle}`
-                            : (tmdb && tmdb.title ? tmdb.title : entry.nome))
-                        : (tmdb && tmdb.title ? tmdb.title : entry.nome);
-
-                    const finalCapa = entry.hasLogo ? entry.capa : ((tmdb && tmdb.capa) || entry.capa);
-                    const finalCategoria = entry.isSerie ? 'Séries' : ((tmdb && tmdb.categoria) || entry.categoria || 'Filmes');
-                    const releaseDate = (tmdb && tmdb.releaseDate) || (entry.year ? `${entry.year}-01-01` : '2025-01-01');
-
-                    let existingIdx = byIdMap.get(String(finalId));
-                    if (existingIdx === undefined && !entry.isSerie) {
-                        existingIdx = byTitleMap.get(normTitleKey(finalNome));
-                    }
-
-                    const cleanCanonicalId = String(baseId).replace(/[^a-zA-Z0-9_-]/g, '');
-                    const pathType = entry.isSerie ? 'serie' : 'filme';
-
-                    const builtRave = includeRave
-                        ? buildSafeRaveHtml({
-                            name: finalNome,
-                            capa: finalCapa,
-                            duration: entry.isSerie ? 'PT45M' : 'PT1H45M',
-                            displayDuration: entry.isSerie ? '45min' : '1h 45min',
-                            mp4: entry.player,
-                            uploadDate: `${releaseDate}T00:00:00+00:00`,
-                            canonicalPath: `v/${pathType}/${cleanCanonicalId}`,
-                            backHref: `https://redetoons.cards/${pathType}/${cleanCanonicalId}`
-                        })
-                        : undefined;
-
-                    const itemObj = {
-                        player: entry.player,
-                        id: finalId,
-                        nome: finalNome,
-                        capa: finalCapa,
-                        categoria: finalCategoria,
-                        idade: 'L',
-                        ...(builtRave ? { rave: builtRave } : {})
-                    };
-
-                    if (existingIdx !== undefined && existingIdx >= 0) {
-                        if (duplicateMode === 'update_and_add') {
-                            const prev = content[existingIdx] || {};
-                            content[existingIdx] = {
-                                ...prev,
-                                player: entry.player,
-                                id: prev.id || finalId,
-                                nome: prev.nome || finalNome,
-                                capa: prev.capa || finalCapa,
-                                categoria: prev.categoria || finalCategoria,
-                                idade: prev.idade || 'L',
-                                ...(prev.rave
-                                    ? { rave: prev.player ? prev.rave.split(prev.player).join(entry.player) : prev.rave }
-                                    : (builtRave ? { rave: builtRave } : {}))
-                            };
-                            updatedCount++;
-                        } else {
-                            skippedExistingCount++;
-                        }
-                    } else if (existingIdx === undefined) {
-                        byIdMap.set(String(finalId), -1);
-                        byTitleMap.set(normTitleKey(finalNome), -1);
-                        newItemsToPrepend.push(itemObj);
-                        addedCount++;
-                    }
-                }
-
-                const finalCatalog = [...newItemsToPrepend, ...content];
-                if (addedCount === 0 && updatedCount === 0) {
-                    setProgress(100, 'Nenhuma alteração necessária (todos os itens já existiam).');
-                    window.adminToast(`Todos os ${skippedExistingCount} itens já existem na base.`, 'info');
-                    return;
-                }
-
-                setProgress(86, 'Preparando JSON do catálogo...');
+                setProgress(4, `Indexando ${content.length.toLocaleString('pt-BR')} itens existentes...`);
                 await yieldToMain();
 
-                let jsonStr = finalCatalog.length > 3500
-                    ? JSON.stringify(finalCatalog)
-                    : JSON.stringify(finalCatalog, null, 2);
-                if (jsonStr.length > 16 * 1024 * 1024 && finalCatalog.length <= 3500) {
-                    jsonStr = JSON.stringify(finalCatalog);
-                }
+                const byIdMap = new Map();
+                const byTitleMap = new Map();
+                const normCache = new Map();
+                const normTitleKey = (t) => {
+                    const raw = String(t || '');
+                    let cached = normCache.get(raw);
+                    if (cached !== undefined) return cached;
+                    cached = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+                    if (normCache.size < 120000) normCache.set(raw, cached);
+                    return cached;
+                };
 
-                const totalBytes = new TextEncoder().encode(jsonStr).byteLength;
-                if (totalBytes > 95 * 1024 * 1024) {
-                    throw new Error(`O arquivo final ficou com ${(totalBytes / (1024 * 1024)).toFixed(1)} MB e excede o limite de 100 MB do GitHub. Desmarque a opção "Gerar campo Rave HTML" ou divida a lista M3U em partes menores.`);
+                for (let cIdx = 0; cIdx < content.length; cIdx++) {
+                    const item = content[cIdx];
+                    if (!item) continue;
+                    if (item.id !== undefined && item.id !== null) byIdMap.set(String(item.id), item);
+                    const k = normTitleKey(item.nome);
+                    if (k && !byTitleMap.has(k)) byTitleMap.set(k, item);
+                    if (cIdx > 0 && cIdx % 15000 === 0) {
+                        setProgress(4, `Indexando base existente (${cIdx.toLocaleString('pt-BR')} / ${content.length.toLocaleString('pt-BR')})...`);
+                        await yieldToMain();
+                    }
                 }
 
                 openLog();
-                addLog(`Base preparada: ${addedCount} novos, ${updatedCount} atualizados, ${skippedExistingCount} mantidos (Total: ${finalCatalog.length} itens).`, 'info');
-                setProgress(88, `Enviando ${finalCatalog.length.toLocaleString('pt-BR')} itens para o GitHub...`);
-                await yieldToMain();
-
-                const res = await commitCatalogFileToGithub({
-                    token,
-                    repo,
-                    path,
-                    textContent: jsonStr,
-                    sha,
-                    message: `IPTV Import: +${addedCount} novos, ${updatedCount} atualizados (${finalCatalog.length} itens)`
-                });
-
-                if (!res.ok) {
-                    const errBody = await res.json().catch(() => ({}));
-                    if (res.status === 401 || res.status === 403) {
-                        throw buildGithubAuthError(res.status, errBody.message, repo);
-                    }
-                    throw new Error(`Erro ao gravar no GitHub (${res.status}): ${errBody.message || 'Falha desconhecida'}`);
+                addLog(`Iniciando importação em lotes (${batchSize.toLocaleString('pt-BR')} por lote) a partir do item ${(startIndex + 1).toLocaleString('pt-BR')} de ${entries.length.toLocaleString('pt-BR')}...`, 'info');
+                if (rawIncludeRave && !includeRave) {
+                    addLog('ℹ️ Campo Rave HTML omitido automaticamente nesta lista grande para evitar erro de string e manter o JSON abaixo de 100 MB.', 'info');
                 }
 
-                githubData = finalCatalog;
-                try {
-                    const slimCache = finalCatalog.map(m => {
-                        if (!m || typeof m !== 'object') return m;
-                        const { rave, ...rest } = m;
-                        return rest;
-                    });
-                    localStorage.setItem('cached_filmes_db', JSON.stringify(slimCache));
-                } catch (_) {}
+                let currentCursor = startIndex;
+                let batchesExecuted = 0;
 
-                setProgress(100, `Concluído! +${addedCount} adicionados, ${updatedCount} atualizados.`);
-                addLog(`✅ SUCESSO TOTAL! ${addedCount} adicionados e ${updatedCount} atualizados em "${path}".`, 'success');
+                while (currentCursor < entries.length) {
+                    if (iptvUploadCancelled) {
+                        setProgress(0, 'Importação cancelada (lotes anteriores já foram salvos).');
+                        return;
+                    }
+
+                    const batchStart = currentCursor;
+                    const batchEnd = Math.min(batchStart + batchSize, entries.length);
+                    const batchLen = batchEnd - batchStart;
+                    const batchNum = Math.floor(batchStart / batchSize) + 1;
+                    const batchLabel = `Lote ${batchNum}/${totalBatches} (${(batchStart + 1).toLocaleString('pt-BR')}–${batchEnd.toLocaleString('pt-BR')})`;
+                    const basePct = (batchStart / entries.length) * 100;
+                    const spanPct = (batchLen / entries.length) * 100;
+
+                    const tmdbMatches = new Array(batchLen).fill(null);
+
+                    if (useTmdb && !iptvSkipRemainingTmdb) {
+                        const CONCURRENCY = 20;
+                        let localCursor = 0;
+                        let doneCount = 0;
+                        const workers = Array.from({ length: Math.min(CONCURRENCY, batchLen) }, async () => {
+                            while (localCursor < batchLen && !iptvUploadCancelled && !iptvSkipRemainingTmdb) {
+                                const relIdx = localCursor++;
+                                const entry = entries[batchStart + relIdx];
+                                const existingByTitle = byTitleMap.get(normTitleKey(entry.nome));
+                                if (existingByTitle) {
+                                    tmdbMatches[relIdx] = {
+                                        tmdbId: String(existingByTitle.id).split('_')[0],
+                                        title: existingByTitle.nome,
+                                        capa: existingByTitle.capa,
+                                        categoria: existingByTitle.categoria,
+                                        releaseDate: '2025-01-01'
+                                    };
+                                } else {
+                                    try {
+                                        tmdbMatches[relIdx] = await lookupTmdbForIptvEntry(entry, _iptvTmdbSessionCache);
+                                    } catch (_) {
+                                        tmdbMatches[relIdx] = null;
+                                    }
+                                }
+                                doneCount++;
+                                if (doneCount % 30 === 0 || doneCount === batchLen) {
+                                    const pct = basePct + (doneCount / batchLen) * (spanPct * 0.55);
+                                    setProgress(pct, `${batchLabel} • TMDB: ${doneCount.toLocaleString('pt-BR')}/${batchLen.toLocaleString('pt-BR')}`);
+                                }
+                            }
+                        });
+                        await Promise.all(workers);
+                    }
+
+                    if (iptvUploadCancelled) {
+                        setProgress(0, 'Importação cancelada (lotes anteriores já foram salvos).');
+                        return;
+                    }
+
+                    setProgress(basePct + spanPct * 0.6, `${batchLabel} • Montando objetos...`);
+                    await yieldToMain();
+
+                    let batchAdded = 0;
+                    let batchUpdated = 0;
+                    let batchSkipped = 0;
+                    const newItemsToPrepend = [];
+
+                    for (let relIdx = 0; relIdx < batchLen; relIdx++) {
+                        if (iptvUploadCancelled) {
+                            setProgress(0, 'Importação cancelada.');
+                            return;
+                        }
+                        if (relIdx > 0 && relIdx % 1000 === 0) {
+                            setProgress(basePct + spanPct * (0.6 + (relIdx / batchLen) * 0.15), `${batchLabel} • Processando ${relIdx.toLocaleString('pt-BR')}/${batchLen.toLocaleString('pt-BR')}...`);
+                            await yieldToMain();
+                        }
+
+                        const entry = entries[batchStart + relIdx];
+                        const tmdb = tmdbMatches[relIdx];
+                        const baseId = tmdb && tmdb.tmdbId ? String(tmdb.tmdbId) : entry.fallbackId.split('_')[0];
+                        const finalId = (entry.isSerie && entry.seasonNum && entry.episodeNum)
+                            ? `${baseId}_S${entry.seasonNum}E${entry.episodeNum}`
+                            : baseId;
+
+                        const resolvedTitle = tmdb && tmdb.title ? tmdb.title : entry.searchTitle;
+                        const finalNome = entry.isSerie
+                            ? (entry.seasonNum && entry.episodeNum
+                                ? `${resolvedTitle} - T${entry.seasonNum}E${entry.episodeNum} - ${resolvedTitle}`
+                                : (tmdb && tmdb.title ? tmdb.title : entry.nome))
+                            : (tmdb && tmdb.title ? tmdb.title : entry.nome);
+
+                        const finalCapa = entry.hasLogo ? entry.capa : ((tmdb && tmdb.capa) || entry.capa);
+                        const finalCategoria = entry.isSerie ? 'Séries' : ((tmdb && tmdb.categoria) || entry.categoria || 'Filmes');
+                        const releaseDate = (tmdb && tmdb.releaseDate) || (entry.year ? `${entry.year}-01-01` : '2025-01-01');
+
+                        const finalTitleKey = normTitleKey(finalNome);
+                        let existingItem = byIdMap.get(String(finalId));
+                        if (!existingItem && !entry.isSerie) {
+                            existingItem = byTitleMap.get(finalTitleKey);
+                        }
+
+                        if (existingItem) {
+                            if (duplicateMode === 'update_and_add') {
+                                if (existingItem.player !== entry.player) {
+                                    if (typeof existingItem.rave === 'string' && existingItem.player) {
+                                        existingItem.rave = existingItem.rave.split(existingItem.player).join(entry.player);
+                                    }
+                                    existingItem.player = entry.player;
+                                    batchUpdated++;
+                                } else {
+                                    batchSkipped++;
+                                }
+                            } else {
+                                batchSkipped++;
+                            }
+                        } else {
+                            let builtRave;
+                            if (includeRave) {
+                                const cleanCanonicalId = String(baseId).replace(/[^a-zA-Z0-9_-]/g, '');
+                                const pathType = entry.isSerie ? 'serie' : 'filme';
+                                builtRave = buildSafeRaveHtml({
+                                    name: finalNome,
+                                    capa: finalCapa,
+                                    duration: entry.isSerie ? 'PT45M' : 'PT1H45M',
+                                    displayDuration: entry.isSerie ? '45min' : '1h 45min',
+                                    mp4: entry.player,
+                                    uploadDate: `${releaseDate}T00:00:00+00:00`,
+                                    canonicalPath: `v/${pathType}/${cleanCanonicalId}`,
+                                    backHref: `https://redetoons.cards/${pathType}/${cleanCanonicalId}`
+                                });
+                            }
+
+                            const itemObj = {
+                                player: entry.player,
+                                id: finalId,
+                                nome: finalNome,
+                                capa: finalCapa,
+                                categoria: finalCategoria,
+                                idade: 'L',
+                                ...(builtRave ? { rave: builtRave } : {})
+                            };
+                            byIdMap.set(String(finalId), itemObj);
+                            if (finalTitleKey && !byTitleMap.has(finalTitleKey)) {
+                                byTitleMap.set(finalTitleKey, itemObj);
+                            }
+                            newItemsToPrepend.push(itemObj);
+                            batchAdded++;
+                        }
+                    }
+
+                    if (newItemsToPrepend.length > 0) {
+                        content = newItemsToPrepend.concat(content);
+                    }
+
+                    cumulativeAdded += batchAdded;
+                    cumulativeUpdated += batchUpdated;
+                    cumulativeSkipped += batchSkipped;
+
+                    if (batchAdded === 0 && batchUpdated === 0) {
+                        addLog(`⏭️ ${batchLabel}: todos os ${batchSkipped.toLocaleString('pt-BR')} itens já estavam atualizados.`, 'info');
+                    } else {
+                        setProgress(basePct + spanPct * 0.8, `${batchLabel} • Salvando no GitHub (${content.length.toLocaleString('pt-BR')} itens na base)...`);
+                        await yieldToMain();
+
+                        const commitMsg = `IPTV Lote ${batchNum}/${totalBatches}: +${batchAdded} novos, ~${batchUpdated} atualizados (${content.length} total)`;
+                        let res;
+                        try {
+                            res = await commitCatalogFileToGithub({
+                                token,
+                                repo,
+                                path,
+                                catalogItems: content,
+                                sha,
+                                message: commitMsg,
+                                onEncodeProgress: (encPct) => {
+                                    setProgress(basePct + spanPct * (0.78 + (encPct / 100) * 0.14), `${batchLabel} • Preparando envio (${encPct}%)...`);
+                                }
+                            });
+                        } catch (commitErr) {
+                            if (commitErr && commitErr.code === 'GITHUB_BLOB_TOO_LARGE') {
+                                addLog(`⚠️ ${commitErr.message} Removendo campo Rave legado para compactar e continuar...`, 'info');
+                                content = await stripRaveFromCatalogAsync(content);
+                                res = await commitCatalogFileToGithub({
+                                    token,
+                                    repo,
+                                    path,
+                                    catalogItems: content,
+                                    sha,
+                                    message: commitMsg
+                                });
+                            } else {
+                                throw commitErr;
+                            }
+                        }
+
+                        if (!res.ok) {
+                            const errBody = await res.json().catch(() => ({}));
+                            if (res.status === 401 || res.status === 403) {
+                                throw buildGithubAuthError(res.status, errBody.message, repo);
+                            }
+                            throw new Error(`Erro ao gravar ${batchLabel} no GitHub (${res.status}): ${errBody.message || 'Falha desconhecida'}`);
+                        }
+
+                        try {
+                            const resJson = await res.clone().json().catch(() => null);
+                            if (resJson && resJson.content && resJson.content.sha) {
+                                sha = resJson.content.sha;
+                            }
+                        } catch (_) {}
+
+                        githubData = content;
+                        addLog(`✅ ${batchLabel} salvo no GitHub! (+${batchAdded.toLocaleString('pt-BR')} novos, ~${batchUpdated.toLocaleString('pt-BR')} atualizados | Total na base: ${content.length.toLocaleString('pt-BR')})`, 'success');
+                    }
+
+                    currentCursor = batchEnd;
+                    batchesExecuted++;
+
+                    if (currentCursor < entries.length) {
+                        saveIptvBatchSession(repo, path, fingerprint, {
+                            nextIndex: currentCursor,
+                            totalItems: entries.length,
+                            totalAdded: cumulativeAdded,
+                            totalUpdated: cumulativeUpdated,
+                            totalSkipped: cumulativeSkipped
+                        });
+                        refreshIptvSessionUi();
+                    } else {
+                        clearIptvBatchSession(repo, path, fingerprint);
+                        refreshIptvSessionUi();
+                    }
+
+                    if (batchExecution === 'single' && currentCursor < entries.length) {
+                        setProgress((currentCursor / entries.length) * 100, `Sessão pausada em ${currentCursor.toLocaleString('pt-BR')} / ${entries.length.toLocaleString('pt-BR')}. Clique em Continuar Sessão para o próximo lote.`);
+                        document.getElementById('modalTitle').innerText = 'Lote Salvo com Sucesso';
+                        document.getElementById('closeModalBtn').classList.remove('hidden');
+                        window.adminToast(`Lote salvo! ${currentCursor.toLocaleString('pt-BR')} / ${entries.length.toLocaleString('pt-BR')} enviados.`, 'success');
+                        return;
+                    }
+
+                    await yieldToMain();
+                }
+
+                if (content.length <= 8000) {
+                    try {
+                        const slimCache = content.map(m => {
+                            if (!m || typeof m !== 'object') return m;
+                            const { rave, ...rest } = m;
+                            return rest;
+                        });
+                        localStorage.setItem('cached_filmes_db', JSON.stringify(slimCache));
+                    } catch (_) {}
+                }
+
+                if (cumulativeAdded === 0 && cumulativeUpdated === 0) {
+                    setProgress(100, 'Nenhuma alteração necessária (todos os itens já existiam).');
+                    window.adminToast(`Todos os ${cumulativeSkipped.toLocaleString('pt-BR')} itens já existem na base.`, 'info');
+                    document.getElementById('modalTitle').innerText = 'Concluído';
+                    document.getElementById('closeModalBtn').classList.remove('hidden');
+                    return;
+                }
+
+                setProgress(100, `Concluído! +${cumulativeAdded.toLocaleString('pt-BR')} adicionados, ${cumulativeUpdated.toLocaleString('pt-BR')} atualizados.`);
+                addLog(`🎉 IMPORTAÇÃO COMPLETA! ${batchesExecuted} lote(s) processado(s): +${cumulativeAdded.toLocaleString('pt-BR')} adicionados e ${cumulativeUpdated.toLocaleString('pt-BR')} atualizados em "${path}".`, 'success');
                 document.getElementById('modalTitle').innerText = 'Importação Concluída';
                 document.getElementById('closeModalBtn').classList.remove('hidden');
                 if (typeof renderAddedContent === 'function' && document.getElementById('addedArea') && !document.getElementById('addedArea').classList.contains('hidden')) {
                     renderAddedContent();
                 }
                 const countLabel = document.getElementById('addedCount');
-                if (countLabel) countLabel.innerText = `${finalCatalog.length} itens carregados`;
-                window.adminToast(`Lista IPTV enviada! +${addedCount} novos e ${updatedCount} atualizados.`, 'success');
+                if (countLabel) countLabel.innerText = `${content.length.toLocaleString('pt-BR')} ITENS NA BASE (${path})`;
+                window.adminToast(`Lista IPTV enviada! +${cumulativeAdded.toLocaleString('pt-BR')} novos e ${cumulativeUpdated.toLocaleString('pt-BR')} atualizados.`, 'success');
             } catch (err) {
                 console.error(err);
                 setProgress(0, `Erro: ${err.message}`);
