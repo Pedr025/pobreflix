@@ -1097,11 +1097,35 @@ ${ldJson}
           }
         }
 
+        const { data: exactUsernameRows } = await svcClient
+          .from("profiles")
+          .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
+          .eq("banned", false)
+          .ilike("username", targetSlug)
+          .limit(10);
+        const exactUsernameMatch = pickBestMatch(exactUsernameRows || []);
+        if (exactUsernameMatch) {
+          return res.json({ profile: exactUsernameMatch });
+        }
+
+        if (searchHint) {
+          const { data: hintedRows } = await svcClient
+            .from("profiles")
+            .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
+            .eq("banned", false)
+            .ilike("display_name", `%${searchHint}%`)
+            .limit(40);
+          const hintedMatch = pickBestMatch(hintedRows || []);
+          if (hintedMatch) {
+            return res.json({ profile: hintedMatch });
+          }
+        }
+
         const { data: rows } = await svcClient
           .from("profiles")
           .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
           .eq("banned", false)
-          .limit(300);
+          .limit(500);
 
         const match = pickBestMatch(rows || []);
         if (match) {

@@ -28,7 +28,12 @@ const ALLOWED_RETURN_PAGES = new Set([
   'vip.html',
   'perfil.html',
   'pkparty.html',
-  'player.html'
+  'player.html',
+  'amigos.html',
+  'tv.html',
+  'curso.html',
+  'voice.html',
+  'admin.html'
 ]);
 
 const CLEAN_URL_MAP = {
@@ -41,10 +46,13 @@ const CLEAN_URL_MAP = {
   'infantil': 'infantil.html',
   'vip': 'vip.html',
   'perfil': 'perfil.html',
+  'profile': 'perfil.html',
   'pkparty': 'pkparty.html',
   'player': 'player.html',
+  'amigos': 'amigos.html',
   'tv': 'tv.html',
   'voice': 'voice.html',
+  'curso': 'curso.html',
   'onboarding': 'onboarding.html',
   'rave': 'rave.html',
   'admin': 'admin.html',
@@ -64,32 +72,46 @@ function normalizePageFilename(rawSegment) {
   return seg;
 }
 
-export function sanitizeNextPath(rawNext, fallback = 'index.html') {
-  if (!rawNext || typeof rawNext !== 'string') return fallback;
+function extractPublicProfilePath(pathname) {
+  const match = String(pathname || '').match(/^\/?(profile\/[^/?#]+)\/?$/i);
+  return match && match[1] ? match[1] : '';
+}
+
+export function sanitizeNextPath(rawNext, fallback = '/index.html') {
+  const normalizedFallback = fallback.startsWith('/') ? fallback : `/${fallback}`;
+  if (!rawNext || typeof rawNext !== 'string') return normalizedFallback;
   const trimmed = rawNext.trim();
-  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return fallback;
-  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return fallback;
+  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return normalizedFallback;
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return normalizedFallback;
 
   try {
     const parsed = new URL(trimmed, window.location.origin);
-    if (parsed.origin !== window.location.origin) return fallback;
+    if (parsed.origin !== window.location.origin) return normalizedFallback;
+    const profileRel = extractPublicProfilePath(parsed.pathname);
+    if (profileRel) {
+      return `/${profileRel}${parsed.search}${parsed.hash}`;
+    }
     const rawSeg = extractPageSegment(parsed.pathname);
     const page = normalizePageFilename(rawSeg);
-    if (!ALLOWED_RETURN_PAGES.has(page)) return fallback;
-    return `${page}${parsed.search}${parsed.hash}`;
+    if (!ALLOWED_RETURN_PAGES.has(page)) return normalizedFallback;
+    return `/${page}${parsed.search}${parsed.hash}`;
   } catch (_) {
-    return fallback;
+    return normalizedFallback;
   }
 }
 
 export function getCurrentSafeNextPath() {
   try {
+    const profileRel = extractPublicProfilePath(window.location.pathname);
+    if (profileRel) {
+      return `/${profileRel}${window.location.search || ''}${window.location.hash || ''}`;
+    }
     const rawSeg = extractPageSegment(window.location.pathname);
     const page = normalizePageFilename(rawSeg);
-    if (!ALLOWED_RETURN_PAGES.has(page)) return 'index.html';
-    return `${page}${window.location.search || ''}${window.location.hash || ''}`;
+    if (!ALLOWED_RETURN_PAGES.has(page)) return '/index.html';
+    return `/${page}${window.location.search || ''}${window.location.hash || ''}`;
   } catch (_) {
-    return 'index.html';
+    return '/index.html';
   }
 }
 
@@ -98,6 +120,7 @@ export function hasInternalAppReferrer() {
     if (!document.referrer) return false;
     const refUrl = new URL(document.referrer);
     if (refUrl.origin !== window.location.origin) return false;
+    if (extractPublicProfilePath(refUrl.pathname)) return true;
     const rawSeg = extractPageSegment(refUrl.pathname);
     const refPage = normalizePageFilename(rawSeg);
     if (refPage === 'login.html' || refPage === 'login' || refPage === 'onboarding.html') {
@@ -165,11 +188,11 @@ export function buildLoginRedirectUrl({ view = '', reason = '', next = '' } = {}
   if (view) params.set('view', view);
   if (reason === 'banned') params.set('error', 'banned');
   const safeNext = sanitizeNextPath(next, '');
-  if (safeNext && safeNext !== 'index.html') {
-    params.set('next', safeNext);
+  if (safeNext && safeNext !== '/index.html' && safeNext !== 'index.html') {
+    params.set('next', safeNext.replace(/^\/+/, ''));
   }
   const qs = params.toString();
-  return qs ? `login.html?${qs}` : 'login.html';
+  return qs ? `/login.html?${qs}` : '/login.html';
 }
 
 export async function forceSignOutAndRedirect(reason = '', nextPath = '') {

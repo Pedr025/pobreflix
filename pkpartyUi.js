@@ -517,7 +517,18 @@ export async function openUserProfilePopup(uid, lastParticipantsMap = {}, roomUu
     }
 
     const name = data.display_name || 'Usuário';
-    const fullLinkEl = document.getElementById('userProfilePopupFullLink');
+    let fullLinkEl = document.getElementById('userProfilePopupFullLink');
+    if (!fullLinkEl) {
+      const petCardEl = document.getElementById('userProfilePopupPetCard');
+      if (petCardEl && petCardEl.parentElement) {
+        fullLinkEl = document.createElement('a');
+        fullLinkEl.id = 'userProfilePopupFullLink';
+        fullLinkEl.href = '#';
+        fullLinkEl.className = 'w-full mt-3 py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition hidden';
+        fullLinkEl.innerHTML = '<i class="fas fa-user text-[11px]"></i><span>Ver Perfil Completo</span>';
+        petCardEl.parentElement.appendChild(fullLinkEl);
+      }
+    }
     if (fullLinkEl) {
       if (isUuid(uid)) {
         const baseRaw = (data.username && String(data.username).trim()) || name;
