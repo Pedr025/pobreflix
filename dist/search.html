@@ -663,7 +663,7 @@
             <span>Perfil</span>
         </a>
     </nav>
-
+
     <script>
         const API_FILMES = 'https://raw.githubusercontent.com/WaveLy2308/api_pobreflix_filmes/refs/heads/main/filmes.json';
         const TMDB_API_KEY = 'af8b0300c48e26a8b4da9bbf571515ce';
@@ -1011,7 +1011,7 @@
 
                 if (rawMovies.length > 0) {
                     try {
-                        localStorage.setItem('cached_filmes_db', JSON.stringify(rawMovies));
+                        localStorage.setItem('cached_filmes_db', JSON.stringify((rawMovies || []).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; })));
                     } catch(e) {}
                 }
                 
@@ -1720,6 +1720,6 @@
             e.preventDefault();
             alert('Conteúdo protegido contra cópia!');
         });
-    </script>
+    </script>
 </body>
 </html>

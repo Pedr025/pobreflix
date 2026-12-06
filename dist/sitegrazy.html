@@ -817,7 +817,7 @@
                     const parsedRemote = JSON.parse(text.replace(/^\uFEFF/, '').trim());
                     if (Array.isArray(parsedRemote) && parsedRemote.length > 0) {
                         allMovies = parsedRemote;
-                        localStorage.setItem('cached_filmes_db', JSON.stringify(allMovies));
+                        localStorage.setItem('cached_filmes_db', JSON.stringify((allMovies || []).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; })));
                         processLoadedMovies();
                     }
                 }

@@ -163,7 +163,8 @@
             root.classList.add('pk-auth-locked');
             function getSafeNext() {
                 try {
-                    var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0] || 'index.html';
+                    var cleanPath = (window.location.pathname || '').replace(/^\/+/, '');
+                    var seg = (cleanPath.indexOf('profile/') === 0) ? cleanPath : (cleanPath.split('/')[0] || 'index.html');
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
                     var full = seg + qs + hash;
@@ -183,6 +184,14 @@
                     sessionStorage.removeItem('pk_verified_uid');
                     sessionStorage.removeItem('pk_verified_token');
                     sessionStorage.removeItem('pk_verified_at');
+                    var _iptvKeys = [];
+                    for (var _ik = 0; _ik < localStorage.length; _ik++) {
+                        var _kName = localStorage.key(_ik);
+                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0 || _kName.indexOf('pk_vip_status_') === 0)) {
+                            _iptvKeys.push(_kName);
+                        }
+                    }
+                    _iptvKeys.forEach(function (k) { localStorage.removeItem(k); });
                 } catch (_) {}
                 var next = getSafeNext();
                 window.location.replace(target || (next ? ('/login.html?next=' + next) : '/login.html'));
@@ -258,7 +267,10 @@
                         }
                         if (page === 'catalogo.html') {
                             var grid = document.getElementById('resultsGrid');
-                            return !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
+                            var genreRows = document.getElementById('catalogGenreRows');
+                            var gridReady = !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
+                            var rowsReady = !!(genreRows && !genreRows.querySelector('.skeleton') && genreRows.children.length > 0);
+                            return gridReady || rowsReady;
                         }
                         if (page === 'pesquisar.html') {
                             var tr = document.getElementById('trendingRow');
@@ -1963,10 +1975,661 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/catalogo-DE3kf7z0.js"></script>
+<script id="pkIptvHeadBootstrap">
+(function () {
+    var AUTH_KEY = 'pkfilmes_supabase_auth';
+    var USER_PREFIX = 'pk_user_iptv_config_';
+    var VIP_PREFIX = 'pk_vip_status_';
+    var USER_PH = '__PK_IPTV_USER__';
+    var PASS_PH = '__PK_IPTV_PASS__';
+    var STREAM_KEYS = ['player', 'url', 'embed_url', 'embed', 'link', 'video', 'stream', 'stream_url'];
+    var NON_IPTV_HOSTS = {
+        'awnagk.gviudclrb.com': true,
+        'fcoidok.cisantkdh.com': true,
+        'redetoons.fun': true,
+        'redetoons.cards': true,
+        'hugh.cdn.rumble.cloud': true,
+        '1a-1791.com': true,
+        'youtube.com': true,
+        'www.youtube.com': true,
+        'm.youtube.com': true,
+        'youtu.be': true
+    };
+    var XTREAM_RE = /^(https?:\/\/[^/?#]+)\/(movie|series|live)\/([^/?#]+)\/([^/?#]+)(\/.*)?$/i;
+    var ROOT_XTREAM_RE = /^(https?:\/\/[^/?#]+)\/([^/?#]+)\/([^/?#]+)\/(\d+(?:\.[a-z0-9]{2,5})?(?:[?#].*)?)$/i;
+    var KNOWN_IPTV_HOST_RE = /(?:^|\.)(?:imugosi|egecalu)\.[a-z0-9.-]+$/i;
+
+    function cleanPart(v) {
+        var s = String(v == null ? '' : v).trim();
+        if (!s || s.length > 128 || /[\s/\\@?#\x00-\x1f\x7f]/.test(s)) return '';
+        return s;
+    }
+
+    function normalizeHost(raw) {
+        var s = String(raw == null ? '' : raw).trim();
+        if (!s) return '';
+        var withScheme = /^https?:\/\//i.test(s) ? s : 'http://' + s;
+        try {
+            var u = new URL(withScheme);
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+            if (u.username || u.password) return '';
+            var h = u.hostname.toLowerCase();
+            if (!h || h === 'localhost' || h === '0.0.0.0' || h === '::1' || h === '[::1]') return '';
+            if (/^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(h)) return '';
+            return u.origin;
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function normalizeCfg(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        if (raw.isVipAuto === true) return { isVipAuto: true, autoApply: true, source: 'vip' };
+        var user = cleanPart(raw.username);
+        var pass = cleanPart(raw.password);
+        if (!user || !pass) return null;
+        var host = raw.host ? normalizeHost(raw.host) : '';
+        if (raw.host && !host) return null;
+        return { username: user, password: pass, host: host };
+    }
+
+    function getAuthUid() {
+        try {
+            var raw = localStorage.getItem(AUTH_KEY);
+            if (!raw) return '';
+            var parsed = JSON.parse(raw);
+            var sess = (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
+            return (sess && sess.user && sess.user.id) ? String(sess.user.id) : '';
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function isVipUser(uidOverride) {
+        var uid = String(uidOverride || getAuthUid() || '').trim();
+        if (!uid) return false;
+        try {
+            var rawVip = localStorage.getItem(VIP_PREFIX + uid);
+            if (rawVip) {
+                var parsedVip = JSON.parse(rawVip);
+                if (parsedVip && (parsedVip.isVip === true || parsedVip.vip === true || parsedVip.vip_duo === true || parsedVip.premium === true)) {
+                    return true;
+                }
+            }
+        } catch (_) {}
+        try {
+            var rawProf = localStorage.getItem('currentUserProfile');
+            if (rawProf) {
+                var prof = JSON.parse(rawProf);
+                var profUid = prof && (prof.uid || prof.id) ? String(prof.uid || prof.id) : '';
+                if (profUid === uid && (prof.isVip === true || prof.vip === true || prof.vip_duo === true || prof.premium === true)) {
+                    return true;
+                }
+            }
+        } catch (_) {}
+        return false;
+    }
+
+    function getManualUserIptvConfig(uidOverride) {
+        var uid = String(uidOverride || getAuthUid() || '').trim();
+        if (!uid) return null;
+        try {
+            var raw = localStorage.getItem(USER_PREFIX + uid);
+            if (raw) {
+                var parsed = normalizeCfg(JSON.parse(raw));
+                if (parsed && !parsed.isVipAuto) return parsed;
+            }
+        } catch (_) {}
+        try {
+            var rawAuth = localStorage.getItem(AUTH_KEY);
+            if (rawAuth) {
+                var authObj = JSON.parse(rawAuth);
+                var sess = (authObj && authObj.currentSession) ? authObj.currentSession : authObj;
+                if (sess && sess.user && String(sess.user.id) === uid) {
+                    var metaCfg = normalizeCfg(sess.user.user_metadata && sess.user.user_metadata.pk_iptv_config);
+                    if (metaCfg && !metaCfg.isVipAuto) {
+                        try { localStorage.setItem(USER_PREFIX + uid, JSON.stringify(metaCfg)); } catch (_) {}
+                        return metaCfg;
+                    }
+                }
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    function getUserIptvConfig(uidOverride) {
+        var uid = String(uidOverride || getAuthUid() || '').trim();
+        if (!uid) return null;
+        var manual = getManualUserIptvConfig(uid);
+        if (manual) return manual;
+        if (isVipUser(uid)) return { isVipAuto: true, autoApply: true, source: 'vip' };
+        return null;
+    }
+
+    function isIptvStreamUrl(rawUrl) {
+        if (!rawUrl) return false;
+        var s = String(rawUrl).trim();
+        if (!s) return false;
+        var im = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+        if (im && im[1]) s = im[1].trim();
+        if (s.indexOf(USER_PH) !== -1 || s.indexOf(PASS_PH) !== -1) return true;
+        if (/\/(?:movie|series|live)\/[^/?#]+\/[^/?#]+(?:\/|$)/i.test(s)) return true;
+        if (/\.ts(?:[?#]|$)/i.test(s)) return true;
+        try {
+            var u = new URL(s);
+            var h = u.hostname.toLowerCase();
+            if (NON_IPTV_HOSTS[h]) return false;
+            if (KNOWN_IPTV_HOST_RE.test(h)) return true;
+            if (/^\/\d+\/\d+\/\d+(?:\.[a-z0-9]+)?$/i.test(u.pathname)) return true;
+        } catch (_) {}
+        return false;
+    }
+
+    function isIptvCatalogItem(item) {
+        if (!item || typeof item !== 'object') return false;
+        var idStr = String(item.id || '').trim().toLowerCase();
+        if (idStr.indexOf('iptv-') === 0) return true;
+        for (var i = 0; i < STREAM_KEYS.length; i++) {
+            var raw = item[STREAM_KEYS[i]];
+            var val = (raw && typeof raw === 'object') ? (raw.url || raw.embed_url || raw.player || raw.link || '') : raw;
+            if (isIptvStreamUrl(val)) return true;
+        }
+        if (Array.isArray(item.temporadas)) {
+            for (var t = 0; t < item.temporadas.length; t++) {
+                var eps = item.temporadas[t] && item.temporadas[t].episodios;
+                if (Array.isArray(eps)) {
+                    for (var e = 0; e < eps.length; e++) {
+                        if (isIptvCatalogItem(eps[e])) return true;
+                    }
+                }
+            }
+        }
+        if (Array.isArray(item.episodios)) {
+            for (var k = 0; k < item.episodios.length; k++) {
+                if (isIptvCatalogItem(item.episodios[k])) return true;
+            }
+        }
+        return false;
+    }
+
+    function applyCredentialsToUrl(rawUrl, cfgOverride) {
+        var str = String(rawUrl || '').trim();
+        if (!str) return '';
+        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
+        if (!cfg || cfg.isVipAuto) return str;
+        var uEnc = encodeURIComponent(cfg.username);
+        var pEnc = encodeURIComponent(cfg.password);
+        var m = str.match(XTREAM_RE);
+        if (m) {
+            return (cfg.host || m[1]) + '/' + m[2].toLowerCase() + '/' + uEnc + '/' + pEnc + (m[5] || '');
+        }
+        var rm = str.match(ROOT_XTREAM_RE);
+        if (rm && isIptvStreamUrl(str)) {
+            return (cfg.host || rm[1]) + '/' + uEnc + '/' + pEnc + '/' + rm[4];
+        }
+        return str;
+    }
+
+    function redactCredentialsInUrl(rawUrl) {
+        var str = String(rawUrl || '').trim();
+        if (!str) return '';
+        var m = str.match(XTREAM_RE);
+        if (m) {
+            return m[1] + '/' + m[2].toLowerCase() + '/' + USER_PH + '/' + PASS_PH + (m[5] || '');
+        }
+        var rm = str.match(ROOT_XTREAM_RE);
+        if (rm && isIptvStreamUrl(str)) {
+            return rm[1] + '/' + USER_PH + '/' + PASS_PH + '/' + rm[4];
+        }
+        return str;
+    }
+
+    function rewriteItem(item, cfgOverride) {
+        if (!item || typeof item !== 'object') return item;
+        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
+        if (!cfg || cfg.isVipAuto || !isIptvCatalogItem(item)) return item;
+        var copy = Object.assign({}, item);
+        for (var i = 0; i < STREAM_KEYS.length; i++) {
+            var key = STREAM_KEYS[i];
+            var v = copy[key];
+            if (typeof v === 'string' && isIptvStreamUrl(v)) {
+                copy[key] = applyCredentialsToUrl(v, cfg);
+            } else if (v && typeof v === 'object') {
+                copy[key] = rewriteItem(v, cfg);
+            }
+        }
+        if (Array.isArray(copy.temporadas)) {
+            copy.temporadas = copy.temporadas.map(function (season) {
+                if (!season || typeof season !== 'object' || !Array.isArray(season.episodios)) return season;
+                return Object.assign({}, season, {
+                    episodios: season.episodios.map(function (ep) { return rewriteItem(ep, cfg); })
+                });
+            });
+        }
+        if (Array.isArray(copy.episodios)) {
+            copy.episodios = copy.episodios.map(function (ep) { return rewriteItem(ep, cfg); });
+        }
+        return copy;
+    }
+
+    function filterCatalog(items, cfgOverride) {
+        if (!Array.isArray(items)) return [];
+        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
+        if (!cfg) {
+            var out = [];
+            for (var i = 0; i < items.length; i++) {
+                if (items[i] && !isIptvCatalogItem(items[i])) out.push(items[i]);
+            }
+            return out;
+        }
+        if (cfg.isVipAuto) {
+            return items;
+        }
+        var mapped = new Array(items.length);
+        for (var j = 0; j < items.length; j++) {
+            mapped[j] = items[j] ? rewriteItem(items[j], cfg) : items[j];
+        }
+        return mapped;
+    }
+
+    function withPrivateProxyParam(proxyUrl, isPrivate) {
+        var s = String(proxyUrl || '').trim();
+        if (!s || !isPrivate) return s;
+        if (/[?&]private=1(?:&|$)/.test(s)) return s;
+        return s + (s.indexOf('?') !== -1 ? '&' : '?') + 'private=1';
+    }
+
+    window.__pkIptv = {
+        getUserIptvConfig: getUserIptvConfig,
+        getManualUserIptvConfig: getManualUserIptvConfig,
+        hasUserIptvConfig: function () { return !!getUserIptvConfig(); },
+        hasManualIptvConfig: function (uid) { return !!getManualUserIptvConfig(uid); },
+        isVipUser: isVipUser,
+        isIptvStreamUrl: isIptvStreamUrl,
+        isIptvCatalogItem: isIptvCatalogItem,
+        applyCredentialsToUrl: applyCredentialsToUrl,
+        redactCredentialsInUrl: redactCredentialsInUrl,
+        rewriteItem: rewriteItem,
+        filterCatalog: filterCatalog,
+        withPrivateProxyParam: withPrivateProxyParam
+    };
+})();
+</script>
+<style>
+        /* ==================== BANNER PKIPTV + VIP (CATÁLOGO COMPLETO) ==================== */
+        .pk-iptv-banner-section {
+            padding: 2px 3.5% 14px;
+            width: 100%;
+            position: relative;
+        }
+        .pk-iptv-banner-card {
+            position: relative;
+            width: 100%;
+            border-radius: 14px;
+            overflow: hidden;
+            background: linear-gradient(122deg, #101219 0%, #151116 58%, #1a1114 100%);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .pk-iptv-banner-card::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(460px circle at 94% 12%, rgba(245, 181, 10, 0.14), transparent 62%),
+                radial-gradient(420px circle at 6% 92%, rgba(229, 9, 20, 0.14), transparent 60%);
+        }
+        .pk-iptv-banner-card:hover {
+            border-color: rgba(245, 181, 10, 0.34);
+        }
+        .pk-iptv-banner-inner {
+            position: relative;
+            z-index: 1;
+            padding: 15px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 18px 24px;
+        }
+        .pk-iptv-banner-copy {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .pk-iptv-kicker {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 10.5px;
+            font-weight: 800;
+            letter-spacing: 0.13em;
+            text-transform: uppercase;
+            color: #fbbf24;
+        }
+        .pk-iptv-kicker-line {
+            width: 14px;
+            height: 2px;
+            border-radius: 1px;
+            background: #e50914;
+            flex-shrink: 0;
+        }
+        .pk-iptv-banner-title {
+            margin: 0;
+            font-size: clamp(15px, 1.45vw, 18.5px);
+            font-weight: 800;
+            line-height: 1.25;
+            letter-spacing: -0.015em;
+            color: #ffffff;
+            text-wrap: balance;
+        }
+        .pk-iptv-banner-desc {
+            margin: 0;
+            font-size: 12.5px;
+            line-height: 1.48;
+            color: #d4d4d8;
+            max-width: 78ch;
+        }
+        .pk-iptv-banner-desc strong {
+            color: #ffffff;
+            font-weight: 700;
+        }
+        .pk-iptv-banner-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+        .pk-iptv-cta-primary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 40px;
+            padding: 0 18px;
+            border-radius: 9px;
+            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+            color: #09090b;
+            font-size: 12.5px;
+            font-weight: 800;
+            letter-spacing: 0.01em;
+            text-decoration: none;
+            white-space: nowrap;
+            flex-shrink: 0;
+            box-shadow: 0 6px 18px rgba(245, 181, 10, 0.24);
+            transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
+        }
+        .pk-iptv-cta-primary:hover {
+            transform: translateY(-1px);
+            filter: brightness(1.06);
+            box-shadow: 0 10px 24px rgba(245, 181, 10, 0.34);
+        }
+        .pk-iptv-cta-secondary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            min-height: 40px;
+            padding: 0 14px;
+            border-radius: 9px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #f4f4f5;
+            font-size: 12.5px;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+        }
+        .pk-iptv-cta-secondary:hover {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.28);
+            color: #ffffff;
+        }
+        .pk-iptv-cta-secondary[hidden] {
+            display: none !important;
+        }
+        .pk-iptv-cta-primary:focus-visible,
+        .pk-iptv-cta-secondary:focus-visible,
+        .pk-iptv-why-btn:focus-visible,
+        .pk-iptv-modal-close:focus-visible,
+        .pk-iptv-modal-btn-primary:focus-visible,
+        .pk-iptv-modal-btn-secondary:focus-visible {
+            outline: 2px solid #ffffff;
+            outline-offset: 2px;
+        }
+        .pk-iptv-info-row {
+            margin-top: 7px;
+            display: flex;
+            align-items: center;
+            padding-left: 2px;
+        }
+        .pk-iptv-why-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            background: transparent;
+            border: none;
+            padding: 6px 8px;
+            margin-left: -8px;
+            min-height: 36px;
+            border-radius: 8px;
+            color: #a1a1aa;
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            text-align: left;
+            transition: color 0.16s ease, background 0.16s ease;
+        }
+        .pk-iptv-why-btn i {
+            color: #fbbf24;
+            font-size: 13px;
+            flex-shrink: 0;
+        }
+        .pk-iptv-why-btn:hover {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        /* Modal explicativo */
+        html.pk-iptv-modal-open,
+        html.pk-iptv-modal-open body {
+            overflow: hidden !important;
+        }
+        .pk-iptv-modal-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            opacity: 0;
+            transition: opacity 0.18s ease;
+        }
+        .pk-iptv-modal-overlay[hidden] {
+            display: none !important;
+        }
+        .pk-iptv-modal-overlay.is-open {
+            opacity: 1;
+        }
+        .pk-iptv-modal-dialog {
+            width: 100%;
+            max-width: 460px;
+            border-radius: 16px;
+            background: #131318;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.88);
+            padding: 22px;
+            position: relative;
+            color: #ffffff;
+        }
+        .pk-iptv-modal-close {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            width: 36px;
+            height: 36px;
+            border-radius: 9px;
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #d4d4d8;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.16s ease, color 0.16s ease;
+        }
+        .pk-iptv-modal-close:hover {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+        }
+        .pk-iptv-modal-head {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding-right: 40px;
+            margin-bottom: 12px;
+        }
+        .pk-iptv-modal-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: rgba(245, 181, 10, 0.14);
+            border: 1px solid rgba(245, 181, 10, 0.34);
+            color: #fbbf24;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+        .pk-iptv-modal-title {
+            margin: 0;
+            font-size: 16.5px;
+            font-weight: 800;
+            line-height: 1.3;
+            color: #ffffff;
+        }
+        .pk-iptv-modal-body {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            font-size: 13px;
+            line-height: 1.55;
+            color: #d4d4d8;
+            margin-bottom: 18px;
+        }
+        .pk-iptv-modal-body strong {
+            color: #ffffff;
+        }
+        .pk-iptv-modal-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+        }
+        .pk-iptv-modal-btn-primary {
+            flex: 1;
+            min-width: 170px;
+            min-height: 42px;
+            padding: 0 16px;
+            border-radius: 9px;
+            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+            color: #09090b;
+            font-size: 13px;
+            font-weight: 800;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            white-space: nowrap;
+        }
+        .pk-iptv-modal-btn-secondary {
+            min-height: 42px;
+            padding: 0 18px;
+            border-radius: 9px;
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #e4e4e7;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .pk-iptv-modal-btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+        }
+
+        @media (max-width: 960px) {
+            .pk-iptv-banner-inner {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 12px;
+                padding: 15px 16px;
+            }
+            .pk-iptv-banner-actions {
+                width: 100%;
+                flex-wrap: wrap;
+            }
+        }
+        @media (max-width: 768px) {
+            .pk-iptv-banner-section {
+                padding: 2px 14px 12px;
+            }
+            .pk-iptv-banner-card {
+                border-radius: 12px;
+            }
+            .pk-iptv-banner-inner {
+                padding: 13px 14px;
+            }
+            .pk-iptv-banner-title {
+                font-size: 14.5px;
+            }
+            .pk-iptv-banner-desc {
+                font-size: 12px;
+            }
+            .pk-iptv-cta-primary,
+            .pk-iptv-cta-secondary {
+                flex: 1;
+                min-height: 40px;
+                font-size: 12px;
+                padding: 0 12px;
+            }
+            .pk-iptv-why-btn {
+                font-size: 11.5px;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .pk-iptv-banner-card,
+            .pk-iptv-cta-primary,
+            .pk-iptv-cta-secondary,
+            .pk-iptv-why-btn,
+            .pk-iptv-modal-overlay {
+                transition: none !important;
+            }
+        }
+        html.pk-low-end .pk-iptv-banner-card,
+        html.pk-low-end .pk-iptv-cta-primary {
+            box-shadow: none !important;
+        }
+        html.pk-low-end .pk-iptv-modal-overlay {
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+        }</style>
+  <script type="module" crossorigin src="/assets/catalogo-t1kNLoM4.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
-  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-v8NJzY7G.js">
-  <link rel="modulepreload" crossorigin href="/assets/authGuard-DU1k3rzQ.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-BQBcBSPO.js">
+  <link rel="modulepreload" crossorigin href="/assets/authGuard-C8dW5dCj.js">
 </head>
 
 <body oncontextmenu="return false;">
@@ -2032,7 +2695,6 @@
                         </button>
                         <div class="nf-dropdown-menu left-align" role="menu">
                             <a href="catalogo.html" class="nf-dropdown-item active"><i class="fas fa-th-large"></i> Catálogo Completo</a>
-                            <a href="index.html" class="nf-dropdown-item"><i class="fas fa-tv"></i> <span>Canais ao Vivo</span></a>
                             <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
                             <a href="amigos.html" class="nf-dropdown-item"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
                         </div>
@@ -2090,7 +2752,7 @@
             <a href="catalogo.html" class="nf-nav-link active">Catálogo</a>
             <a href="pkparty.html" class="nf-nav-link">PK Party</a>
             <a href="vip.html" class="nf-nav-link">Seja VIP</a>
-            <a href="index.html" class="nf-nav-link">Canais ao Vivo</a>
+            <a href="canais.html" class="nf-nav-link">Canais ao Vivo</a>
             <a href="amigos.html" class="nf-nav-link">Amigos</a>
         </nav>
     </header>
@@ -2112,6 +2774,47 @@
                     <div class="nf-stat-badge"><i class="fas fa-film"></i> <span id="statMoviesCount">...</span> Filmes</div>
                     <div class="nf-stat-badge"><i class="fas fa-tv"></i> <span id="statSeriesCount">...</span> Séries</div>
                 </div>
+            </div>
+        </section>
+
+        
+        <!-- ANÚNCIO PKIPTV + VIP (ABAIXO DO CATÁLOGO COMPLETO) -->
+        <section class="pk-iptv-banner-section" id="pkCatalogIptvBannerSection" aria-label="Plano PKIPTV e Assinatura VIP">
+            <div class="pk-iptv-banner-card">
+                <div class="pk-iptv-banner-inner">
+                    <div class="pk-iptv-banner-copy">
+                        <span class="pk-iptv-kicker">
+                            <span class="pk-iptv-kicker-line" aria-hidden="true"></span>
+                            PKIPTV · +50 mil filmes e séries
+                        </span>
+                        <h2 class="pk-iptv-banner-title" id="pkIptvBannerTitle">Desbloqueie mais 50 mil filmes e séries com o PKIPTV</h2>
+                        <p class="pk-iptv-banner-desc" id="pkIptvBannerDesc">
+                            Assista sem preocupações — e <strong>isso vale para o PK Party!</strong> Ou assine o <strong>VIP (R$ 7,99/mês)</strong> e obtenha tudo na palma da sua mão por um mês, liberado automaticamente sem ir em Meu Perfil.
+                        </p>
+                    </div>
+                    <div class="pk-iptv-banner-actions">
+                        <a href="vip.html" id="pkIptvBannerVipCta" class="pk-iptv-cta-primary">
+                            <i class="fas fa-crown" aria-hidden="true"></i>
+                            <span id="pkIptvBannerVipCtaText">Assinar VIP · R$ 7,99/mês</span>
+                        </a>
+                        <a href="perfil.html?tab=iptv" id="pkIptvBannerSetupCta" class="pk-iptv-cta-secondary">
+                            <i class="fas fa-key" aria-hidden="true"></i>
+                            <span>Já tenho PKIPTV</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+            <div class="pk-iptv-info-row">
+                <button
+                    type="button"
+                    id="pkIptvWhyBtn"
+                    class="pk-iptv-why-btn"
+                    aria-haspopup="dialog"
+                    aria-controls="pkIptvWhyModal"
+                >
+                    <i class="fas fa-info-circle" aria-hidden="true"></i>
+                    <span>Por que preciso pagar para liberar mais 50 mil conteúdo?</span>
+                </button>
             </div>
         </section>
 
@@ -2854,7 +3557,7 @@
                 const rawMovies = Array.from(movieMap.values());
                 if (rawMovies.length > 0) {
                     try {
-                        localStorage.setItem('cached_filmes_db', JSON.stringify(rawMovies));
+                        localStorage.setItem('cached_filmes_db', JSON.stringify((rawMovies || []).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; })));
                     } catch (e) {}
                 }
 
@@ -3728,7 +4431,48 @@
         document.addEventListener('copy', function(e) { e.preventDefault(); });
         document.addEventListener('selectstart', function(e) { e.preventDefault(); });
     </script>
-
+
+
+    <!-- MODAL EXPLICATIVO PKIPTV / MANUTENÇÃO -->
+    <div
+        id="pkIptvWhyModal"
+        class="pk-iptv-modal-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pkIptvWhyModalTitle"
+        aria-hidden="true"
+        hidden
+    >
+        <div class="pk-iptv-modal-dialog" role="document">
+            <button type="button" id="pkIptvWhyCloseBtn" class="pk-iptv-modal-close" aria-label="Fechar janela">
+                <i class="fas fa-times" aria-hidden="true"></i>
+            </button>
+            <div class="pk-iptv-modal-head">
+                <div class="pk-iptv-modal-icon" aria-hidden="true">
+                    <i class="fas fa-info-circle"></i>
+                </div>
+                <h3 id="pkIptvWhyModalTitle" class="pk-iptv-modal-title">Por que preciso pagar para liberar os +50 mil conteúdos?</h3>
+            </div>
+            <div class="pk-iptv-modal-body">
+                <p>
+                    Manter o site no ar com <strong>mais de 50 mil filmes e séries</strong> disponíveis exige servidores dedicados, alto consumo de banda de vídeo e manutenção constante.
+                </p>
+                <p>
+                    Precisamos arrecadar esse valor para <strong>manter o site funcionando com estabilidade</strong> e continuar <strong>trazendo novas funcionalidades</strong> — como salas aprimoradas no <strong>PK Party</strong>, suporte Smart TV e melhorias contínuas.
+                </p>
+                <p>
+                    Com o <strong>VIP por apenas R$ 7,99/mês</strong>, você ajuda o projeto a crescer e recebe automaticamente os <strong>+50 mil títulos liberados</strong> por 1 mês (sem anúncios e sem precisar configurar em Meu Perfil).
+                </p>
+            </div>
+            <div class="pk-iptv-modal-actions">
+                <a href="vip.html" class="pk-iptv-modal-btn-primary">
+                    <i class="fas fa-crown" aria-hidden="true"></i>
+                    <span>Assinar VIP · R$ 7,99/mês</span>
+                </a>
+                <button type="button" id="pkIptvWhyOkBtn" class="pk-iptv-modal-btn-secondary">Entendi</button>
+            </div>
+        </div>
+    </div>
 </body>
 
 </html>

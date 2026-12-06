@@ -164,7 +164,8 @@
             root.classList.add('pk-auth-locked');
             function getSafeNext() {
                 try {
-                    var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0] || 'index.html';
+                    var cleanPath = (window.location.pathname || '').replace(/^\/+/, '');
+                    var seg = (cleanPath.indexOf('profile/') === 0) ? cleanPath : (cleanPath.split('/')[0] || 'index.html');
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
                     var full = seg + qs + hash;
@@ -184,6 +185,14 @@
                     sessionStorage.removeItem('pk_verified_uid');
                     sessionStorage.removeItem('pk_verified_token');
                     sessionStorage.removeItem('pk_verified_at');
+                    var _iptvKeys = [];
+                    for (var _ik = 0; _ik < localStorage.length; _ik++) {
+                        var _kName = localStorage.key(_ik);
+                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0 || _kName.indexOf('pk_vip_status_') === 0)) {
+                            _iptvKeys.push(_kName);
+                        }
+                    }
+                    _iptvKeys.forEach(function (k) { localStorage.removeItem(k); });
                 } catch (_) {}
                 var next = getSafeNext();
                 window.location.replace(target || (next ? ('/login.html?next=' + next) : '/login.html'));
@@ -259,7 +268,10 @@
                         }
                         if (page === 'catalogo.html') {
                             var grid = document.getElementById('resultsGrid');
-                            return !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
+                            var genreRows = document.getElementById('catalogGenreRows');
+                            var gridReady = !!(grid && !grid.querySelector('.skeleton') && grid.children.length > 0);
+                            var rowsReady = !!(genreRows && !genreRows.querySelector('.skeleton') && genreRows.children.length > 0);
+                            return gridReady || rowsReady;
                         }
                         if (page === 'pesquisar.html') {
                             var tr = document.getElementById('trendingRow');
@@ -3840,6 +3852,286 @@
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
         }
     </style>
+<script id="pkIptvHeadBootstrap">
+(function () {
+    var AUTH_KEY = 'pkfilmes_supabase_auth';
+    var USER_PREFIX = 'pk_user_iptv_config_';
+    var VIP_PREFIX = 'pk_vip_status_';
+    var USER_PH = '__PK_IPTV_USER__';
+    var PASS_PH = '__PK_IPTV_PASS__';
+    var STREAM_KEYS = ['player', 'url', 'embed_url', 'embed', 'link', 'video', 'stream', 'stream_url'];
+    var NON_IPTV_HOSTS = {
+        'awnagk.gviudclrb.com': true,
+        'fcoidok.cisantkdh.com': true,
+        'redetoons.fun': true,
+        'redetoons.cards': true,
+        'hugh.cdn.rumble.cloud': true,
+        '1a-1791.com': true,
+        'youtube.com': true,
+        'www.youtube.com': true,
+        'm.youtube.com': true,
+        'youtu.be': true
+    };
+    var XTREAM_RE = /^(https?:\/\/[^/?#]+)\/(movie|series|live)\/([^/?#]+)\/([^/?#]+)(\/.*)?$/i;
+    var ROOT_XTREAM_RE = /^(https?:\/\/[^/?#]+)\/([^/?#]+)\/([^/?#]+)\/(\d+(?:\.[a-z0-9]{2,5})?(?:[?#].*)?)$/i;
+    var KNOWN_IPTV_HOST_RE = /(?:^|\.)(?:imugosi|egecalu)\.[a-z0-9.-]+$/i;
+
+    function cleanPart(v) {
+        var s = String(v == null ? '' : v).trim();
+        if (!s || s.length > 128 || /[\s/\\@?#\x00-\x1f\x7f]/.test(s)) return '';
+        return s;
+    }
+
+    function normalizeHost(raw) {
+        var s = String(raw == null ? '' : raw).trim();
+        if (!s) return '';
+        var withScheme = /^https?:\/\//i.test(s) ? s : 'http://' + s;
+        try {
+            var u = new URL(withScheme);
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+            if (u.username || u.password) return '';
+            var h = u.hostname.toLowerCase();
+            if (!h || h === 'localhost' || h === '0.0.0.0' || h === '::1' || h === '[::1]') return '';
+            if (/^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(h)) return '';
+            return u.origin;
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function normalizeCfg(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        if (raw.isVipAuto === true) return { isVipAuto: true, autoApply: true, source: 'vip' };
+        var user = cleanPart(raw.username);
+        var pass = cleanPart(raw.password);
+        if (!user || !pass) return null;
+        var host = raw.host ? normalizeHost(raw.host) : '';
+        if (raw.host && !host) return null;
+        return { username: user, password: pass, host: host };
+    }
+
+    function getAuthUid() {
+        try {
+            var raw = localStorage.getItem(AUTH_KEY);
+            if (!raw) return '';
+            var parsed = JSON.parse(raw);
+            var sess = (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
+            return (sess && sess.user && sess.user.id) ? String(sess.user.id) : '';
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function isVipUser(uidOverride) {
+        var uid = String(uidOverride || getAuthUid() || '').trim();
+        if (!uid) return false;
+        try {
+            var rawVip = localStorage.getItem(VIP_PREFIX + uid);
+            if (rawVip) {
+                var parsedVip = JSON.parse(rawVip);
+                if (parsedVip && (parsedVip.isVip === true || parsedVip.vip === true || parsedVip.vip_duo === true || parsedVip.premium === true)) {
+                    return true;
+                }
+            }
+        } catch (_) {}
+        try {
+            var rawProf = localStorage.getItem('currentUserProfile');
+            if (rawProf) {
+                var prof = JSON.parse(rawProf);
+                var profUid = prof && (prof.uid || prof.id) ? String(prof.uid || prof.id) : '';
+                if (profUid === uid && (prof.isVip === true || prof.vip === true || prof.vip_duo === true || prof.premium === true)) {
+                    return true;
+                }
+            }
+        } catch (_) {}
+        return false;
+    }
+
+    function getManualUserIptvConfig(uidOverride) {
+        var uid = String(uidOverride || getAuthUid() || '').trim();
+        if (!uid) return null;
+        try {
+            var raw = localStorage.getItem(USER_PREFIX + uid);
+            if (raw) {
+                var parsed = normalizeCfg(JSON.parse(raw));
+                if (parsed && !parsed.isVipAuto) return parsed;
+            }
+        } catch (_) {}
+        try {
+            var rawAuth = localStorage.getItem(AUTH_KEY);
+            if (rawAuth) {
+                var authObj = JSON.parse(rawAuth);
+                var sess = (authObj && authObj.currentSession) ? authObj.currentSession : authObj;
+                if (sess && sess.user && String(sess.user.id) === uid) {
+                    var metaCfg = normalizeCfg(sess.user.user_metadata && sess.user.user_metadata.pk_iptv_config);
+                    if (metaCfg && !metaCfg.isVipAuto) {
+                        try { localStorage.setItem(USER_PREFIX + uid, JSON.stringify(metaCfg)); } catch (_) {}
+                        return metaCfg;
+                    }
+                }
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    function getUserIptvConfig(uidOverride) {
+        var uid = String(uidOverride || getAuthUid() || '').trim();
+        if (!uid) return null;
+        var manual = getManualUserIptvConfig(uid);
+        if (manual) return manual;
+        if (isVipUser(uid)) return { isVipAuto: true, autoApply: true, source: 'vip' };
+        return null;
+    }
+
+    function isIptvStreamUrl(rawUrl) {
+        if (!rawUrl) return false;
+        var s = String(rawUrl).trim();
+        if (!s) return false;
+        var im = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+        if (im && im[1]) s = im[1].trim();
+        if (s.indexOf(USER_PH) !== -1 || s.indexOf(PASS_PH) !== -1) return true;
+        if (/\/(?:movie|series|live)\/[^/?#]+\/[^/?#]+(?:\/|$)/i.test(s)) return true;
+        if (/\.ts(?:[?#]|$)/i.test(s)) return true;
+        try {
+            var u = new URL(s);
+            var h = u.hostname.toLowerCase();
+            if (NON_IPTV_HOSTS[h]) return false;
+            if (KNOWN_IPTV_HOST_RE.test(h)) return true;
+            if (/^\/\d+\/\d+\/\d+(?:\.[a-z0-9]+)?$/i.test(u.pathname)) return true;
+        } catch (_) {}
+        return false;
+    }
+
+    function isIptvCatalogItem(item) {
+        if (!item || typeof item !== 'object') return false;
+        var idStr = String(item.id || '').trim().toLowerCase();
+        if (idStr.indexOf('iptv-') === 0) return true;
+        for (var i = 0; i < STREAM_KEYS.length; i++) {
+            var raw = item[STREAM_KEYS[i]];
+            var val = (raw && typeof raw === 'object') ? (raw.url || raw.embed_url || raw.player || raw.link || '') : raw;
+            if (isIptvStreamUrl(val)) return true;
+        }
+        if (Array.isArray(item.temporadas)) {
+            for (var t = 0; t < item.temporadas.length; t++) {
+                var eps = item.temporadas[t] && item.temporadas[t].episodios;
+                if (Array.isArray(eps)) {
+                    for (var e = 0; e < eps.length; e++) {
+                        if (isIptvCatalogItem(eps[e])) return true;
+                    }
+                }
+            }
+        }
+        if (Array.isArray(item.episodios)) {
+            for (var k = 0; k < item.episodios.length; k++) {
+                if (isIptvCatalogItem(item.episodios[k])) return true;
+            }
+        }
+        return false;
+    }
+
+    function applyCredentialsToUrl(rawUrl, cfgOverride) {
+        var str = String(rawUrl || '').trim();
+        if (!str) return '';
+        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
+        if (!cfg || cfg.isVipAuto) return str;
+        var uEnc = encodeURIComponent(cfg.username);
+        var pEnc = encodeURIComponent(cfg.password);
+        var m = str.match(XTREAM_RE);
+        if (m) {
+            return (cfg.host || m[1]) + '/' + m[2].toLowerCase() + '/' + uEnc + '/' + pEnc + (m[5] || '');
+        }
+        var rm = str.match(ROOT_XTREAM_RE);
+        if (rm && isIptvStreamUrl(str)) {
+            return (cfg.host || rm[1]) + '/' + uEnc + '/' + pEnc + '/' + rm[4];
+        }
+        return str;
+    }
+
+    function redactCredentialsInUrl(rawUrl) {
+        var str = String(rawUrl || '').trim();
+        if (!str) return '';
+        var m = str.match(XTREAM_RE);
+        if (m) {
+            return m[1] + '/' + m[2].toLowerCase() + '/' + USER_PH + '/' + PASS_PH + (m[5] || '');
+        }
+        var rm = str.match(ROOT_XTREAM_RE);
+        if (rm && isIptvStreamUrl(str)) {
+            return rm[1] + '/' + USER_PH + '/' + PASS_PH + '/' + rm[4];
+        }
+        return str;
+    }
+
+    function rewriteItem(item, cfgOverride) {
+        if (!item || typeof item !== 'object') return item;
+        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
+        if (!cfg || cfg.isVipAuto || !isIptvCatalogItem(item)) return item;
+        var copy = Object.assign({}, item);
+        for (var i = 0; i < STREAM_KEYS.length; i++) {
+            var key = STREAM_KEYS[i];
+            var v = copy[key];
+            if (typeof v === 'string' && isIptvStreamUrl(v)) {
+                copy[key] = applyCredentialsToUrl(v, cfg);
+            } else if (v && typeof v === 'object') {
+                copy[key] = rewriteItem(v, cfg);
+            }
+        }
+        if (Array.isArray(copy.temporadas)) {
+            copy.temporadas = copy.temporadas.map(function (season) {
+                if (!season || typeof season !== 'object' || !Array.isArray(season.episodios)) return season;
+                return Object.assign({}, season, {
+                    episodios: season.episodios.map(function (ep) { return rewriteItem(ep, cfg); })
+                });
+            });
+        }
+        if (Array.isArray(copy.episodios)) {
+            copy.episodios = copy.episodios.map(function (ep) { return rewriteItem(ep, cfg); });
+        }
+        return copy;
+    }
+
+    function filterCatalog(items, cfgOverride) {
+        if (!Array.isArray(items)) return [];
+        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
+        if (!cfg) {
+            var out = [];
+            for (var i = 0; i < items.length; i++) {
+                if (items[i] && !isIptvCatalogItem(items[i])) out.push(items[i]);
+            }
+            return out;
+        }
+        if (cfg.isVipAuto) {
+            return items;
+        }
+        var mapped = new Array(items.length);
+        for (var j = 0; j < items.length; j++) {
+            mapped[j] = items[j] ? rewriteItem(items[j], cfg) : items[j];
+        }
+        return mapped;
+    }
+
+    function withPrivateProxyParam(proxyUrl, isPrivate) {
+        var s = String(proxyUrl || '').trim();
+        if (!s || !isPrivate) return s;
+        if (/[?&]private=1(?:&|$)/.test(s)) return s;
+        return s + (s.indexOf('?') !== -1 ? '&' : '?') + 'private=1';
+    }
+
+    window.__pkIptv = {
+        getUserIptvConfig: getUserIptvConfig,
+        getManualUserIptvConfig: getManualUserIptvConfig,
+        hasUserIptvConfig: function () { return !!getUserIptvConfig(); },
+        hasManualIptvConfig: function (uid) { return !!getManualUserIptvConfig(uid); },
+        isVipUser: isVipUser,
+        isIptvStreamUrl: isIptvStreamUrl,
+        isIptvCatalogItem: isIptvCatalogItem,
+        applyCredentialsToUrl: applyCredentialsToUrl,
+        redactCredentialsInUrl: redactCredentialsInUrl,
+        rewriteItem: rewriteItem,
+        filterCatalog: filterCatalog,
+        withPrivateProxyParam: withPrivateProxyParam
+    };
+})();
+</script>
 <style>
         /* ==================== ENCONTRE AMIGOS PARA ASSISTIR COM VOCÊ ==================== */
         .pk-friends-section {
@@ -4565,10 +4857,10 @@
             transition: none !important;
         }
     </style>
-  <script type="module" crossorigin src="/assets/index-D9w7iXpA.js"></script>
+  <script type="module" crossorigin src="/assets/index-CUe6NaSe.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
-  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-v8NJzY7G.js">
-  <link rel="modulepreload" crossorigin href="/assets/authGuard-DU1k3rzQ.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-BQBcBSPO.js">
+  <link rel="modulepreload" crossorigin href="/assets/authGuard-C8dW5dCj.js">
 </head>
 
 <body>
@@ -4642,7 +4934,6 @@
                         </button>
                         <div class="nf-dropdown-menu left-align" role="menu">
                             <a href="catalogo.html" class="nf-dropdown-item"><i class="fas fa-th-large"></i> Catálogo Completo</a>
-                            <a href="invalido.html" class="nf-dropdown-item"><i class="fas fa-tv"></i> <span>Canais ao Vivo</span></a>
                             <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
                             <a href="amigos.html" class="nf-dropdown-item"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
                         </div>
@@ -4705,7 +4996,7 @@
             <a href="catalogo.html" class="nf-nav-link">Catálogo</a>
             <a href="pkparty.html" class="nf-nav-link">PK Party</a>
             <a href="vip.html" class="nf-nav-link">Seja VIP</a>
-            <a href="invalido.html" class="nf-nav-link">Canais ao Vivo</a>
+            <a href="canais.html" class="nf-nav-link">Canais ao Vivo</a>
             <a href="amigos.html" class="nf-nav-link">Amigos</a>
         </nav>
     </header>
@@ -5271,7 +5562,7 @@
 
                 if (allMovies.length > 0) {
                     try {
-                        localStorage.setItem('cached_filmes_db', JSON.stringify(allMovies));
+                        localStorage.setItem('cached_filmes_db', JSON.stringify((allMovies || []).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; })));
                     } catch(e) {}
                 }
                 
@@ -5298,12 +5589,31 @@
                     return true;
                 });
 
-                // Seleção aleatória para o banner e "Principais escolhas do dia para você" (filmes + séries)
+                // Seleção aleatória para o banner e "Principais escolhas do dia para você" (mínimo 10 conteúdos)
                 const featuredMovies = filteredMovies.filter(m => !m.isSerie);
                 const featuredSeries = filteredMovies.filter(m => m.isSerie);
-                const shuffledMovies = shuffleArray(featuredMovies).slice(0, 5);
-                const shuffledSeries = shuffleArray(featuredSeries).slice(0, 5);
-                const bannerList = shuffleArray([...shuffledMovies, ...shuffledSeries]);
+                const shuffledMovies = shuffleArray(featuredMovies).slice(0, 12);
+                const shuffledSeries = shuffleArray(featuredSeries).slice(0, 12);
+                const candidateSet = new Set();
+                const bannerCandidates = [];
+                for (const item of shuffleArray([...shuffledMovies, ...shuffledSeries])) {
+                    const k = String(item.id || item.nome);
+                    if (!candidateSet.has(k)) {
+                        candidateSet.add(k);
+                        bannerCandidates.push(item);
+                    }
+                }
+                if (bannerCandidates.length < 16) {
+                    for (const item of shuffleArray(filteredMovies)) {
+                        const k = String(item.id || item.nome);
+                        if (!candidateSet.has(k)) {
+                            candidateSet.add(k);
+                            bannerCandidates.push(item);
+                            if (bannerCandidates.length >= 20) break;
+                        }
+                    }
+                }
+                const bannerList = bannerCandidates;
                 
                 const container = document.getElementById('movieSections');
                 container.innerHTML = '';
@@ -5449,6 +5759,106 @@
             );
         }
 
+        async function fetchBannerItemEntry(m) {
+            const rawId = String(m.id || '').split('_')[0];
+            const isTv = Boolean(m.isSerie || String(m.id || '').includes('_S'));
+            let mediaType = isTv ? 'tv' : 'movie';
+            let tmdb = null;
+
+            try {
+                if (/^\d+$/.test(rawId)) {
+                    let res = await fetch(`${TMDB_BASE_URL}/${mediaType}/${rawId}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`);
+                    if (!res.ok) {
+                        mediaType = isTv ? 'movie' : 'tv';
+                        res = await fetch(`${TMDB_BASE_URL}/${mediaType}/${rawId}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`);
+                    }
+                    if (res.ok) {
+                        const parsed = await res.json();
+                        if (parsed && parsed.success !== false) tmdb = parsed;
+                    }
+                }
+
+                if (!tmdb && m.nome) {
+                    const cleanQuery = String(m.nome).replace(/\s*\(\d{4}\)\s*$/, '').trim();
+                    const sRes = await fetch(`${TMDB_BASE_URL}/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}&language=pt-BR&page=1`);
+                    if (sRes.ok) {
+                        const sData = await sRes.json();
+                        const hit = (sData.results || []).find(r => r && (r.media_type === 'movie' || r.media_type === 'tv'));
+                        if (hit && hit.id) {
+                            mediaType = hit.media_type;
+                            const dRes = await fetch(`${TMDB_BASE_URL}/${mediaType}/${hit.id}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`);
+                            if (dRes.ok) {
+                                const parsed = await dRes.json();
+                                if (parsed && parsed.success !== false) tmdb = parsed;
+                            }
+                        }
+                    }
+                }
+
+                if (tmdb && (!tmdb.videos?.results || tmdb.videos.results.length === 0)) {
+                    const vRes = await fetch(`${TMDB_BASE_URL}/${mediaType}/${tmdb.id}/videos?api_key=${TMDB_API_KEY}`);
+                    if (vRes.ok) {
+                        const vData = await vRes.json();
+                        if (Array.isArray(vData.results)) {
+                            tmdb.videos = { results: vData.results };
+                        }
+                    }
+                }
+            } catch (e) {}
+
+            if (!tmdb) {
+                return {
+                    tmdb: {
+                        title: m.nome,
+                        name: m.nome,
+                        overview: 'Disponível para assistir em alta definição no PK FILMES.',
+                        vote_average: 8.0,
+                        genres: m.categoria ? [{ name: m.categoria }] : []
+                    },
+                    m,
+                    isTv,
+                    hasTmdb: false,
+                    itemData: {
+                        mediaType,
+                        trailerKey: null,
+                        trailerIsPt: false,
+                        appMovieId: m.id,
+                        appCapa: m.capa,
+                        appCategoria: m.categoria || '',
+                        appName: m.nome,
+                        logoUrl: null,
+                        overview: 'Disponível para assistir em alta definição no PK FILMES.'
+                    }
+                };
+            }
+
+            const logos = tmdb.images?.logos || [];
+            const logoObj = logos.find(l => l.iso_639_1 === 'pt') || logos.find(l => l.iso_639_1 === 'en') || logos[0];
+            const logoUrl = logoObj && logoObj.file_path ? `${TMDB_IMG_URL}${logoObj.file_path}` : null;
+
+            const videos = tmdb.videos?.results || [];
+            const ytTrailer = selectBestPtBrTrailer(videos);
+            const trailerIsPt = Boolean(ytTrailer && ((ytTrailer.iso_639_1 || '').toLowerCase() === 'pt' || /dublado|pt-br|portugu[eê]s|brasil/i.test(ytTrailer.name || '')));
+
+            return {
+                tmdb,
+                m,
+                isTv: mediaType === 'tv',
+                hasTmdb: true,
+                itemData: {
+                    ...tmdb,
+                    mediaType,
+                    trailerKey: ytTrailer?.key || null,
+                    trailerIsPt,
+                    appMovieId: m.id,
+                    appCapa: m.capa,
+                    appCategoria: m.categoria || '',
+                    appName: m.nome,
+                    logoUrl
+                }
+            };
+        }
+
         async function loadBanner(bannerMovies) {
             const row = document.getElementById('popularSliderRow');
             if (!row) return;
@@ -5456,53 +5866,20 @@
             bannerMoviesData = [];
             currentHeroIndex = 0;
 
-            const fetchedItems = await Promise.all(bannerMovies.map(async (m) => {
-                try {
-                    const baseId = String(m.id).split('_')[0];
-                    const isTv = m.isSerie || String(m.id).includes('_S');
-                    let mediaType = isTv ? 'tv' : 'movie';
+            const fetchedAll = await Promise.all(bannerMovies.map(fetchBannerItemEntry));
+            const tmdbSuccess = fetchedAll.filter(e => e && e.hasTmdb);
+            const tmdbFallback = fetchedAll.filter(e => e && !e.hasTmdb);
 
-                    let res = await fetch(`${TMDB_BASE_URL}/${mediaType}/${baseId}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`);
-                    if (!res.ok) {
-                        mediaType = isTv ? 'movie' : 'tv';
-                        res = await fetch(`${TMDB_BASE_URL}/${mediaType}/${baseId}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`);
-                    }
-                    if (!res.ok) return null;
-
-                    const tmdb = await res.json();
-                    if (!tmdb || tmdb.success === false) return null;
-
-                    const logos = tmdb.images?.logos || [];
-                    const logoObj = logos.find(l => l.iso_639_1 === 'pt') || logos.find(l => l.iso_639_1 === 'en') || logos[0];
-                    const logoUrl = logoObj && logoObj.file_path ? `${TMDB_IMG_URL}${logoObj.file_path}` : null;
-
-                    const videos = tmdb.videos?.results || [];
-                    const ytTrailer = selectBestPtBrTrailer(videos);
-                    const trailerIsPt = Boolean(ytTrailer && ((ytTrailer.iso_639_1 || '').toLowerCase() === 'pt' || /dublado|pt-br|portugu[eê]s|brasil/i.test(ytTrailer.name || '')));
-
-                    return {
-                        tmdb,
-                        m,
-                        isTv,
-                        itemData: {
-                            ...tmdb,
-                            mediaType,
-                            trailerKey: ytTrailer?.key || null,
-                            trailerIsPt,
-                            appMovieId: m.id,
-                            appCapa: m.capa,
-                            appCategoria: m.categoria || '',
-                            appName: m.nome,
-                            logoUrl
-                        }
-                    };
-                } catch (e) {
-                    return null;
-                }
-            }));
+            // Garantir no mínimo 10 conteúdos em "Principais escolhas do dia para você" (até 12 itens)
+            const chosenEntries = [...tmdbSuccess];
+            for (const fb of tmdbFallback) {
+                if (chosenEntries.length >= 10) break;
+                chosenEntries.push(fb);
+            }
+            const finalEntries = chosenEntries.slice(0, Math.max(10, Math.min(12, chosenEntries.length)));
 
             const frag = document.createDocumentFragment();
-            fetchedItems.forEach((entry) => {
+            finalEntries.forEach((entry) => {
                 if (!entry) return;
                 const { tmdb, m, isTv, itemData } = entry;
                 bannerMoviesData.push(itemData);
@@ -5514,8 +5891,8 @@
 
                 const cardImg = tmdb.backdrop_path ? `${TMDB_POSTER_URL}${tmdb.backdrop_path}` : (tmdb.poster_path ? `${TMDB_POSTER_URL}${tmdb.poster_path}` : m.capa);
                 const titleText = m.nome || tmdb.title || tmdb.name;
-                const ratingVal = tmdb.vote_average ? tmdb.vote_average.toFixed(1) : '8.0';
-                const showTop10 = index < 6;
+                const ratingVal = tmdb.vote_average ? Number(tmdb.vote_average).toFixed(1) : '8.0';
+                const showTop10 = index < 10;
 
                 card.innerHTML = `
                     <div class="popular-card-poster-wrap">
@@ -5532,11 +5909,13 @@
                     id: m.id,
                     nome: titleText,
                     capa: cardImg,
+                    posterFallback: m.capa,
                     categoria: m.categoria || '',
                     isSerie: isTv,
-                    prefetchedTmdb: tmdb,
+                    prefetchedTmdb: entry.hasTmdb ? tmdb : null,
                     trailerKey: itemData.trailerKey,
-                    trailerIsPt: itemData.trailerIsPt
+                    trailerIsPt: itemData.trailerIsPt,
+                    popularIndex: index
                 });
                 frag.appendChild(card);
             });
@@ -5558,8 +5937,22 @@
         let _isHeroInViewport = true;
         let _isHeroPausedByModal = false;
         let _heroMountedData = null;
+        let _activeHeroDisplayData = null;
         let _heroIframeMountedAt = 0;
         let _heroPauseRetryTimer = null;
+        let _heroHoverSyncTimer = null;
+        let _heroHoverRequestId = 0;
+
+        function isHeroVisibleNow() {
+            const heroBanner = document.getElementById('heroBanner');
+            if (!heroBanner) return false;
+            if (document.documentElement.classList.contains('pk-auth-locked')) return false;
+            const rect = heroBanner.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            const visible = rect.bottom > 48 && rect.top < window.innerHeight;
+            _isHeroInViewport = visible;
+            return visible;
+        }
 
         function sendHeroYtCommand(func, args = '') {
             const iframe = document.getElementById('heroTrailerIframe');
@@ -5571,7 +5964,7 @@
         function mountHeroTrailerIframe(data) {
             const wrap = document.getElementById('heroTrailerWrap');
             if (!wrap || !data || !data.trailerKey) return;
-            if (!_isHeroInViewport || document.hidden || _isHeroPausedByModal) return;
+            if (!isHeroVisibleNow() || document.hidden || _isHeroPausedByModal) return;
 
             const key = data.trailerKey;
             const origin = encodeURIComponent(window.location.origin);
@@ -5586,7 +5979,7 @@
             iframe.setAttribute('tabindex', '-1');
             _heroIframeMountedAt = Date.now();
             iframe.onload = () => {
-                if (!_isHeroInViewport || document.hidden || _isHeroPausedByModal) {
+                if (!isHeroVisibleNow() || document.hidden || _isHeroPausedByModal) {
                     sendHeroYtCommand('pauseVideo');
                     wrap.classList.remove('is-playing');
                     wrap.style.visibility = 'hidden';
@@ -5594,10 +5987,10 @@
                 }
                 wrap.style.visibility = '';
                 setTimeout(() => {
-                    if (_isHeroInViewport && !document.hidden && !_isHeroPausedByModal) {
+                    if (isHeroVisibleNow() && !document.hidden && !_isHeroPausedByModal) {
                         wrap.classList.add('is-playing');
                     }
-                }, _isWeakDevice ? 200 : 320);
+                }, _isWeakDevice ? 180 : 280);
             };
             wrap.style.visibility = '';
             wrap.appendChild(iframe);
@@ -5615,7 +6008,7 @@
             sendHeroYtCommand('pauseVideo');
             if (Date.now() - _heroIframeMountedAt < 1800) {
                 _heroPauseRetryTimer = setTimeout(() => {
-                    if (!_isHeroInViewport || document.hidden || _isHeroPausedByModal) {
+                    if (!isHeroVisibleNow() || document.hidden || _isHeroPausedByModal) {
                         sendHeroYtCommand('pauseVideo');
                     }
                 }, 420);
@@ -5626,7 +6019,7 @@
         }
 
         function resumeHeroTrailer() {
-            if (!_isHeroInViewport || document.hidden || _isHeroPausedByModal) return;
+            if (!isHeroVisibleNow() || document.hidden || _isHeroPausedByModal) return;
             const wrap = document.getElementById('heroTrailerWrap');
             const iframe = document.getElementById('heroTrailerIframe');
             if (!wrap) return;
@@ -5638,7 +6031,7 @@
                 const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                 if (!prefersReducedMotion && !(_pkConn && (_pkConn.saveData || /2g/i.test(_pkConn.effectiveType || '')))) {
                     clearTimeout(heroTrailerTimer);
-                    heroTrailerTimer = setTimeout(() => mountHeroTrailerIframe(_heroMountedData), 350);
+                    heroTrailerTimer = setTimeout(() => mountHeroTrailerIframe(_heroMountedData), 250);
                 }
             }
         }
@@ -5652,7 +6045,8 @@
                 const observer = new IntersectionObserver((entries) => {
                     const entry = entries[0];
                     if (!entry) return;
-                    const visible = entry.isIntersecting && entry.intersectionRatio >= 0.25;
+                    if (document.documentElement.classList.contains('pk-auth-locked')) return;
+                    const visible = entry.isIntersecting && entry.intersectionRatio >= 0.1;
                     if (visible === _isHeroInViewport) return;
                     _isHeroInViewport = visible;
                     if (!visible) {
@@ -5660,7 +6054,7 @@
                     } else {
                         resumeHeroTrailer();
                     }
-                }, { threshold: [0, 0.25] });
+                }, { threshold: [0, 0.1, 0.25] });
                 observer.observe(heroBanner);
             }
 
@@ -5674,7 +6068,7 @@
         }
         initHeroTrailerViewportObserver();
 
-        function setHeroVideoForItem(data) {
+        function setHeroVideoForItem(data, immediate = false) {
             const wrap = document.getElementById('heroTrailerWrap');
             const soundBtn = document.getElementById('heroSoundBtn');
             if (!wrap) return;
@@ -5684,6 +6078,11 @@
                 heroTrailerTimer = null;
             }
             clearTimeout(_heroPauseRetryTimer);
+
+            if (_heroMountedData && data && _heroMountedData.trailerKey && _heroMountedData.trailerKey === data.trailerKey && document.getElementById('heroTrailerIframe')) {
+                resumeHeroTrailer();
+                return;
+            }
 
             _heroMountedData = data;
             wrap.classList.remove('is-playing');
@@ -5700,18 +6099,19 @@
 
             const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             const saveDataMode = Boolean(_pkConn && (_pkConn.saveData || /2g/i.test(_pkConn.effectiveType || '')));
-            if (!data.trailerKey || prefersReducedMotion || saveDataMode) {
+            if (!data || !data.trailerKey || prefersReducedMotion || saveDataMode) {
                 if (soundBtn) soundBtn.classList.add('hidden');
                 return;
             }
 
             if (soundBtn) soundBtn.classList.remove('hidden');
+            if (document.hidden || _isHeroPausedByModal) return;
 
-            if (!_isHeroInViewport || document.hidden || _isHeroPausedByModal) return;
-
-            const delayMs = _isWeakDevice ? 1100 : 850;
+            const delayMs = immediate ? 180 : (_isWeakDevice ? 650 : 450);
             heroTrailerTimer = setTimeout(() => {
-                mountHeroTrailerIframe(data);
+                if (isHeroVisibleNow()) {
+                    mountHeroTrailerIframe(data);
+                }
             }, delayMs);
         }
 
@@ -5735,21 +6135,24 @@
             }
         }
 
-        function selectHeroMovie(index) {
-            if (!bannerMoviesData[index]) return;
-            currentHeroIndex = index;
-            const data = bannerMoviesData[index];
+        function renderHeroDisplay(data, popularIdx = -1, immediateTrailer = false) {
+            if (!data) return;
+            _activeHeroDisplayData = data;
 
             // 1. Update backdrop image immediately
             const backdrop = document.getElementById('heroBackdrop');
             if (backdrop) {
-                const backdropPath = data.backdrop_path ? `${TMDB_IMG_URL}${data.backdrop_path}` : data.appCapa;
-                backdrop.style.backgroundImage = `url(${backdropPath})`;
+                const backdropPath = data.backdrop_path
+                    ? `${TMDB_IMG_URL}${data.backdrop_path}`
+                    : (data.backdropUrl || data.appCapa || '');
+                if (backdropPath) {
+                    backdrop.style.backgroundImage = `url(${backdropPath})`;
+                }
             }
 
             // 2. Update official TMDB logo (PT -> EN -> Fallback stylized text)
             const container = document.getElementById('heroLogoOrTitle');
-            const titleText = data.appName || data.title || data.name;
+            const titleText = data.appName || data.title || data.name || 'Destaque PK';
             if (container) {
                 if (data.logoUrl) {
                     const safeTitle = titleText.replace(/"/g, '&quot;').replace(/'/g, "\\'");
@@ -5762,16 +6165,18 @@
             // 3. Update metadata line below logo (Tipo • Gênero • Ano • Duração • Classificação)
             const metaLineEl = document.getElementById('heroMetaLine');
             if (metaLineEl) {
-                const isTv = data.mediaType === 'tv' || String(data.appMovieId).includes('_S');
+                const isTv = data.mediaType === 'tv' || data.isTv || String(data.appMovieId || '').includes('_S');
                 const typeLabel = isTv ? 'Série' : 'Filme';
-                const genreLabel = (data.genres && data.genres[0]?.name) ? data.genres[0].name : (data.appCategoria || 'Entretenimento');
-                const rawDate = data.release_date || data.first_air_date || '';
-                const yearLabel = rawDate ? rawDate.split('-')[0] : '2025';
-                const durationLabel = isTv
+                const genreLabel = (data.genres && data.genres[0]?.name)
+                    ? data.genres[0].name
+                    : (Array.isArray(data.genres) && typeof data.genres[0] === 'string' ? data.genres[0] : (data.appCategoria || 'Entretenimento'));
+                const rawDate = data.release_date || data.first_air_date || data.year || '';
+                const yearLabel = rawDate ? String(rawDate).split('-')[0] : '2025';
+                const durationLabel = data.durationText || (isTv
                     ? (data.number_of_seasons ? `${data.number_of_seasons} Temp.` : '')
-                    : formatRuntime(data.runtime);
-                const ratingScore = data.vote_average ? data.vote_average.toFixed(1) : '8.0';
-                const ageLabel = data.adult ? '18' : (genreLabel.toLowerCase().includes('anima') || genreLabel.toLowerCase().includes('famíl') ? 'L' : '14');
+                    : formatRuntime(data.runtime));
+                const ratingScore = data.vote_average ? Number(data.vote_average).toFixed(1) : (data.ratingScore || '8.0');
+                const ageLabel = data.adult ? '18' : (data.ageRating ? String(data.ageRating).replace(/^A/, '') : (genreLabel.toLowerCase().includes('anima') || genreLabel.toLowerCase().includes('famíl') ? 'L' : '14'));
                 const ageClass = ageLabel === 'L' ? 'livre' : (ageLabel === '12' ? 'a12' : (ageLabel === '14' ? 'a14' : 'a16'));
 
                 const parts = [
@@ -5801,10 +6206,65 @@
 
             // 6. Highlight corresponding card in Principais escolhas row
             const cards = document.querySelectorAll('.popular-card');
-            cards.forEach((c, i) => c.classList.toggle('active', i === index));
+            cards.forEach((c, i) => c.classList.toggle('active', popularIdx >= 0 && i === popularIdx));
 
             // 7. Auto-load muted looping trailer as background video (keeping backdrop if none)
-            setHeroVideoForItem(data);
+            setHeroVideoForItem(data, immediateTrailer);
+        }
+
+        function selectHeroMovie(index) {
+            if (!bannerMoviesData[index]) return;
+            currentHeroIndex = index;
+            renderHeroDisplay(bannerMoviesData[index], index, false);
+        }
+
+        async function previewItemInHeroBanner(cardEl, item) {
+            if (!item) return;
+            const reqId = ++_heroHoverRequestId;
+
+            if (typeof item.popularIndex === 'number' && bannerMoviesData[item.popularIndex]) {
+                currentHeroIndex = item.popularIndex;
+                renderHeroDisplay(bannerMoviesData[item.popularIndex], item.popularIndex, true);
+                return;
+            }
+
+            // Immediate visual feedback in the hero banner while TMDB details load
+            renderHeroDisplay({
+                mediaType: (item.isSerie || String(item.id || '').includes('_S')) ? 'tv' : 'movie',
+                appMovieId: item.id,
+                appName: item.nome,
+                appCapa: item.capa || item.posterFallback || '',
+                backdropUrl: item.prefetchedTmdb?.backdrop_path ? `${TMDB_IMG_URL}${item.prefetchedTmdb.backdrop_path}` : (item.capa || item.posterFallback || ''),
+                appCategoria: item.categoria || 'Entretenimento',
+                overview: item.overview || item.prefetchedTmdb?.overview || 'Carregando prévia e trailer do título...',
+                trailerKey: item.trailerKey || null,
+                trailerIsPt: Boolean(item.trailerIsPt),
+                logoUrl: item.logoUrl || null,
+                vote_average: item.voteAverage || item.prefetchedTmdb?.vote_average || null,
+                year: item.ano || ''
+            }, -1, true);
+
+            const data = await fetchTitlePreviewData(item);
+            if (reqId !== _heroHoverRequestId) return;
+
+            renderHeroDisplay({
+                mediaType: data.isTv ? 'tv' : 'movie',
+                isTv: data.isTv,
+                appMovieId: data.id || item.id,
+                appName: data.title,
+                appCapa: data.backdropUrl || item.capa || '',
+                backdropUrl: data.backdropUrl || item.capa || '',
+                appCategoria: (data.genres && data.genres[0]) || item.categoria || 'Entretenimento',
+                genres: data.genres,
+                durationText: data.durationText,
+                year: data.year,
+                ratingScore: data.ratingScore,
+                ageRating: data.ageRating,
+                overview: data.overview,
+                trailerKey: data.trailerKey,
+                trailerIsPt: data.trailerIsPt,
+                logoUrl: data.logoUrl || null
+            }, -1, true);
         }
 
         function cycleHeroMovie(dir) {
@@ -5814,20 +6274,28 @@
         }
 
         function watchCurrentHero() {
-            if (bannerMoviesData[currentHeroIndex]) {
-                window.location.href = `player.html?id=${encodeURIComponent(bannerMoviesData[currentHeroIndex].appMovieId)}`;
+            const active = _activeHeroDisplayData || bannerMoviesData[currentHeroIndex];
+            if (!active) return;
+            if (active.appMovieId) {
+                window.location.href = `player.html?id=${encodeURIComponent(active.appMovieId)}`;
+            } else if (active.appName) {
+                clickTop10Card(active.appName);
             }
         }
 
         function openCurrentHeroDetails() {
-            if (bannerMoviesData[currentHeroIndex]) {
-                openDetails(bannerMoviesData[currentHeroIndex].appMovieId);
+            const active = _activeHeroDisplayData || bannerMoviesData[currentHeroIndex];
+            if (!active) return;
+            if (active.appMovieId) {
+                openDetails(active.appMovieId);
+            } else if (active.appName) {
+                clickTop10Card(active.appName);
             }
         }
 
         function openCurrentHeroTrailer() {
-            if (bannerMoviesData[currentHeroIndex]) {
-                const data = bannerMoviesData[currentHeroIndex];
+            const data = _activeHeroDisplayData || bannerMoviesData[currentHeroIndex];
+            if (data) {
                 const trailer = selectBestPtBrTrailer(data.videos?.results);
                 const key = trailer?.key || data.trailerKey;
                 const isPt = trailer
@@ -5835,7 +6303,7 @@
                     : Boolean(data.trailerIsPt);
                 if (key) {
                     openBannerTrailer(key, null, isPt);
-                } else {
+                } else if (data.appMovieId) {
                     openDetails(data.appMovieId);
                 }
             }
@@ -7048,14 +7516,45 @@
 
             if (!tmdb && rawId && /^\d+$/.test(String(rawId))) {
                 try {
-                    let res = await fetch(`${TMDB_BASE_URL}/${detectedTv ? 'tv' : 'movie'}/${rawId}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,release_dates,content_ratings&include_video_language=pt,pt-BR,en,null`);
+                    let res = await fetch(`${TMDB_BASE_URL}/${detectedTv ? 'tv' : 'movie'}/${rawId}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images,release_dates,content_ratings&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`);
                     if (!res.ok) {
                         detectedTv = !detectedTv;
-                        res = await fetch(`${TMDB_BASE_URL}/${detectedTv ? 'tv' : 'movie'}/${rawId}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,release_dates,content_ratings&include_video_language=pt,pt-BR,en,null`);
+                        res = await fetch(`${TMDB_BASE_URL}/${detectedTv ? 'tv' : 'movie'}/${rawId}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images,release_dates,content_ratings&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`);
                     }
                     if (res.ok) {
                         const parsed = await res.json();
                         if (parsed && parsed.success !== false) tmdb = parsed;
+                    }
+                } catch (e) {}
+            }
+
+            if (!tmdb && item.nome) {
+                try {
+                    const cleanQuery = String(item.nome).replace(/\s*\(\d{4}\)\s*$/, '').trim();
+                    const sRes = await fetch(`${TMDB_BASE_URL}/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}&language=pt-BR&page=1`);
+                    if (sRes.ok) {
+                        const sData = await sRes.json();
+                        const hit = (sData.results || []).find(r => r && (r.media_type === 'movie' || r.media_type === 'tv'));
+                        if (hit && hit.id) {
+                            detectedTv = hit.media_type === 'tv';
+                            const dRes = await fetch(`${TMDB_BASE_URL}/${detectedTv ? 'tv' : 'movie'}/${hit.id}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images,release_dates,content_ratings&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`);
+                            if (dRes.ok) {
+                                const parsed = await dRes.json();
+                                if (parsed && parsed.success !== false) tmdb = parsed;
+                            }
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            if (tmdb && tmdb.id && (!tmdb.videos?.results || tmdb.videos.results.length === 0)) {
+                try {
+                    const vRes = await fetch(`${TMDB_BASE_URL}/${detectedTv ? 'tv' : 'movie'}/${tmdb.id}/videos?api_key=${TMDB_API_KEY}`);
+                    if (vRes.ok) {
+                        const vData = await vRes.json();
+                        if (Array.isArray(vData.results)) {
+                            tmdb.videos = { results: vData.results };
+                        }
                     }
                 } catch (e) {}
             }
@@ -7068,8 +7567,12 @@
                 ? item.trailerIsPt
                 : Boolean(ytTrailer && ((ytTrailer.iso_639_1 || '').toLowerCase() === 'pt' || /dublado|pt-br|portugu[eê]s|brasil/i.test(ytTrailer.name || '')));
 
+            const logos = tmdb?.images?.logos || [];
+            const logoObj = logos.find(l => l.iso_639_1 === 'pt') || logos.find(l => l.iso_639_1 === 'en') || logos[0];
+            const logoUrl = logoObj && logoObj.file_path ? `${TMDB_IMG_URL}${logoObj.file_path}` : (item.logoUrl || null);
+
             const backdropUrl = tmdb?.backdrop_path
-                ? `https://image.tmdb.org/t/p/w780${tmdb.backdrop_path}`
+                ? `https://image.tmdb.org/t/p/w1280${tmdb.backdrop_path}`
                 : (item.capa || item.posterFallback || '');
 
             const genreList = (tmdb?.genres && tmdb.genres.length > 0)
@@ -7100,6 +7603,7 @@
                 isTop10Tmdb: Boolean(item.isTop10Tmdb),
                 isContinueWatching: Boolean(item.isContinueWatching),
                 backdropUrl: backdropUrl,
+                logoUrl: logoUrl,
                 trailerKey: trailerKey,
                 trailerIsPt: trailerIsPt,
                 ageRating: ageRating,
@@ -7292,14 +7796,19 @@
             }
 
             if (data.trailerKey) {
-                _pvTrailerTimer = setTimeout(() => {
-                    if (_pvActiveCard === cardEl && portal.classList.contains('open')) {
-                        mountPreviewYoutubeTrailer(videoWrap, soundBtn, data.trailerKey, _pvMuted, () => {
-                            _pvMuted = !_pvMuted;
-                            return _pvMuted;
-                        }, data.trailerIsPt);
-                    }
-                }, 420);
+                const heroBanner = document.getElementById('heroBanner');
+                const heroRect = heroBanner ? heroBanner.getBoundingClientRect() : null;
+                const heroProminentlyVisible = Boolean(heroRect && heroRect.bottom > 180 && heroRect.top < window.innerHeight * 0.7);
+                if (!heroProminentlyVisible) {
+                    _pvTrailerTimer = setTimeout(() => {
+                        if (_pvActiveCard === cardEl && portal.classList.contains('open')) {
+                            mountPreviewYoutubeTrailer(videoWrap, soundBtn, data.trailerKey, _pvMuted, () => {
+                                _pvMuted = !_pvMuted;
+                                return _pvMuted;
+                            }, data.trailerIsPt);
+                        }
+                    }, 420);
+                }
             }
         }
 
@@ -7401,13 +7910,24 @@
                 cardEl.addEventListener('mouseenter', () => {
                     clearTimeout(_hoverCloseTimer);
                     clearTimeout(_hoverOpenTimer);
-                    _hoverOpenTimer = setTimeout(() => {
-                        openDesktopHoverPreview(cardEl, item);
-                    }, 360);
+                    clearTimeout(_heroHoverSyncTimer);
+
+                    _heroHoverSyncTimer = setTimeout(() => {
+                        previewItemInHeroBanner(cardEl, item);
+                    }, 160);
+
+                    if (!cardEl.classList.contains('popular-card')) {
+                        _hoverOpenTimer = setTimeout(() => {
+                            openDesktopHoverPreview(cardEl, item);
+                        }, 360);
+                    } else {
+                        closeDesktopHoverPreview();
+                    }
                 });
 
                 cardEl.addEventListener('mouseleave', () => {
                     clearTimeout(_hoverOpenTimer);
+                    clearTimeout(_heroHoverSyncTimer);
                     _hoverCloseTimer = setTimeout(() => {
                         closeDesktopHoverPreview();
                     }, 150);
@@ -7667,7 +8187,7 @@
         </div>
     </div>
 
-    <!-- SUPABASE SYSTEM INTEGRATION FOR ACTIVE LIVE ROOMS & FRIEND REQUESTS -->
+    <!-- SUPABASE SYSTEM INTEGRATION FOR ACTIVE LIVE ROOMS & FRIEND REQUESTS -->
     <script>
         (function initChristmasSnowfall() {
             const zone = document.getElementById('christmasSnowZone');
@@ -7789,7 +8309,6 @@
 
             window.addEventListener('resize', updateSnowBounds, { passive: true });
         })();
-    </script>
     
 
     <!-- MEMBER PROFILE PREVIEW MODAL (ENCONTRE AMIGOS) -->
@@ -7822,5 +8341,6 @@
         </div>
     </div>
     <div id="pkFriendToast" class="pk-friend-toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/findFriendsSection.js"></script>
 </body>
 </html>

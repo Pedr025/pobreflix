@@ -811,14 +811,11 @@
         import { supabase, getFallbackAvatar, initGlobalAvatarSync } from './supabaseClient.js';
         import { logout } from './auth.js';
         import { enforceProtectedAppPage } from './authGuard.js';
-        import amigosHeroImg from '/src/assets/images/amigos_community_hero_1795830952536.jpg';
+        
 
         enforceProtectedAppPage();
 
-        const amigosHeroBackdrop = document.getElementById('amigosHeroBackdrop');
-        if (amigosHeroBackdrop && amigosHeroImg) {
-            amigosHeroBackdrop.style.backgroundImage = `url("${amigosHeroImg}")`;
-        }
+      
 
         const headerLogoutBtn = document.getElementById('headerLogoutBtn');
         if (headerLogoutBtn) {
