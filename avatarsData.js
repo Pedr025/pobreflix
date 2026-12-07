@@ -824,6 +824,12 @@ export const AVATAR_BORDERS = [
     "vipOnly": true
   },
   {
+    "id": "border_34",
+    "label": "Em Chamas",
+    "url": "https://muse.ai/files/899917066532896/1187095757085315/w3bzgz3j64kuqpasf4fhfdup/decoracao_fogo_animado_288.gif",
+    "vipOnly": true
+  },
+  {
     "id": "border_33",
     "label": "Borda Animada 33",
     "url": "https://cdn.discordapp.com/avatar-decoration-presets/a_66f69effef43b4f7c4f5d0739079a947.png?size=240&passthrough=true",
