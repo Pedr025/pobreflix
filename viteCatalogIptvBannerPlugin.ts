@@ -385,13 +385,13 @@ export function pkCatalogIptvBannerPlugin() {
                         </span>
                         <h2 class="pk-iptv-banner-title" id="pkIptvBannerTitle">Desbloqueie mais 50 mil filmes e séries com o PKIPTV</h2>
                         <p class="pk-iptv-banner-desc" id="pkIptvBannerDesc">
-                            Assista sem preocupações — e <strong>isso vale para o PK Party!</strong> Ou assine o <strong>VIP (R$ 7,99/mês)</strong> e obtenha tudo na palma da sua mão por um mês, liberado automaticamente sem ir em Meu Perfil.
+                            Assista sem preocupações — e <strong>isso vale para o PK Party!</strong> Ou assine o <strong>VIP (R$ 9,99/mês)</strong> e obtenha tudo na palma da sua mão por um mês, liberado automaticamente sem ir em Meu Perfil.
                         </p>
                     </div>
                     <div class="pk-iptv-banner-actions">
                         <a href="/vip" id="pkIptvBannerVipCta" class="pk-iptv-cta-primary">
                             <i class="fas fa-crown" aria-hidden="true"></i>
-                            <span id="pkIptvBannerVipCtaText">Assinar VIP · R$ 7,99/mês</span>
+                            <span id="pkIptvBannerVipCtaText">Assinar VIP · R$ 9,99/mês</span>
                         </a>
                         <a href="/perfil?tab=iptv" id="pkIptvBannerSetupCta" class="pk-iptv-cta-secondary">
                             <i class="fas fa-key" aria-hidden="true"></i>
@@ -443,13 +443,13 @@ export function pkCatalogIptvBannerPlugin() {
                     Precisamos arrecadar esse valor para <strong>manter o site funcionando com estabilidade</strong> e continuar <strong>trazendo novas funcionalidades</strong> — como salas aprimoradas no <strong>PK Party</strong>, suporte Smart TV e melhorias contínuas.
                 </p>
                 <p>
-                    Com o <strong>VIP por apenas R$ 7,99/mês</strong>, você ajuda o projeto a crescer e recebe automaticamente os <strong>+50 mil títulos liberados</strong> por 1 mês (sem anúncios e sem precisar configurar em Meu Perfil).
+                    Com o <strong>VIP por apenas R$ 9,99/mês</strong>, você ajuda o projeto a crescer e recebe automaticamente os <strong>+50 mil títulos liberados</strong> por 1 mês (sem anúncios e sem precisar configurar em Meu Perfil).
                 </p>
             </div>
             <div class="pk-iptv-modal-actions">
                 <a href="/vip" class="pk-iptv-modal-btn-primary">
                     <i class="fas fa-crown" aria-hidden="true"></i>
-                    <span>Assinar VIP · R$ 7,99/mês</span>
+                    <span>Assinar VIP · R$ 9,99/mês</span>
                 </a>
                 <button type="button" id="pkIptvWhyOkBtn" class="pk-iptv-modal-btn-secondary">Entendi</button>
             </div>
