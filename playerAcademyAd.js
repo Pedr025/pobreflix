@@ -3,11 +3,16 @@ import { supabase } from './supabaseClient.js';
 const AD_CHECKPOINTS_SEC = [600, 2400]; // 10 minutes and 40 minutes
 const IPTV_AD_VIDEO_URL =
     'https://res.cloudinary.com/dsp0wwibk/video/upload/v1796552117/pk_filmes_comercial_fnfzsm.mp4';
+const ACADEMY_AD_VIDEO_URL =
+    'https://res.cloudinary.com/dsp0wwibk/video/upload/v1796640712/pkacademy-trailer-filme3-final_gsp1cb.mp4';
 const PRE_AD_LEAD_MS = 5000; // 5 seconds silent wait after crossing checkpoint
 const PRE_AD_COUNTDOWN_SEC = 5; // 5 seconds visible top-left countdown
-const AD_DURATION_SEC = 15; // 15 seconds PK Academy commercial spot
+const AD_DURATION_SEC = 34; // 34 seconds PK Academy video spot
+const AD_SKIP_AFTER_SEC = 15; // Show skip button at 15 seconds of Ad 2
 const IPTV_AD_STALL_TIMEOUT_MS = 12000; // Fallback to Ad 2 if video ad stalls before playing
 const IPTV_AD_MAX_TIMEOUT_MS = 120000; // Hard safety cap for video ad step
+const ACADEMY_AD_STALL_TIMEOUT_MS = 12000; // Fallback to resume movie if Ad 2 video stalls
+const ACADEMY_AD_MAX_TIMEOUT_MS = 120000; // Hard safety cap for Ad 2 video step
 const RING_CIRCUMFERENCE = 2 * Math.PI * 11; // ~69.115 for r="11"
 
 const TMDB_READ_TOKEN =
@@ -30,6 +35,12 @@ let iptvAdRafId = null;
 let iptvAdStallTimer = null;
 let iptvAdMaxTimer = null;
 let iptvAdCleanupFns = [];
+
+let academyAdRafId = null;
+let academyAdStallTimer = null;
+let academyAdMaxTimer = null;
+let academyAdCleanupFns = [];
+let academyAdCanSkip = false;
 
 let adRafId = null;
 let adIntervalId = null;
@@ -112,6 +123,10 @@ function getIptvAdVideoEl() {
     return document.getElementById('pkIptvAdVideo');
 }
 
+function getAcademyAdVideoEl() {
+    return document.getElementById('pkAcademyAdVideo');
+}
+
 function getIframeEl() {
     return document.getElementById('mainIframe');
 }
@@ -181,6 +196,17 @@ function preloadIptvAdVideo() {
     }
 }
 
+function preloadAcademyAdVideo() {
+    const adVid = getAcademyAdVideoEl();
+    if (!adVid) return;
+    if (adVid.getAttribute('src') !== ACADEMY_AD_VIDEO_URL) {
+        adVid.src = ACADEMY_AD_VIDEO_URL;
+        try {
+            adVid.load();
+        } catch (_) {}
+    }
+}
+
 function cleanupIptvAdVideo() {
     if (iptvAdRafId) {
         cancelAnimationFrame(iptvAdRafId);
@@ -215,6 +241,46 @@ function cleanupIptvAdVideo() {
     if (iptvOverlay) iptvOverlay.style.display = 'none';
 }
 
+function cleanupAcademyAdVideo() {
+    if (academyAdRafId) {
+        cancelAnimationFrame(academyAdRafId);
+        academyAdRafId = null;
+    }
+    if (academyAdStallTimer) {
+        clearTimeout(academyAdStallTimer);
+        academyAdStallTimer = null;
+    }
+    if (academyAdMaxTimer) {
+        clearTimeout(academyAdMaxTimer);
+        academyAdMaxTimer = null;
+    }
+    while (academyAdCleanupFns.length > 0) {
+        const fn = academyAdCleanupFns.pop();
+        try {
+            fn();
+        } catch (_) {}
+    }
+    academyAdCanSkip = false;
+    const adVid = getAcademyAdVideoEl();
+    if (adVid) {
+        try {
+            adVid.pause();
+        } catch (_) {}
+        try {
+            adVid.currentTime = 0;
+        } catch (_) {}
+    }
+    const unmuteBtn = document.getElementById('pkAcademyAdUnmuteBtn');
+    if (unmuteBtn) unmuteBtn.style.display = 'none';
+    const skipBtn = document.getElementById('adSkipBtn');
+    if (skipBtn) {
+        skipBtn.classList.remove('visible');
+        skipBtn.style.display = 'none';
+    }
+    const adOverlay = document.getElementById('playerAdOverlay');
+    if (adOverlay) adOverlay.style.display = 'none';
+}
+
 function clearPendingDelay() {
     if (adLeadTimer) {
         clearTimeout(adLeadTimer);
@@ -239,6 +305,7 @@ function stopAdTimers() {
 function resetAdState({ isLive = false } = {}) {
     clearPendingDelay();
     cleanupIptvAdVideo();
+    cleanupAcademyAdVideo();
     stopAdTimers();
     adPlaying = false;
     adStep = null;
@@ -255,7 +322,6 @@ function resetAdState({ isLive = false } = {}) {
     const adOverlay = document.getElementById('playerAdOverlay');
     if (adOverlay) {
         adOverlay.style.display = 'none';
-        adOverlay.setAttribute('data-ad-scene', '1');
     }
 }
 
@@ -276,6 +342,7 @@ function startPreCountdownNotice() {
     preCountdownActive = true;
     document.body.classList.add('ad-countdown-active');
     preloadIptvAdVideo();
+    preloadAcademyAdVideo();
 
     const notice = document.getElementById('pkAdPreNotice');
     if (notice) notice.style.display = 'flex';
@@ -396,6 +463,7 @@ function startAdBreak(checkpointSec = AD_CHECKPOINTS_SEC[0]) {
     if (adPlaying || detectLiveFromUrlOrDom()) return;
     clearPendingDelay();
     cleanupIptvAdVideo();
+    cleanupAcademyAdVideo();
     stopAdTimers();
     setEpisodesGalleryOpen(false);
 
@@ -450,6 +518,7 @@ function startIptvVideoAdStep() {
     adStep = 'iptv';
     document.body.classList.add('ad-step-iptv');
     document.body.classList.remove('ad-step-academy');
+    preloadAcademyAdVideo();
 
     const adOverlay = document.getElementById('playerAdOverlay');
     if (adOverlay) adOverlay.style.display = 'none';
@@ -567,19 +636,22 @@ function startIptvVideoAdStep() {
 function startAcademyAdStep() {
     if (!adPlaying) return;
     cleanupIptvAdVideo();
+    cleanupAcademyAdVideo();
     stopAdTimers();
 
+    const adVid = getAcademyAdVideoEl();
+    const adOverlay = document.getElementById('playerAdOverlay');
+    if (!adVid || !adOverlay) {
+        finishAdBreak();
+        return;
+    }
+
     adStep = 'academy';
-    currentAdScene = 0;
+    academyAdCanSkip = false;
     document.body.classList.remove('ad-step-iptv');
     document.body.classList.add('ad-step-academy');
 
-    const adOverlay = document.getElementById('playerAdOverlay');
-    if (adOverlay) {
-        adOverlay.style.display = 'flex';
-        restartAdVisualAnimations(adOverlay);
-        applyCommercialScene(adOverlay, 1);
-    }
+    adOverlay.style.display = 'flex';
 
     const timelineContainer = document.getElementById('timelineContainer');
     if (timelineContainer) timelineContainer.style.display = 'flex';
@@ -589,49 +661,120 @@ function startAcademyAdStep() {
     const timelineProgress = document.getElementById('timelineProgress');
     const timeDisplay = document.getElementById('timeDisplay');
     const countdownEl = document.getElementById('pkAdCountdownText');
+    const unmuteBtn = document.getElementById('pkAcademyAdUnmuteBtn');
+    const skipBtn = document.getElementById('adSkipBtn');
 
-    adStartedAtMs = performance.now();
+    if (timelineProgress) timelineProgress.style.width = '0%';
+    if (timeDisplay) timeDisplay.textContent = `00:00 / ${formatAdTime(AD_DURATION_SEC)}`;
+    if (countdownEl) countdownEl.innerHTML = `O vídeo continua em <strong>${AD_DURATION_SEC}s</strong>`;
+    if (unmuteBtn) unmuteBtn.style.display = 'none';
+    if (skipBtn) {
+        skipBtn.classList.remove('visible');
+        skipBtn.style.display = 'none';
+    }
 
-    const renderTick = () => {
-        if (!adPlaying || adStep !== 'academy') return;
-        const elapsedSec = Math.min(AD_DURATION_SEC, (performance.now() - adStartedAtMs) / 1000);
-        const pct = Math.min(100, (elapsedSec / AD_DURATION_SEC) * 100);
+    let finished = false;
+    const endAcademyAd = () => {
+        if (finished || !adPlaying || adStep !== 'academy') return;
+        finished = true;
+        finishAdBreak();
+    };
+
+    const syncAcademyProgress = () => {
+        if (!adPlaying || adStep !== 'academy' || finished) return;
+        const dur = Number.isFinite(adVid.duration) && adVid.duration > 0 ? adVid.duration : AD_DURATION_SEC;
+        const cur = Number(adVid.currentTime || 0);
+        const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
 
         if (timelineProgress) {
             timelineProgress.style.width = `${pct.toFixed(2)}%`;
         }
-
-        const elapsedDisplay = Math.min(AD_DURATION_SEC, Math.floor(elapsedSec));
-        const remainingSec = Math.max(0, Math.ceil(AD_DURATION_SEC - elapsedSec));
-
         if (timeDisplay) {
-            timeDisplay.textContent = `${formatAdTime(elapsedDisplay)} / ${formatAdTime(AD_DURATION_SEC)}`;
+            timeDisplay.textContent = `${formatAdTime(cur)} / ${formatAdTime(dur)}`;
         }
         if (countdownEl) {
-            countdownEl.innerHTML = `O vídeo continua em <strong>${remainingSec}s</strong>`;
+            const rem = Math.max(0, Math.ceil(dur - cur));
+            countdownEl.innerHTML = `O vídeo continua em <strong>${rem}s</strong>`;
         }
-
-        const sceneNum = elapsedSec < 5 ? 1 : elapsedSec < 10 ? 2 : 3;
-        applyCommercialScene(adOverlay, sceneNum);
-
-        if (elapsedSec >= AD_DURATION_SEC) {
-            finishAdBreak();
-            return;
+        if (!academyAdCanSkip && cur >= AD_SKIP_AFTER_SEC) {
+            academyAdCanSkip = true;
+            if (skipBtn) {
+                skipBtn.classList.add('visible');
+                skipBtn.style.display = 'inline-flex';
+            }
         }
-        adRafId = requestAnimationFrame(renderTick);
     };
 
-    renderTick();
-    adIntervalId = setInterval(() => {
-        if (!adPlaying || adStep !== 'academy') return;
-        if ((performance.now() - adStartedAtMs) / 1000 >= AD_DURATION_SEC) {
-            finishAdBreak();
+    const onEnded = () => endAcademyAd();
+    const onError = () => endAcademyAd();
+    const onTimeUpdate = () => {
+        syncAcademyProgress();
+        if (adVid.currentTime > 0.25 && academyAdStallTimer) {
+            clearTimeout(academyAdStallTimer);
+            academyAdStallTimer = null;
         }
-    }, 200);
+    };
+    const onLoadedMeta = () => syncAcademyProgress();
+
+    adVid.addEventListener('ended', onEnded);
+    adVid.addEventListener('error', onError);
+    adVid.addEventListener('timeupdate', onTimeUpdate);
+    adVid.addEventListener('loadedmetadata', onLoadedMeta);
+    academyAdCleanupFns.push(() => {
+        adVid.removeEventListener('ended', onEnded);
+        adVid.removeEventListener('error', onError);
+        adVid.removeEventListener('timeupdate', onTimeUpdate);
+        adVid.removeEventListener('loadedmetadata', onLoadedMeta);
+    });
+
+    const tickProgress = () => {
+        if (!adPlaying || adStep !== 'academy' || finished) return;
+        syncAcademyProgress();
+        academyAdRafId = requestAnimationFrame(tickProgress);
+    };
+    tickProgress();
+
+    academyAdStallTimer = setTimeout(() => {
+        if (!finished && adPlaying && adStep === 'academy' && adVid.currentTime < 0.2) {
+            endAcademyAd();
+        }
+    }, ACADEMY_AD_STALL_TIMEOUT_MS);
+
+    academyAdMaxTimer = setTimeout(() => {
+        endAcademyAd();
+    }, ACADEMY_AD_MAX_TIMEOUT_MS);
+
+    if (adVid.getAttribute('src') !== ACADEMY_AD_VIDEO_URL) {
+        adVid.src = ACADEMY_AD_VIDEO_URL;
+        try {
+            adVid.load();
+        } catch (_) {}
+    } else {
+        try {
+            adVid.currentTime = 0;
+        } catch (_) {}
+    }
+
+    const mainVideo = getNativeVideoEl();
+    adVid.volume = mainVideo && Number.isFinite(mainVideo.volume) ? mainVideo.volume : 1;
+    adVid.muted = Boolean(mainVideo && mainVideo.muted);
+
+    const playPromise = adVid.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+            if (finished || !adPlaying || adStep !== 'academy') return;
+            adVid.muted = true;
+            if (unmuteBtn) unmuteBtn.style.display = 'inline-flex';
+            adVid.play().catch(() => {
+                endAcademyAd();
+            });
+        });
+    }
 }
 
 function finishAdBreak() {
     cleanupIptvAdVideo();
+    cleanupAcademyAdVideo();
     stopAdTimers();
     if (!adPlaying) return;
 
@@ -1043,6 +1186,12 @@ function bindOverlayAndInputGuards() {
             e.stopPropagation();
             trackCourseAdEvent('click');
             stopAdTimers();
+            const academyAdVid = getAcademyAdVideoEl();
+            if (academyAdVid) {
+                try {
+                    academyAdVid.pause();
+                } catch (_) {}
+            }
             const videoEl = getNativeVideoEl();
             if (videoEl) {
                 try {
@@ -1052,10 +1201,30 @@ function bindOverlayAndInputGuards() {
         });
     }
 
+    const skipBtn = document.getElementById('adSkipBtn');
+    if (skipBtn && skipBtn.dataset.pkBound !== '1') {
+        skipBtn.dataset.pkBound = '1';
+        skipBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (adPlaying && adStep === 'academy' && academyAdCanSkip) {
+                finishAdBreak();
+            }
+        });
+    }
+
     const iptvOverlay = document.getElementById('pkIptvVideoAdOverlay');
     if (iptvOverlay && iptvOverlay.dataset.pkBound !== '1') {
         iptvOverlay.dataset.pkBound = '1';
         iptvOverlay.addEventListener('click', (e) => {
+            e.stopPropagation();
+        });
+    }
+
+    const academyOverlay = document.getElementById('playerAdOverlay');
+    if (academyOverlay && academyOverlay.dataset.pkBound !== '1') {
+        academyOverlay.dataset.pkBound = '1';
+        academyOverlay.addEventListener('click', (e) => {
             e.stopPropagation();
         });
     }
@@ -1075,10 +1244,29 @@ function bindOverlayAndInputGuards() {
         });
     }
 
+    const academyUnmuteBtn = document.getElementById('pkAcademyAdUnmuteBtn');
+    if (academyUnmuteBtn && academyUnmuteBtn.dataset.pkBound !== '1') {
+        academyUnmuteBtn.dataset.pkBound = '1';
+        academyUnmuteBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const adVid = getAcademyAdVideoEl();
+            if (adVid) {
+                adVid.muted = false;
+                if (adVid.volume === 0) adVid.volume = 1;
+                adVid.play().catch(() => {});
+            }
+            academyUnmuteBtn.style.display = 'none';
+        });
+    }
+
     const blockInteractiveDuringAd = (e) => {
         if (!adPlaying) return;
         const target = e.target;
-        if (target && target.closest && target.closest('#adLearnBtn, #pkIptvAdUnmuteBtn')) {
+        if (
+            target &&
+            target.closest &&
+            target.closest('#adLearnBtn, #adSkipBtn, #pkIptvAdUnmuteBtn, #pkAcademyAdUnmuteBtn')
+        ) {
             return;
         }
         if (
@@ -1112,7 +1300,16 @@ function bindOverlayAndInputGuards() {
                 return;
             }
             if (e.key === 'Tab') return;
-            if (e.key === 'Enter' && active && (active.id === 'adLearnBtn' || active.id === 'pkIptvAdUnmuteBtn')) return;
+            if (
+                e.key === 'Enter' &&
+                active &&
+                (active.id === 'adLearnBtn' ||
+                    active.id === 'adSkipBtn' ||
+                    active.id === 'pkIptvAdUnmuteBtn' ||
+                    active.id === 'pkAcademyAdUnmuteBtn')
+            ) {
+                return;
+            }
             e.preventDefault();
             e.stopImmediatePropagation();
         },

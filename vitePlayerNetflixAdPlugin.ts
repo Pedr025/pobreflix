@@ -443,6 +443,38 @@ export function pkPlayerNetflixAdPlugin() {
             color: #e50914;
             font-size: 13px;
         }
+        .ad-skip-btn {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            min-height: 44px;
+            padding: 0 22px;
+            border-radius: 6px;
+            background: rgba(15, 17, 24, 0.86);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.42);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 14px;
+            font-weight: 800;
+            letter-spacing: -0.01em;
+            white-space: nowrap;
+            cursor: pointer;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58);
+            transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+        }
+        .ad-skip-btn:hover {
+            background: #ffffff;
+            color: #09090b;
+            border-color: #ffffff;
+            transform: translateY(-1px) scale(1.02);
+        }
+        .ad-skip-btn:focus-visible {
+            outline: 2px solid #ffffff;
+            outline-offset: 3px;
+        }
 
         /* Video-Style 15s Commercial Overlay (Netflix + Disney+ + PK Filmes) */
         .player-ad-overlay {
@@ -793,11 +825,20 @@ export function pkPlayerNetflixAdPlugin() {
         body.ad-playing.ad-step-iptv #adLearnBtn {
             display: none !important;
         }
+        body.ad-playing #adSkipBtn {
+            display: none !important;
+        }
+        body.ad-playing.ad-step-academy #adSkipBtn.visible {
+            display: inline-flex !important;
+        }
         body.ad-playing.ad-step-iptv #pkIptvVideoAdOverlay {
             display: flex !important;
         }
         body.ad-playing.ad-step-iptv #playerAdOverlay {
             display: none !important;
+        }
+        body.ad-playing.ad-step-academy #playerAdOverlay {
+            display: flex !important;
         }
         .pk-video-ad-overlay {
             position: absolute;
@@ -887,6 +928,8 @@ export function pkPlayerNetflixAdPlugin() {
             z-index: 60 !important;
         }
         body.ad-playing .controls-row {
+            display: flex !important;
+            flex-wrap: wrap !important;
             justify-content: flex-start !important;
             margin-bottom: 4px !important;
         }
@@ -936,7 +979,7 @@ export function pkPlayerNetflixAdPlugin() {
             .pk-ad-desc { font-size: 18px; }
             .pk-ad-specs li { font-size: 16px; }
             .pk-ad-reel { max-width: 600px; }
-            .ad-learn-btn { min-height: 50px; padding: 0 30px; font-size: 15px; }
+            .ad-learn-btn, .ad-skip-btn { min-height: 50px; padding: 0 30px; font-size: 15px; }
         }
         @media (max-width: 960px) {
             .pk-ad-stage {
@@ -969,7 +1012,7 @@ export function pkPlayerNetflixAdPlugin() {
             }
             .pk-ad-specs li { font-size: 12.5px; }
             .pk-ad-price-now { font-size: 26px; }
-            .ad-learn-btn { min-height: 44px; padding: 0 20px; font-size: 13.5px; }
+            .ad-learn-btn, .ad-skip-btn { min-height: 44px; padding: 0 20px; font-size: 13.5px; }
         }
         @media (max-height: 500px) {
             .pk-ad-topbar { padding: 12px 24px 0; }
@@ -1011,87 +1054,32 @@ export function pkPlayerNetflixAdPlugin() {
                 </button>
             </div>`;
 
-  const adOverlayHtml = `<!-- PK ACADEMY 15s COMMERCIAL AD OVERLAY (ANÚNCIO 2 DE 2) -->
-            <div id="playerAdOverlay" class="player-ad-overlay" data-ad-scene="1" role="dialog" aria-label="Anúncio PK Academy">
-                <div class="pk-ad-cinema-layer" aria-hidden="true">
-                    <img src="/assets/course_cinema_banner.jpg" alt="" class="pk-ad-bg-img" referrerpolicy="no-referrer">
-                    <div class="pk-ad-light-sweep"></div>
-                    <div class="pk-ad-scrim"></div>
-                </div>
-
+  const adOverlayHtml = `<!-- PK ACADEMY VIDEO COMMERCIAL OVERLAY (ANÚNCIO 2 DE 2) -->
+            <div id="playerAdOverlay" class="pk-video-ad-overlay" role="dialog" aria-label="Anúncio PK Academy">
+                <video id="pkAcademyAdVideo" class="pk-video-ad-el" playsinline webkit-playsinline x5-playsinline preload="auto" referrerpolicy="no-referrer"></video>
+                <div class="pk-video-ad-top-scrim" aria-hidden="true"></div>
+                <div class="pk-video-ad-bottom-scrim" aria-hidden="true"></div>
                 <div class="pk-ad-topbar">
                     <div class="pk-ad-brand">
                         <span class="pk-ad-brand-box">PK FILMES</span>
                         <span class="pk-ad-brand-sub">Anúncio 2 de 2 · Academy</span>
                     </div>
-                    <div class="pk-ad-countdown" id="pkAdCountdownText">O vídeo continua em <strong>15s</strong></div>
+                    <div class="pk-ad-countdown" id="pkAdCountdownText">O vídeo continua em <strong>34s</strong></div>
                 </div>
-
-                <div class="pk-ad-stage">
-                    <div class="pk-ad-scenes">
-                        <div class="pk-ad-scene pk-ad-scene-1">
-                            <div class="pk-ad-eyebrow">
-                                <span class="pk-ad-eyebrow-bar" aria-hidden="true"></span>
-                                <span>PK Academy · Treinamento Completo</span>
-                            </div>
-                            <h2 class="pk-ad-title">Crie um site igual este, só com um celular ou pc com IA grátis</h2>
-                            <p class="pk-ad-desc">
-                                Aprenda do zero a montar, personalizar e colocar no ar sua própria plataforma de streaming profissional, mesmo sem saber programar.
-                            </p>
-                        </div>
-
-                        <div class="pk-ad-scene pk-ad-scene-2">
-                            <div class="pk-ad-eyebrow">
-                                <span class="pk-ad-eyebrow-bar" aria-hidden="true"></span>
-                                <span>Estrutura Completa de Cinema</span>
-                            </div>
-                            <h2 class="pk-ad-title">Tudo pronto para lançar seu próprio streaming</h2>
-                            <ul class="pk-ad-specs">
-                                <li><i class="fas fa-headset" aria-hidden="true"></i><span>Suporte 24 horas</span></li>
-                                <li><i class="fas fa-shield-alt" aria-hidden="true"></i><span>7 dias para pedir reembolso</span></li>
-                                <li><i class="fas fa-film" aria-hidden="true"></i><span>+ de 1000 filmes e séries</span></li>
-                                <li><i class="fas fa-users" aria-hidden="true"></i><span>Watch party e muito mais</span></li>
-                            </ul>
-                        </div>
-
-                        <div class="pk-ad-scene pk-ad-scene-3">
-                            <div class="pk-ad-eyebrow">
-                                <span class="pk-ad-eyebrow-bar" aria-hidden="true"></span>
-                                <span>Condição Especial · Acesso Imediato</span>
-                            </div>
-                            <h2 class="pk-ad-title">Comece hoje pelo seu celular ou computador</h2>
-                            <div class="pk-ad-offer">
-                                <span class="pk-ad-price-old">De R$ 130</span>
-                                <span class="pk-ad-price-now">por R$ 50</span>
-                                <span class="pk-ad-sep" aria-hidden="true">·</span>
-                                <span class="pk-ad-offer-note">Garantia de 7 dias · IA grátis</span>
-                            </div>
-                            <div class="pk-ad-cta-cue">
-                                <i class="fas fa-arrow-down" aria-hidden="true"></i>
-                                <span>Toque em Quero Aprender abaixo para garantir sua vaga</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="pk-ad-reel" aria-hidden="true">
-                        <img src="/assets/course_cinema_banner.jpg" alt="" class="pk-ad-reel-media" referrerpolicy="no-referrer">
-                        <div class="pk-ad-reel-scrim"></div>
-                        <div class="pk-ad-reel-top">
-                            <span>PK FILMES STUDIO</span>
-                            <span id="pkAdReelStep">01 / 03</span>
-                        </div>
-                        <div class="pk-ad-reel-caption">
-                            <span class="pk-ad-reel-kicker" id="pkAdReelKicker">Celular ou PC · IA Grátis</span>
-                            <div class="pk-ad-reel-headline" id="pkAdReelHeadline">Plataforma estilo Netflix & Disney+ pronta em minutos</div>
-                        </div>
-                    </div>
-                </div>
+                <button type="button" id="pkAcademyAdUnmuteBtn" class="pk-video-ad-unmute-btn">
+                    <i class="fas fa-volume-mute" aria-hidden="true"></i>
+                    <span>Ativar som</span>
+                </button>
             </div>`;
 
   const adLearnBtnHtml = `<a href="curso.html?src=player_ad" class="ad-learn-btn" id="adLearnBtn">
                             <span>Quero Aprender</span>
                             <i class="fas fa-arrow-right" aria-hidden="true"></i>
-                        </a>`;
+                        </a>
+                        <button type="button" class="ad-skip-btn" id="adSkipBtn">
+                            <span>Pular anúncio</span>
+                            <i class="fas fa-forward-step" aria-hidden="true"></i>
+                        </button>`;
 
   const episodesGalleryHtml = `<div class="episodes-gallery-wrap" id="episodesGalleryWrap">
                                 <button type="button" class="control-icon episodes-gallery-btn" id="episodesGalleryBtn" title="Episódios" aria-label="Episódios da temporada" aria-expanded="false">
