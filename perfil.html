@@ -588,6 +588,21 @@
         .pk-border-tile:hover { transform: scale(1.04); border-color: rgba(255, 255, 255, 0.35); }
         .pk-border-tile.selected { border-color: #f5b50a; box-shadow: 0 0 0 2px rgba(245, 181, 10, 0.3); }
 
+        .pk-cover-tile {
+            position: relative;
+            aspect-ratio: 16 / 9;
+            border-radius: 10px;
+            background: #16161c;
+            border: 2px solid rgba(255, 255, 255, 0.08);
+            cursor: pointer;
+            overflow: hidden;
+            padding: 0;
+            transition: transform 0.15s ease, border-color 0.15s ease;
+        }
+        .pk-cover-tile:hover { transform: scale(1.04); border-color: rgba(255, 255, 255, 0.35); }
+        .pk-cover-tile.selected { border-color: #f5b50a; box-shadow: 0 0 0 2px rgba(245, 181, 10, 0.3); }
+        .pk-cover-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
         .pk-toast {
             pointer-events: auto;
             background: rgba(18, 18, 22, 0.96);
@@ -928,15 +943,6 @@
                             <textarea id="editBio" rows="3" maxlength="300" class="pk-input resize-none" placeholder="Conte seus filmes e séries favoritos..."></textarea>
                         </div>
 
-                        <div class="space-y-2">
-                            <label for="editBackgroundUrl" class="block text-xs font-bold uppercase tracking-wider text-zinc-400">Imagem de Capa (URL HTTPS)</label>
-                            <input id="editBackgroundUrl" type="url" maxlength="500" class="pk-input" placeholder="https://... (opcional)">
-                            <div class="flex flex-wrap gap-2 pt-1" id="coverPresetsRow">
-                                <button type="button" class="cover-preset-btn text-[11px] px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-white/10" data-cover="">Padrão Escuro</button>
-                                <button type="button" class="cover-preset-btn text-[11px] px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-white/10" data-cover="/assets/course_cinema_banner.jpg">Cinema VIP</button>
-                            </div>
-                        </div>
-
                         <div class="pt-2 flex items-center gap-3">
                             <button type="submit" id="saveProfileBtn" class="pk-btn-primary flex-1">
                                 <i class="fas fa-save"></i> Salvar Alterações
@@ -950,19 +956,29 @@
                     <!-- Right: Avatar & Animated Borders Picker -->
                     <div class="lg:col-span-7 pk-surface p-5 sm:p-6 space-y-5">
                         <!-- Live Preview Strip -->
-                        <div class="pk-card p-4 flex items-center gap-4">
-                            <div class="relative w-16 h-16 shrink-0">
+                        <div id="editPreviewCover" class="pk-card p-4 flex items-center gap-4 relative overflow-hidden bg-cover bg-center">
+                            <div class="pk-hero-scrim pointer-events-none"></div>
+                            <div class="relative z-10 w-16 h-16 shrink-0">
                                 <img id="editPreviewAvatar" src="" alt="Preview" class="w-full h-full rounded-full object-cover bg-zinc-800 border border-white/15">
                                 <img id="editPreviewBorder" src="" alt="" class="absolute -inset-[12%] w-[124%] h-[124%] object-contain pointer-events-none hidden">
                             </div>
-                            <div class="min-w-0 flex-1">
+                            <div class="relative z-10 min-w-0 flex-1">
                                 <div class="text-xs font-bold uppercase tracking-wider text-amber-400">Pré-visualização</div>
                                 <div id="editPreviewName" class="text-base font-bold text-white truncate">Usuário PK</div>
                                 <div id="editPreviewBorderLabel" class="text-xs text-zinc-400 truncate">Sem borda animada</div>
                             </div>
-                            <a id="editVipUpsellBtn" href="/vip.html" class="pk-btn-vip text-xs py-1.5 px-3 min-h-[34px] hidden">
+                            <a id="editVipUpsellBtn" href="/vip.html" class="relative z-10 pk-btn-vip text-xs py-1.5 px-3 min-h-[34px] hidden">
                                 <i class="fas fa-crown"></i> Liberar VIP
                             </a>
+                        </div>
+
+                        <!-- Covers Picker -->
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-sm font-bold text-white">Capas Animadas</h3>
+                                <span class="text-xs text-zinc-400">19 capas grátis</span>
+                            </div>
+                            <div id="coversPickerGrid" class="grid grid-cols-3 sm:grid-cols-4 gap-2.5 max-h-52 overflow-y-auto pr-1"></div>
                         </div>
 
                         <!-- Borders Picker -->
@@ -1383,6 +1399,28 @@
 
         const SLUG_UID_MAP_KEY = 'pk_profile_slug_uid_map';
         const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        const DEFAULT_PROFILE_COVER_URL = 'https://i.pinimg.com/originals/c0/e7/4c/c0e74c1e2e69e6cd6218a014e824a30b.gif';
+        const PROFILE_COVERS = [
+            { label: 'Capa Padrão', url: DEFAULT_PROFILE_COVER_URL, isDefault: true },
+            { label: 'Luffy Tempestade', url: 'https://wallpapers-clan.com/wp-content/uploads/2025/08/luffy-one-piece-lightning-storm-animated-gif-wallpaper-preview.gif' },
+            { label: 'Capa Animada 1', url: 'https://i.pinimg.com/originals/e9/e0/7c/e9e07cd1308b531c59510f3dad4263aa.gif' },
+            { label: 'Capa Animada 2', url: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT9H-cA7mJDAO526MG3IxkOp9BEuPup-S8BStwm_7cFZA&s=10' },
+            { label: 'The Witcher Geralt', url: 'https://wallpapers-clan.com/wp-content/uploads/2025/09/witcher-geralt-aesthetic-gif-pc-wallpaper-preview.gif' },
+            { label: 'Capa Animada 3', url: 'https://images.steamusercontent.com/ugc/1792974219414477852/F9307BFA70E7ED4D2F6DAB56228A68B1883B29C3/?imw=637&imh=358&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=true' },
+            { label: 'Capa Animada 4', url: 'https://giffiles.alphacoders.com/350/35060.gif' },
+            { label: 'Homem de Ferro', url: 'https://wallpapers-clan.com/wp-content/uploads/2025/10/marvel-iron-man-tony-stark-underwater-gif-desktop-wallpaper-preview.gif' },
+            { label: 'Miles Morales', url: 'https://wallpapers-clan.com/wp-content/uploads/2024/08/marvel-miles-morales-dark-gif-desktop-wallpaper-preview.gif' },
+            { label: 'Capa Animada 5', url: 'https://i.redd.it/bjicmxm3l36h1.gif' },
+            { label: 'Homem-Aranha Lua Cheia', url: 'https://wallpapers-clan.com/wp-content/uploads/2024/04/spider-man-full-moon-fog-dark-gif-preview-desktop-wallpaper.gif' },
+            { label: 'Capa Animada 6', url: 'https://i.pinimg.com/originals/79/0c/ff/790cff6682847b53e80d1b20718997b2.gif' },
+            { label: 'Capa Animada 7', url: 'https://i.pinimg.com/originals/99/ac/56/99ac56778a77088b008481ebbed0cb97.gif' },
+            { label: 'Capa Animada 8', url: 'https://i.redd.it/bpxxqqvps4h91.gif' },
+            { label: 'Capa Animada 9', url: 'https://i.pinimg.com/originals/47/6d/9f/476d9f1fc9bbe0955cb36c507dac9495.gif' },
+            { label: 'Capa Animada 10', url: 'https://i.pinimg.com/originals/75/3e/37/753e37e75bcac37823db08388bc8e5b6.gif' },
+            { label: 'Capa Animada 11', url: 'https://i.pinimg.com/originals/24/5d/e0/245de0f6762408d17b51f333f9a74c57.gif' },
+            { label: 'Capa Animada 12', url: 'https://wallpaperaccess.com/full/3882513.gif' },
+            { label: 'Capa Animada 13', url: 'https://mir-s3-cdn-cf.behance.net/project_modules/hd/18c61d121563959.60c9cc960586d.gif' }
+        ];
 
         let currentUser = null;
         let currentSession = null;
@@ -1399,7 +1437,7 @@
             bio: '',
             photo_url: '',
             border_url: '',
-            background_url: ''
+            background_url: DEFAULT_PROFILE_COVER_URL
         };
 
         // ==================== SANITIZATION & UI HELPERS ====================
@@ -1712,7 +1750,7 @@
 
             // Cover background
             const coverEl = document.getElementById('heroCoverEl');
-            const safeBg = safeCssUrl(p.background_url);
+            const safeBg = safeCssUrl(p.background_url || DEFAULT_PROFILE_COVER_URL);
             if (safeBg) {
                 coverEl.style.backgroundImage = `url("${safeBg}")`;
             } else {
@@ -2089,15 +2127,15 @@
                 bio: p.bio || '',
                 photo_url: p.photo_url || '',
                 border_url: p.border_url || '',
-                background_url: p.background_url || ''
+                background_url: p.background_url || DEFAULT_PROFILE_COVER_URL
             };
 
             document.getElementById('editDisplayName').value = editDraft.display_name;
             document.getElementById('editUsername').value = editDraft.username;
             document.getElementById('editBio').value = editDraft.bio;
-            document.getElementById('editBackgroundUrl').value = editDraft.background_url;
             updateBioCounter();
             updateEditPreview();
+            renderCoversPicker();
             renderBordersPicker();
             renderAvatarCategories();
             renderAvatarsGrid();
@@ -2112,6 +2150,12 @@
         function updateEditPreview() {
             const isVip = Boolean(viewedProfile?.vip || viewedProfile?.vip_duo || ownProfile?.premium);
             document.getElementById('editVipUpsellBtn')?.classList.toggle('hidden', isVip);
+
+            const previewCoverEl = document.getElementById('editPreviewCover');
+            if (previewCoverEl) {
+                const safePreviewBg = safeCssUrl(editDraft.background_url || DEFAULT_PROFILE_COVER_URL);
+                previewCoverEl.style.backgroundImage = safePreviewBg ? `url("${safePreviewBg}")` : '';
+            }
 
             const avatarEl = document.getElementById('editPreviewAvatar');
             const safePhoto = safeHttpUrl(editDraft.photo_url) || getFallbackAvatar(editDraft.display_name || 'PK');
@@ -2132,6 +2176,30 @@
             document.getElementById('editPreviewBorderLabel').textContent = foundBorder
                 ? foundBorder.label
                 : (editDraft.border_url ? 'Borda personalizada' : 'Sem borda animada');
+        }
+
+        function renderCoversPicker() {
+            const grid = document.getElementById('coversPickerGrid');
+            if (!grid) return;
+            const currentCover = editDraft.background_url || DEFAULT_PROFILE_COVER_URL;
+
+            grid.innerHTML = PROFILE_COVERS.map((c) => {
+                const selected = currentCover === c.url;
+                return `
+                    <button type="button" class="pk-cover-tile ${selected ? 'selected' : ''}" data-cover-url="${escapeHtml(c.url)}" title="${escapeHtml(c.label)}">
+                        <img src="${escapeHtml(c.url)}" alt="${escapeHtml(c.label)}" loading="lazy">
+                        ${c.isDefault ? `<span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold text-zinc-200 border border-white/15">Padrão</span>` : ''}
+                    </button>
+                `;
+            }).join('');
+
+            grid.querySelectorAll('.pk-cover-tile').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    editDraft.background_url = btn.dataset.coverUrl || DEFAULT_PROFILE_COVER_URL;
+                    updateEditPreview();
+                    renderCoversPicker();
+                });
+            });
         }
 
         function renderBordersPicker() {
@@ -2262,22 +2330,10 @@
             editDraft.bio = e.target.value;
             updateBioCounter();
         });
-        document.getElementById('editBackgroundUrl')?.addEventListener('input', (e) => {
-            editDraft.background_url = e.target.value;
-        });
         document.getElementById('avatarSearchInput')?.addEventListener('input', renderAvatarsGrid);
         document.getElementById('resetEditBtn')?.addEventListener('click', () => {
             initEditTab();
             showToast('Alterações descartadas.', 'info');
-        });
-
-        document.getElementById('coverPresetsRow')?.addEventListener('click', (e) => {
-            const btn = e.target.closest('.cover-preset-btn');
-            if (!btn) return;
-            const rel = btn.dataset.cover || '';
-            const full = rel ? (window.location.origin + rel) : '';
-            document.getElementById('editBackgroundUrl').value = full;
-            editDraft.background_url = full;
         });
 
         document.getElementById('editProfileForm')?.addEventListener('submit', async (e) => {
@@ -2295,11 +2351,8 @@
             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando...';
 
             try {
-                const bgInput = document.getElementById('editBackgroundUrl').value.trim();
-                const cleanBg = bgInput ? safeHttpUrl(bgInput) : '';
-                if (bgInput && !cleanBg) {
-                    throw new Error('A URL da capa precisa ser um endereço http:// ou https:// válido.');
-                }
+                const rawBg = String(editDraft.background_url || DEFAULT_PROFILE_COVER_URL).trim();
+                const cleanBg = rawBg ? safeHttpUrl(rawBg) : DEFAULT_PROFILE_COVER_URL;
 
                 const cleanUsername = document.getElementById('editUsername').value
                     .trim()
@@ -2342,7 +2395,7 @@
                         id: currentUser.id,
                         displayName: updated.display_name,
                         photoURL: updated.photo_url,
-                        background_url: updated.background_url || ''
+                        background_url: updated.background_url || DEFAULT_PROFILE_COVER_URL
                     }));
                 } catch (_) {}
 
