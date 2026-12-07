@@ -1,15 +1,14 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {pkCourseBannerPlugin} from './viteCourseBannerPlugin';
-import {pkCatalogIptvBannerPlugin} from './viteCatalogIptvBannerPlugin';
 import {pkPlayerMp4FixPlugin} from './vitePlayerMp4FixPlugin';
 import {pkPlayerNetflixAdPlugin} from './vitePlayerNetflixAdPlugin';
 import {pkPkPartyEnhancementsPlugin} from './vitePkPartyEnhancementsPlugin';
 import {pkIptvCatalogPlugin} from './viteIptvCatalogPlugin';
-import {pkIptvContentGatePlugin} from './viteIptvContentGatePlugin';
 
 // Automatically include all .html files in root directory (excluding dynamic/blocked server routes)
 const getHtmlInputs = () => {
@@ -198,7 +197,7 @@ function pkShimmerGatePlugin() {
                     var _iptvKeys = [];
                     for (var _ik = 0; _ik < localStorage.length; _ik++) {
                         var _kName = localStorage.key(_ik);
-                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0 || _kName.indexOf('pk_vip_status_') === 0)) {
+                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0)) {
                             _iptvKeys.push(_kName);
                         }
                     }
@@ -1165,9 +1164,50 @@ function pkRemoveNatalSpotlightPlugin() {
   };
 }
 
+function pkEnsureReplacedIndexPlugin() {
+  const OLD_INDEX_SHA256 = '38284254c6a1156e93d6705c81cf9fdcb6582d5814cf5a3679c4db0b24c6c201';
+  const snapshotPath = path.resolve(__dirname, 'scripts/index.snapshot.html');
+  const fallbackSourcePath = path.resolve(__dirname, 'public/assets/aistudio/Paste_December_07__2026_-_8_01PM_0d6970b8');
+  const getSourcePath = () => (fs.existsSync(snapshotPath) ? snapshotPath : fallbackSourcePath);
+  const indexPath = path.resolve(__dirname, 'index.html');
+  const syncIfReverted = () => {
+    try {
+      const sourcePath = getSourcePath();
+      if (!fs.existsSync(sourcePath) || !fs.existsSync(indexPath)) return;
+      const cur = fs.readFileSync(indexPath, 'utf8').replace(/\r\n/g, '\n');
+      const curHash = crypto.createHash('sha256').update(cur).digest('hex');
+      if (curHash === OLD_INDEX_SHA256) {
+        fs.writeFileSync(indexPath, fs.readFileSync(sourcePath, 'utf8'), 'utf8');
+      }
+    } catch {}
+  };
+  syncIfReverted();
+  return {
+    name: 'pk-ensure-replaced-index',
+    transformIndexHtml: {
+      order: 'pre' as const,
+      handler(html: string, ctx: { filename?: string; path?: string }) {
+        const rawBase = path.basename(ctx?.filename || ctx?.path || '');
+        const pageName = (rawBase && rawBase !== '/' ? rawBase : 'index.html').toLowerCase();
+        if (pageName !== 'index.html') return html;
+        const hash = crypto.createHash('sha256').update(html.replace(/\r\n/g, '\n')).digest('hex');
+        const sourcePath = getSourcePath();
+        if (hash === OLD_INDEX_SHA256 && fs.existsSync(sourcePath)) {
+          const nextHtml = fs.readFileSync(sourcePath, 'utf8');
+          try {
+            fs.writeFileSync(indexPath, nextHtml, 'utf8');
+          } catch {}
+          return nextHtml;
+        }
+        return html;
+      },
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [pkIptvCatalogPlugin(), pkIptvContentGatePlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkCatalogIptvBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
+    plugins: [pkEnsureReplacedIndexPlugin(), pkIptvCatalogPlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

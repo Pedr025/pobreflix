@@ -33,39 +33,6 @@ function ffSafeUrl(raw) {
   return /^https?:\/\//i.test(s) || /^\/(?!\/)/.test(s) ? s : '';
 }
 
-function slugifyProfileName(displayName, username, uid) {
-  const baseRaw = (username && String(username).trim()) || (displayName && String(displayName).trim()) || '';
-  const cleaned = baseRaw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/^@+/, '')
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (cleaned) return cleaned;
-  return uid ? String(uid) : 'usuario';
-}
-
-function rememberSlugMapping(slug, uid) {
-  if (!slug || !uid) return;
-  try {
-    const raw = localStorage.getItem('pk_profile_slug_uid_map');
-    const map = raw ? JSON.parse(raw) : {};
-    map[slug] = uid;
-    const keys = Object.keys(map);
-    if (keys.length > 250) {
-      keys.slice(0, keys.length - 250).forEach((k) => delete map[k]);
-    }
-    localStorage.setItem('pk_profile_slug_uid_map', JSON.stringify(map));
-  } catch (_) {}
-}
-
-function buildProfileSlugUrl(uid, displayName, username) {
-  const slug = slugifyProfileName(displayName, username, uid);
-  rememberSlugMapping(slug, uid);
-  return `/profile/${encodeURIComponent(slug)}`;
-}
-
 function ffEscapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -78,6 +45,37 @@ function ffEscapeHtml(str) {
 function isTruthishFlag(val) {
   return val === true || val === 1 || val === 'true' || val === 't' || val === '1';
 }
+
+const SLUG_UID_MAP_KEY = 'pk_profile_slug_uid_map';
+
+function slugifyProfileName(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function buildMemberProfileUrl(u) {
+  if (!u) return '/perfil.html';
+  const slug = slugifyProfileName(u.username || u.displayName || u.uid);
+  try {
+    const rawMap = localStorage.getItem(SLUG_UID_MAP_KEY);
+    const map = rawMap ? JSON.parse(rawMap) : {};
+    if (slug && u.uid) {
+      map[slug] = u.uid;
+      localStorage.setItem(SLUG_UID_MAP_KEY, JSON.stringify(map));
+    }
+  } catch (_) {}
+  return `/profile/${encodeURIComponent(slug || u.uid)}`;
+}
+
+window.openFindFriendProfile = function (uid) {
+  const user = findFriendsUsers.find((u) => u.uid === uid);
+  if (!user) return;
+  window.location.href = buildMemberProfileUrl(user);
+};
 
 function shuffleArray(arr) {
   const copy = [...arr];
@@ -289,9 +287,6 @@ async function resolveTrailerForLiveTitle(rawTitle) {
 }
 
 function hydrateLiveTrailers(usersToHydrate) {
-  const isLowEnd =
-    typeof document !== 'undefined' &&
-    document.documentElement.classList.contains('pk-low-end');
   const prefersReduced =
     typeof window !== 'undefined' &&
     window.matchMedia &&
@@ -309,7 +304,7 @@ function hydrateLiveTrailers(usersToHydrate) {
         coverEl.style.backgroundImage = `url('${encodeURI(backdropUrl)}')`;
       }
 
-      if (!trailerKey || prefersReduced || isLowEnd) return;
+      if (!trailerKey || prefersReduced) return;
 
       const wrap = coverEl.querySelector('.pk-friend-trailer-wrap');
       if (!wrap || wrap.dataset.trailerKey === trailerKey) return;
@@ -415,8 +410,8 @@ function renderFindFriendsRow() {
           ? 'Assine o PK VIP para ganhar destaque dourado na comunidade e salas ilimitadas.'
           : 'Explore a página de Amigos para encontrar pessoas e assistir em grupo.';
     const secondaryAction = findFriendsFilter === 'vip'
-      ? '<a href="/vip" class="pk-friends-seeall"><i class="fas fa-crown" style="color:#f5b50a;" aria-hidden="true"></i><span>Conhecer VIP</span></a>'
-      : '<a href="/amigos" class="pk-friends-seeall">Explorar Amigos</a>';
+      ? '<a href="vip.html" class="pk-friends-seeall"><i class="fas fa-crown" style="color:#f5b50a;" aria-hidden="true"></i><span>Conhecer VIP</span></a>'
+      : '<a href="amigos.html" class="pk-friends-seeall">Explorar Amigos</a>';
     row.innerHTML = `
       <div class="pk-friends-empty">
         <div class="pk-friends-empty-copy">
@@ -482,9 +477,9 @@ function renderFindFriendsRow() {
             <div class="pk-friend-avatar-row">
               <div class="pk-friend-avatar-wrap">
                 <div class="pk-friend-avatar-inner">
-                  <img src="${ffEscapeHtml(u.photoURL)}" alt="${ffEscapeHtml(u.displayName)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${fallbackUrl}';">
+                  <img src="${ffEscapeHtml(u.photoURL)}" alt="${ffEscapeHtml(u.displayName)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${fallbackUrl}';">
                 </div>
-                ${u.border ? `<img src="${ffEscapeHtml(u.border)}" alt="" loading="lazy" decoding="async" class="pk-friend-avatar-border" referrerpolicy="no-referrer">` : ''}
+                ${u.border ? `<img src="${ffEscapeHtml(u.border)}" alt="" class="pk-friend-avatar-border" referrerpolicy="no-referrer">` : ''}
               </div>
               <span class="pk-friend-level-text">Nível ${u.level}</span>
             </div>
@@ -888,14 +883,14 @@ window.handleFindFriendCardAction = async function (uid) {
 
   const state = getFriendActionState(user);
   if (state.type === 'join_live' && state.roomCode) {
-    window.location.href = `/pkparty?room=${encodeURIComponent(state.roomCode)}`;
+    window.location.href = `pkparty.html?room=${encodeURIComponent(state.roomCode)}`;
     return;
   }
   if (state.type === 'watch_together') {
     if (typeof window.openWpModal === 'function') {
       window.openWpModal();
     } else {
-      window.location.href = '/pkparty';
+      window.location.href = 'pkparty.html';
     }
     return;
   }
@@ -920,17 +915,88 @@ window.handleFindFriendCardAction = async function (uid) {
   }
 
   try {
-    const { error } = await supabase
+    // 1. Check if already friends in DB
+    const { data: existingFriendship } = await supabase
+      .from('friendships')
+      .select('id')
+      .eq('user_id', currentUser.id)
+      .eq('friend_id', uid)
+      .maybeSingle();
+
+    if (existingFriendship) {
+      ffFriendIds.add(uid);
+      ffSentIds.delete(uid);
+      ffIncomingIds.delete(uid);
+      writeCommunityCache(currentUser.id);
+      renderFindFriendsRow();
+      if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
+      showFindFriendToast(`Você e ${user.displayName} já são amigos!`);
+      return;
+    }
+
+    // 2. Check if the target already sent an incoming pending request -> accept it!
+    const { data: incomingRow } = await supabase
       .from('friend_requests')
-      .upsert(
-        {
-          sender_id: currentUser.id,
-          recipient_id: uid,
-          status: 'pending'
-        },
-        { onConflict: 'sender_id,recipient_id' }
-      );
-    if (error) throw error;
+      .select('id, status')
+      .eq('sender_id', uid)
+      .eq('recipient_id', currentUser.id)
+      .eq('status', 'pending')
+      .maybeSingle();
+
+    if (incomingRow) {
+      const { error: accErr } = await supabase.rpc('accept_friend_request', { p_sender_id: uid });
+      if (accErr) throw accErr;
+      ffIncomingIds.delete(uid);
+      ffFriendIds.add(uid);
+      invalidatePendingFriendRequestsCache(currentUser.id);
+      writeCommunityCache(currentUser.id);
+      renderFindFriendsRow();
+      if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
+      showFindFriendToast(`Você e ${user.displayName} agora são amigos!`);
+      return;
+    }
+
+    // 3. Check if an outgoing row already exists (pending or stale non-pending).
+    // Note: RLS only grants SELECT/INSERT/DELETE on friend_requests (no UPDATE), so upsert() fails!
+    const { data: existingReq } = await supabase
+      .from('friend_requests')
+      .select('id, status')
+      .eq('sender_id', currentUser.id)
+      .eq('recipient_id', uid)
+      .maybeSingle();
+
+    if (existingReq) {
+      if (existingReq.status === 'pending') {
+        ffSentIds.add(uid);
+        writeCommunityCache(currentUser.id);
+        renderFindFriendsRow();
+        if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
+        showFindFriendToast(`Pedido de amizade para ${user.displayName} já foi enviado!`);
+        return;
+      }
+      await supabase.from('friend_requests').delete().eq('id', existingReq.id);
+    }
+
+    const { error: insertErr } = await supabase
+      .from('friend_requests')
+      .insert({
+        sender_id: currentUser.id,
+        recipient_id: uid,
+        status: 'pending'
+      });
+
+    if (insertErr) {
+      if (insertErr.code === '23505') {
+        ffSentIds.add(uid);
+        writeCommunityCache(currentUser.id);
+        renderFindFriendsRow();
+        if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
+        showFindFriendToast(`Pedido de amizade para ${user.displayName} já foi enviado!`);
+        return;
+      }
+      throw insertErr;
+    }
+
     ffSentIds.add(uid);
     writeCommunityCache(currentUser.id);
     renderFindFriendsRow();
@@ -940,15 +1006,6 @@ window.handleFindFriendCardAction = async function (uid) {
     console.warn('Erro ao enviar pedido de amizade:', err);
     showFindFriendToast('Não foi possível enviar o pedido de amizade.');
   }
-};
-
-window.openFindFriendProfile = function (uid) {
-  const user = findFriendsUsers.find((u) => u.uid === uid);
-  if (!user) {
-    if (uid) window.location.href = `/profile/${encodeURIComponent(uid)}`;
-    return;
-  }
-  window.location.href = buildProfileSlugUrl(user.uid, user.displayName, user.username);
 };
 
 window.openFindFriendPreview = function (uid) {
@@ -1092,6 +1149,11 @@ function bindUserSession(user) {
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'friend_requests', filter: `recipient_id=eq.${user.id}` },
+      onSocialChange
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'friend_requests', filter: `sender_id=eq.${user.id}` },
       onSocialChange
     )
     .on(

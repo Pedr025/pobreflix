@@ -194,6 +194,7 @@
                 <button onclick="switchTab('added')" id="tabAdded" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0">ADICIONADOS</button>
                 <button onclick="switchTab('friends')" id="tabFriends" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0">AMIZADES</button>
                 <button onclick="switchTab('course')" id="tabCourse" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0 flex items-center gap-1.5"><i class="fas fa-graduation-cap text-purple-400"></i> CURSO IA</button>
+                <button onclick="switchTab('notifications')" id="tabNotifications" class="px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0 flex items-center gap-1.5"><i class="fas fa-bell text-amber-400"></i> NOTIFICAÇÕES</button>
             </div>
             <button onclick="scrollTabs('right')" class="absolute right-0 top-0 bottom-0 z-10 px-2 bg-gradient-to-l from-[#060911] via-[#060911] to-transparent text-slate-400 hover:text-white transition-all flex items-center justify-center cursor-pointer">
                 <i class="fas fa-chevron-right"></i>
@@ -214,6 +215,59 @@
 
             <!-- Importador IPTV / M3U (Só aparece na tab IPTV) -->
             <div class="lg:col-span-7 space-y-6 hidden" id="iptvArea">
+                <!-- Perfil de Conteúdos IPTV -->
+                <div id="adminIptvProfileCard" class="card p-6 rounded-2xl shadow-2xl space-y-4 border border-cyan-500/25 bg-slate-900/70">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                        <div>
+                            <h2 class="text-sm font-bold text-white uppercase tracking-widest flex items-center gap-2">
+                                <i class="fas fa-id-card text-cyan-400"></i> Perfil de Conteúdos IPTV
+                            </h2>
+                            <p class="text-[11px] text-slate-400 mt-1">Defina o Usuário e Senha aplicados automaticamente aos links MP4/MKV/M3U8 IPTV adicionados ao catálogo.</p>
+                        </div>
+                        <span id="adminIptvStatusBadge" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 shrink-0">Não configurado</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="space-y-1">
+                            <label for="adminIptvUser" class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Usuário IPTV</label>
+                            <input type="text" id="adminIptvUser" autocomplete="off" placeholder="Usuário do IPTV" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:ring-1 focus:ring-cyan-500">
+                        </div>
+                        <div class="space-y-1">
+                            <label for="adminIptvPass" class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Senha IPTV</label>
+                            <div class="relative">
+                                <input type="password" id="adminIptvPass" autocomplete="off" placeholder="Senha do IPTV" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl pl-3 pr-9 py-2 text-xs font-mono text-white focus:outline-none focus:ring-1 focus:ring-cyan-500">
+                                <button type="button" id="toggleAdminIptvPassBtn" onclick="toggleAdminIptvPassVisibility()" title="Mostrar/Ocultar Senha" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs cursor-pointer">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="space-y-1">
+                            <label for="adminIptvHost" class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Host Opcional</label>
+                            <input type="text" id="adminIptvHost" autocomplete="off" placeholder="http://servidor.com (opcional)" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500">
+                        </div>
+                    </div>
+
+                    <label class="flex items-start gap-2.5 cursor-pointer select-none bg-slate-950/60 border border-slate-800 rounded-xl p-3 text-xs">
+                        <input type="checkbox" id="adminIptvAutoApply" checked class="mt-0.5 rounded bg-slate-800 border-slate-600 text-cyan-500 focus:ring-cyan-500">
+                        <span>
+                            <strong class="text-slate-200 block">Aplicar automaticamente nos links MP4/MKV/M3U8 IPTV</strong>
+                            <span class="text-[10px] text-slate-400">Reescreve usuário/senha nas importações M3U e no cadastro manual. No site, os títulos IPTV só aparecem após o usuário cadastrar o próprio IPTV em Meu Perfil.</span>
+                        </span>
+                    </label>
+
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" id="btnSaveAdminIptv" onclick="saveAdminIptvProfile()" class="bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold px-4 py-2 rounded-xl transition flex items-center gap-2 cursor-pointer">
+                            <i class="fas fa-save"></i> Salvar Perfil IPTV
+                        </button>
+                        <button type="button" onclick="applyAdminIptvToGithubCatalog()" class="bg-slate-800 hover:bg-slate-700 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold px-4 py-2 rounded-xl transition flex items-center gap-2 cursor-pointer">
+                            <i class="fas fa-sync-alt"></i> Aplicar nos Links IPTV do GitHub
+                        </button>
+                        <button type="button" onclick="clearAdminIptvProfile()" class="bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/30 text-rose-300 text-[11px] font-bold px-3.5 py-2 rounded-xl transition cursor-pointer">
+                            Limpar
+                        </button>
+                    </div>
+                </div>
+
                 <div class="card p-6 rounded-2xl shadow-2xl space-y-5 border border-emerald-500/20">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
                         <div>
@@ -690,6 +744,73 @@
                 </div>
             </div>
 
+            <!-- Notificações (Aviso / Lançamento) -->
+            <div class="lg:col-span-7 space-y-6 hidden" id="notificationsArea">
+                <div class="card p-5 rounded-2xl shadow-2xl space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                        <h2 class="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
+                            <i class="fas fa-bell text-amber-400"></i> Enviar Notificação
+                        </h2>
+                        <span class="text-[11px] text-slate-400">Aparece no sininho do topo para todos os usuários</span>
+                    </div>
+
+                    <form id="adminNotifForm" onsubmit="event.preventDefault(); window.sendAdminNotification();" class="space-y-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label for="adminNotifType" class="block text-[11px] font-bold text-slate-400 uppercase mb-1">Tipo</label>
+                                <select id="adminNotifType" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                                    <option value="aviso">Aviso</option>
+                                    <option value="lancamento">Lançamento</option>
+                                </select>
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label for="adminNotifTitle" class="block text-[11px] font-bold text-slate-400 uppercase mb-1">Título</label>
+                                <input type="text" id="adminNotifTitle" required maxlength="140" placeholder="Ex: Novo filme adicionado ou Manutenção programada" class="w-full bg-slate-900/70 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="adminNotifMessage" class="block text-[11px] font-bold text-slate-400 uppercase mb-1">Mensagem</label>
+                            <textarea id="adminNotifMessage" required rows="3" maxlength="500" placeholder="Escreva os detalhes do aviso ou lançamento..." class="w-full bg-slate-900/70 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label for="adminNotifLink" class="block text-[11px] font-bold text-slate-400 uppercase mb-1">Link (opcional)</label>
+                                <input type="text" id="adminNotifLink" maxlength="500" placeholder="Ex: detalhes.html?id=... ou catalogo.html" class="w-full bg-slate-900/70 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            </div>
+                            <div>
+                                <label for="adminNotifCover" class="block text-[11px] font-bold text-slate-400 uppercase mb-1">URL da Capa (opcional)</label>
+                                <input type="url" id="adminNotifCover" maxlength="500" placeholder="https://..." class="w-full bg-slate-900/70 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            </div>
+                        </div>
+
+                        <div class="flex justify-end pt-1">
+                            <button type="submit" id="adminNotifSubmitBtn" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs px-5 py-2.5 rounded-xl transition flex items-center gap-2 cursor-pointer">
+                                <i class="fas fa-paper-plane"></i> Enviar Notificação
+                            </button>
+                        </div>
+                    </form>
+
+                    <div class="space-y-3 pt-2 border-t border-slate-800">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                                <i class="fas fa-list text-amber-400"></i> Notificações Enviadas
+                            </h3>
+                            <div class="flex items-center gap-2">
+                                <span id="adminNotifCount" class="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full font-bold">0</span>
+                                <button type="button" onclick="window.loadAdminNotifications()" class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded-lg bg-slate-800/80 cursor-pointer" title="Atualizar">
+                                    <i class="fas fa-sync-alt"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div id="adminNotifList" class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                            <p class="text-xs text-slate-500 py-4 text-center">Carregando notificações...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Lateral / Config / Preview -->
             <div class="lg:col-span-5 space-y-6">
                 <!-- Config -->
@@ -754,7 +875,12 @@
 
                     <!-- Campo MP4 -->
                     <div class="mt-6 space-y-2">
-                        <label class="text-[10px] font-bold text-blue-400 uppercase tracking-widest">Link do Vídeo (.mp4)</label>
+                        <div class="flex items-center justify-between gap-2">
+                            <label class="text-[10px] font-bold text-blue-400 uppercase tracking-widest">Link do Vídeo (.mp4)</label>
+                            <button type="button" onclick="applyAdminIptvToManualField()" title="Substituir usuário/senha pelo Perfil IPTV salvo" class="text-[10px] font-bold text-cyan-300 hover:text-cyan-200 bg-cyan-950/50 hover:bg-cyan-900/60 border border-cyan-500/30 px-2.5 py-1 rounded-lg transition cursor-pointer">
+                                <i class="fas fa-key mr-1"></i> Aplicar IPTV
+                            </button>
+                        </div>
                         <input type="text" id="finalMp4" oninput="updateRaveCode()" placeholder="Cole o link direto .mp4 aqui" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-4 text-[10px] font-mono text-blue-300 focus:outline-none focus:ring-1 focus:ring-blue-500">
                     </div>
 
@@ -1712,8 +1838,14 @@
             document.getElementById('tabCourse').className = tab === 'course'
                 ? 'px-4 py-3.5 text-xs sm:text-sm font-bold tab-active shrink-0 flex items-center gap-1.5'
                 : 'px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0 flex items-center gap-1.5';
+            const tabNotifEl = document.getElementById('tabNotifications');
+            if (tabNotifEl) {
+                tabNotifEl.className = tab === 'notifications'
+                    ? 'px-4 py-3.5 text-xs sm:text-sm font-bold tab-active shrink-0 flex items-center gap-1.5'
+                    : 'px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0 flex items-center gap-1.5';
+            }
             
-            document.getElementById('searchArea').classList.toggle('hidden', tab === 'iptv' || tab === 'live' || tab === 'added' || tab === 'watchparty' || tab === 'messages' || tab === 'users' || tab === 'friends' || tab === 'course');
+            document.getElementById('searchArea').classList.toggle('hidden', tab === 'iptv' || tab === 'live' || tab === 'added' || tab === 'watchparty' || tab === 'messages' || tab === 'users' || tab === 'friends' || tab === 'course' || tab === 'notifications');
             const iptvAreaEl = document.getElementById('iptvArea');
             if (iptvAreaEl) iptvAreaEl.classList.toggle('hidden', tab !== 'iptv');
             document.getElementById('liveArea').classList.toggle('hidden', tab !== 'live');
@@ -1724,6 +1856,8 @@
             document.getElementById('usersArea').classList.toggle('hidden', tab !== 'users');
             document.getElementById('friendsArea').classList.toggle('hidden', tab !== 'friends');
             document.getElementById('courseArea').classList.toggle('hidden', tab !== 'course');
+            const notificationsAreaEl = document.getElementById('notificationsArea');
+            if (notificationsAreaEl) notificationsAreaEl.classList.toggle('hidden', tab !== 'notifications');
             
             document.getElementById('resultsList').innerHTML = '';
             document.getElementById('previewCard').classList.add('hidden');
@@ -1752,6 +1886,10 @@
             } else if (tab === 'course') {
                 if (typeof window.loadCourseStats === 'function') {
                     window.loadCourseStats();
+                }
+            } else if (tab === 'notifications') {
+                if (typeof window.loadAdminNotifications === 'function') {
+                    window.loadAdminNotifications();
                 }
             }
             if (tab !== 'course' && typeof window.teardownCourseRealtime === 'function') {
@@ -3325,14 +3463,49 @@ s.textContent = '▼';
             updateSubmitButtonText();
         }
 
+        function resolveAdminIptvManualUrl(rawUrl, forceEvenIfDisabled = false) {
+            const clean = String(rawUrl || '').trim();
+            if (!clean) return clean;
+            const bridge = window.__pkAdminIptv;
+            if (!bridge || !bridge.isIptvUrl || !bridge.isIptvUrl(clean)) return clean;
+            const autoChk = document.getElementById('adminIptvAutoApply');
+            if (!forceEvenIfDisabled && autoChk && !autoChk.checked) return clean;
+            const cfg = (bridge.getActiveConfig && bridge.getActiveConfig()) || (forceEvenIfDisabled && bridge.readFormInput ? bridge.readFormInput() : null);
+            if (!cfg || !bridge.applyToUrl) return clean;
+            return bridge.applyToUrl(clean, cfg);
+        }
+
+        function applyAdminIptvToManualField() {
+            const mp4El = document.getElementById('finalMp4');
+            if (!mp4El) return;
+            const currentVal = mp4El.value.trim();
+            if (!currentVal) {
+                if (typeof window.adminToast === 'function') window.adminToast('Cole um link IPTV no campo MP4 primeiro.', 'warning');
+                return;
+            }
+            const bridge = window.__pkAdminIptv;
+            if (!bridge || !bridge.isIptvUrl || !bridge.isIptvUrl(currentVal)) {
+                if (typeof window.adminToast === 'function') window.adminToast('Este link não parece ser um link IPTV (/movie/, /series/, /live/).', 'info');
+                return;
+            }
+            const cfg = (bridge.getActiveConfig && bridge.getActiveConfig()) || (bridge.readFormInput ? bridge.readFormInput() : null);
+            if (!cfg) {
+                if (typeof window.adminToast === 'function') window.adminToast('Configure o Usuário e Senha na aba IPTV -> Perfil de Conteúdos IPTV primeiro.', 'warning');
+                return;
+            }
+            const updated = bridge.applyToUrl(currentVal, cfg);
+            mp4El.value = updated;
+            updateRaveCode();
+            if (typeof window.adminToast === 'function') window.adminToast('Credenciais do Perfil IPTV aplicadas ao link!', 'success');
+        }
+
         async function submitToGithub() {
             const { token, repo, path } = readGithubConfig(true);
 
-            const mp4 = document.getElementById('finalMp4').value.trim();
+            let mp4 = document.getElementById('finalMp4').value.trim();
             const manualName = document.getElementById('manualName').value.trim();
             const manualCapa = document.getElementById('manualCapa').value.trim();
             const manualCategoria = document.getElementById('manualCategoria').value.trim();
-            const rave = document.getElementById('raveCode').value;
 
             if (!token || !repo || !path) {
                 openGithubConfigPanel(true);
@@ -3349,6 +3522,15 @@ s.textContent = '▼';
                 document.getElementById('closeModalBtn').classList.remove('hidden');
                 return;
             }
+
+            const rewrittenManual = resolveAdminIptvManualUrl(mp4, false);
+            if (rewrittenManual && rewrittenManual !== mp4) {
+                mp4 = rewrittenManual;
+                const mp4El = document.getElementById('finalMp4');
+                if (mp4El) mp4El.value = mp4;
+                updateRaveCode();
+            }
+            const rave = document.getElementById('raveCode').value;
 
             // Montar ID final
             let finalId = selectedItem.id;
@@ -4989,6 +5171,15 @@ s.textContent = '▼';
                 result = parseIptvM3uText(rawText, skipLiveTs);
             }
 
+            if (Array.isArray(result.entries) && result.entries.length > 0) {
+                for (let ei = 0; ei < result.entries.length; ei++) {
+                    const ent = result.entries[ei];
+                    if (ent && ent.player) {
+                        ent.player = resolveAdminIptvManualUrl(ent.player, false);
+                    }
+                }
+            }
+
             parsedIptvEntries = result.entries;
             parsedIptvSkippedCount = result.skippedCount;
             iptvSourceDirty = false;
@@ -5539,6 +5730,23 @@ s.textContent = '▼';
             if (seriesOnly) {
                 const ignoredMovies = allParsedEntries.length - parsedEntries.length;
                 appendIptvLiveLog(`📺 Modo Séries ativado (igual campo Séries): ${parsedEntries.length.toLocaleString('pt-BR')} episódios detectados (${ignoredMovies.toLocaleString('pt-BR')} filmes pulados).`, 'info');
+            }
+
+            if (Array.isArray(parsedEntries) && parsedEntries.length > 0) {
+                let appliedCount = 0;
+                for (let pi = 0; pi < parsedEntries.length; pi++) {
+                    const ent = parsedEntries[pi];
+                    if (ent && ent.player) {
+                        const updated = resolveAdminIptvManualUrl(ent.player, false);
+                        if (updated && updated !== ent.player) {
+                            ent.player = updated;
+                            appliedCount++;
+                        }
+                    }
+                }
+                if (appliedCount > 0) {
+                    appendIptvLiveLog(`🔐 Perfil de Conteúdos IPTV aplicado em ${appliedCount.toLocaleString('pt-BR')} links antes do envio.`, 'info');
+                }
             }
 
             const setProgress = (pct, msg) => {
@@ -6213,6 +6421,95 @@ s.textContent = '▼';
             }
         }
 
+        async function applyAdminIptvToGithubCatalog() {
+            const bridge = window.__pkAdminIptv;
+            const cfg = (bridge && bridge.getActiveConfig && bridge.getActiveConfig()) || (bridge && bridge.readFormInput && bridge.readFormInput());
+            if (!cfg) {
+                if (typeof window.adminToast === 'function') {
+                    window.adminToast('Salve ou preencha um Usuário e Senha IPTV válidos antes de aplicar ao GitHub.', 'warning');
+                }
+                return;
+            }
+
+            const { token, repo, path } = readGithubConfig(true);
+            if (!token || !repo || !path) {
+                openGithubConfigPanel(true);
+                window.adminToast('Configure Token, Repositório e Caminho do GitHub na lateral.', 'error');
+                return;
+            }
+
+            openLog();
+            addLog(`Carregando "${path}" para aplicar Perfil de Conteúdos IPTV (usuário: ${cfg.username})...`, 'info');
+            try {
+                await verifyGithubCredentials(token, repo, { requireWrite: true });
+                const res = await fetchFileFromGithub(token, repo, path);
+                let content = Array.isArray(res.content) ? res.content : [];
+                if (content.length === 0 && Array.isArray(githubData) && githubData.length > 0) {
+                    content = [...githubData];
+                }
+
+                let changed = 0;
+                const changesPreview = [];
+                for (let i = 0; i < content.length; i++) {
+                    const item = content[i];
+                    if (!item || typeof item.player !== 'string' || !bridge.isIptvUrl(item.player)) continue;
+                    const oldPlayer = item.player;
+                    const nextPlayer = bridge.applyToUrl(oldPlayer, cfg);
+                    if (nextPlayer && nextPlayer !== oldPlayer) {
+                        changesPreview.push({ idx: i, oldPlayer, nextPlayer });
+                        changed++;
+                    }
+                }
+
+                if (changed === 0) {
+                    addLog('Todos os links IPTV do catálogo já estão usando este Perfil IPTV.', 'info');
+                    document.getElementById('modalTitle').innerText = 'Nenhuma Alteração';
+                    document.getElementById('closeModalBtn').classList.remove('hidden');
+                    return;
+                }
+
+                if (!(await window.adminConfirm(`Foram encontrados ${changed.toLocaleString('pt-BR')} links IPTV diferentes do perfil "${cfg.username}". Atualizar todos no GitHub?`))) {
+                    closeModal();
+                    return;
+                }
+
+                for (let k = 0; k < changesPreview.length; k++) {
+                    const ch = changesPreview[k];
+                    const item = content[ch.idx];
+                    item.player = ch.nextPlayer;
+                    if (typeof item.rave === 'string' && ch.oldPlayer) {
+                        item.rave = item.rave.split(ch.oldPlayer).join(ch.nextPlayer);
+                    }
+                }
+
+                let jsonStr = JSON.stringify(content, null, 2);
+                if (jsonStr.length > 24 * 1024 * 1024) jsonStr = JSON.stringify(content);
+                const putRes = await commitCatalogFileToGithub({
+                    token,
+                    repo,
+                    path,
+                    textContent: jsonStr,
+                    sha: res.sha,
+                    message: `Apply Admin IPTV Profile (${changed} items)`
+                });
+                if (!putRes.ok) {
+                    const errBody = await putRes.json().catch(() => ({}));
+                    if (putRes.status === 401 || putRes.status === 403) {
+                        throw buildGithubAuthError(putRes.status, errBody.message, repo);
+                    }
+                    throw new Error(`Erro (${putRes.status}): ${errBody.message || 'Falha'}`);
+                }
+                githubData = content;
+                addLog(`✅ ${changed.toLocaleString('pt-BR')} links IPTV atualizados com sucesso no GitHub!`, 'success');
+                document.getElementById('modalTitle').innerText = 'Perfil IPTV Aplicado';
+                document.getElementById('closeModalBtn').classList.remove('hidden');
+            } catch (err) {
+                addLog(`❌ Erro ao aplicar Perfil IPTV: ${err.message}`, 'error');
+                document.getElementById('modalTitle').innerText = 'Erro';
+                document.getElementById('closeModalBtn').classList.remove('hidden');
+            }
+        }
+
         function closeModal() {
             document.getElementById('logModal').classList.add('hidden');
         }
@@ -6227,6 +6524,15 @@ s.textContent = '▼';
         import { supabase } from './supabaseClient.js';
         import { loginWithEmailWithSession, logout, observeAuthState } from './auth.js';
         import { escapeHtml, safeHttpUrl, fixMojibake, isUuid } from './pkpartyUi.js';
+        import {
+            getAdminIptvConfig,
+            saveAdminIptvConfig,
+            clearAdminIptvConfig,
+            validateIptvCredentials,
+            applyIptvCredentialsToUrl,
+            redactIptvCredentialsInUrl,
+            isIptvStreamUrl
+        } from './iptvConfig.js';
 
         const ADMIN_ALLOWED_EMAILS = new Set([
             'grudentt@gmail.com',
@@ -6243,6 +6549,106 @@ s.textContent = '▼';
         let courseRealtimeDebounceTimer = null;
         let isExplicitLoginInFlight = false;
         let authFlowGeneration = 0;
+
+        function readAdminIptvFormInputs() {
+            const u = document.getElementById('adminIptvUser')?.value || '';
+            const p = document.getElementById('adminIptvPass')?.value || '';
+            const h = document.getElementById('adminIptvHost')?.value || '';
+            const autoEl = document.getElementById('adminIptvAutoApply');
+            const autoApply = autoEl ? Boolean(autoEl.checked) : true;
+            const check = validateIptvCredentials({ username: u, password: p, host: h, autoApply });
+            return check.valid ? check.config : null;
+        }
+
+        function hydrateAdminIptvUi(userObj = null) {
+            const uid = userObj?.id || currentAdminProfile?.id || '';
+            const cfg = getAdminIptvConfig(uid);
+            const userEl = document.getElementById('adminIptvUser');
+            const passEl = document.getElementById('adminIptvPass');
+            const hostEl = document.getElementById('adminIptvHost');
+            const autoEl = document.getElementById('adminIptvAutoApply');
+            const badgeEl = document.getElementById('adminIptvStatusBadge');
+
+            if (cfg) {
+                if (userEl) userEl.value = cfg.username;
+                if (passEl) passEl.value = cfg.password;
+                if (hostEl) hostEl.value = cfg.host || '';
+                if (autoEl) autoEl.checked = cfg.autoApply !== false;
+                if (badgeEl) {
+                    badgeEl.textContent = `Ativo (${cfg.username})`;
+                    badgeEl.className = 'text-[10px] font-bold px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shrink-0';
+                }
+            } else {
+                if (userEl && !userObj) userEl.value = '';
+                if (passEl && !userObj) passEl.value = '';
+                if (hostEl && !userObj) hostEl.value = '';
+                if (badgeEl) {
+                    badgeEl.textContent = 'Não configurado';
+                    badgeEl.className = 'text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 shrink-0';
+                }
+            }
+        }
+
+        window.__pkAdminIptv = {
+            getActiveConfig: () => getAdminIptvConfig(currentAdminProfile?.id || '') || readAdminIptvFormInputs(),
+            readFormInput: readAdminIptvFormInputs,
+            applyToUrl: (url, cfg) => applyIptvCredentialsToUrl(url, cfg || getAdminIptvConfig(currentAdminProfile?.id || '') || readAdminIptvFormInputs()),
+            redactUrl: redactIptvCredentialsInUrl,
+            isIptvUrl: isIptvStreamUrl
+        };
+
+        window.toggleAdminIptvPassVisibility = function () {
+            const input = document.getElementById('adminIptvPass');
+            const btn = document.getElementById('toggleAdminIptvPassBtn');
+            if (!input || !btn) return;
+            const showing = input.type === 'text';
+            input.type = showing ? 'password' : 'text';
+            btn.innerHTML = showing ? '<i class="fas fa-eye"></i>' : '<i class="fas fa-eye-slash"></i>';
+        };
+
+        window.saveAdminIptvProfile = async function () {
+            if (!currentAdminProfile?.id) {
+                window.adminToast('Faça login administrativo antes de salvar o perfil IPTV.', 'warning');
+                return;
+            }
+            const btn = document.getElementById('btnSaveAdminIptv');
+            const u = document.getElementById('adminIptvUser')?.value || '';
+            const p = document.getElementById('adminIptvPass')?.value || '';
+            const h = document.getElementById('adminIptvHost')?.value || '';
+            const autoApply = document.getElementById('adminIptvAutoApply')?.checked !== false;
+            try {
+                if (btn) btn.disabled = true;
+                const saved = await saveAdminIptvConfig(supabase, { id: currentAdminProfile.id }, {
+                    username: u,
+                    password: p,
+                    host: h,
+                    autoApply
+                });
+                hydrateAdminIptvUi({ id: currentAdminProfile.id, user_metadata: { pk_admin_iptv_config: saved } });
+                window.adminToast('Perfil de Conteúdos IPTV salvo com sucesso!', 'success');
+            } catch (err) {
+                window.adminToast(err?.message || 'Erro ao salvar perfil IPTV.', 'error');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        };
+
+        window.clearAdminIptvProfile = async function () {
+            if (!currentAdminProfile?.id) return;
+            try {
+                await clearAdminIptvConfig(supabase, { id: currentAdminProfile.id });
+                const userEl = document.getElementById('adminIptvUser');
+                const passEl = document.getElementById('adminIptvPass');
+                const hostEl = document.getElementById('adminIptvHost');
+                if (userEl) userEl.value = '';
+                if (passEl) passEl.value = '';
+                if (hostEl) hostEl.value = '';
+                hydrateAdminIptvUi(null);
+                window.adminToast('Perfil IPTV removido.', 'info');
+            } catch (err) {
+                window.adminToast(err?.message || 'Erro ao remover perfil IPTV.', 'error');
+            }
+        };
 
         function setMigrationBanner(visible, message = '') {
             const banner = document.getElementById('adminMigrationBanner');
@@ -6720,6 +7126,7 @@ s.textContent = '▼';
                     banned: false
                 };
                 setAuthOverlayVisible(false);
+                hydrateAdminIptvUi(user);
                 if (typeof window.switchTab === 'function') window.switchTab(currentTab || 'users');
                 window.loadAllAdminData();
             } catch (err) {
@@ -6788,6 +7195,7 @@ s.textContent = '▼';
                 };
 
                 setAuthOverlayVisible(false);
+                hydrateAdminIptvUi(user);
                 if (passEl) passEl.value = '';
                 if (typeof window.switchTab === 'function') window.switchTab('users');
                 window.adminToast('Sessão administrativa verificada com sucesso.', 'success');
@@ -6911,7 +7319,8 @@ s.textContent = '▼';
             if (roomInitialMovieSelect && roomInitialMovieSelect.value) {
                 try {
                     const parsed = JSON.parse(roomInitialMovieSelect.value);
-                    const mediaUrl = safeHttpUrl(parsed.embed_url || parsed.url, '');
+                    const rawMediaUrl = safeHttpUrl(parsed.embed_url || parsed.url, '');
+                    const mediaUrl = redactIptvCredentialsInUrl(rawMediaUrl);
                     initialMedia = {
                         id: parsed.id ? String(parsed.id) : '',
                         nome: parsed.nome || 'Filme',
@@ -8006,6 +8415,129 @@ s.textContent = '▼';
             } catch (err) {
                 console.error('Erro ao zerar estatísticas:', err);
                 window.adminToast('Erro ao zerar estatísticas: ' + (err.message || 'falha desconhecida'), 'error');
+            }
+        };
+
+        function renderAdminNotificationsList(items) {
+            const listEl = document.getElementById('adminNotifList');
+            const countEl = document.getElementById('adminNotifCount');
+            const arr = Array.isArray(items) ? items : [];
+            if (countEl) countEl.textContent = String(arr.length);
+            if (!listEl) return;
+
+            if (arr.length === 0) {
+                listEl.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Nenhuma notificação enviada ainda.</p>';
+                return;
+            }
+
+            listEl.innerHTML = arr.map((n) => {
+                const isLaunch = n.type === 'lancamento';
+                const badgeCls = isLaunch
+                    ? 'bg-red-500/20 text-red-300 border-red-500/30'
+                    : 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+                const typeLabel = isLaunch ? 'Lançamento' : 'Aviso';
+                const dateStr = n.created_at ? new Date(n.created_at).toLocaleString('pt-BR') : '';
+                const safeCover = safeHttpUrl(n.cover, '');
+                return `
+                    <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-start justify-between gap-3">
+                        <div class="flex items-start gap-3 min-w-0 flex-1">
+                            ${safeCover
+                                ? `<img src="${escapeHtml(safeCover)}" alt="" class="w-11 h-11 rounded-lg object-cover border border-slate-700 shrink-0">`
+                                : `<div class="w-11 h-11 rounded-lg flex items-center justify-center shrink-0 ${isLaunch ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}"><i class="fas ${isLaunch ? 'fa-film' : 'fa-bullhorn'}"></i></div>`
+                            }
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2 flex-wrap mb-0.5">
+                                    <span class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${badgeCls}">${typeLabel}</span>
+                                    <span class="text-[10px] text-slate-500">${escapeHtml(dateStr)}</span>
+                                </div>
+                                <p class="text-xs font-bold text-white break-words">${escapeHtml(n.title)}</p>
+                                <p class="text-[11px] text-slate-400 break-words mt-0.5">${escapeHtml(n.message)}</p>
+                                ${n.link ? `<p class="text-[10px] text-sky-400 truncate mt-1"><i class="fas fa-link mr-1"></i>${escapeHtml(n.link)}</p>` : ''}
+                            </div>
+                        </div>
+                        <button type="button" onclick="window.deleteAdminNotification('${escapeHtml(n.id)}')" class="text-xs text-red-400 hover:text-red-300 px-2 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 shrink-0 cursor-pointer" title="Excluir notificação">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        window.loadAdminNotifications = async function() {
+            if (!requireAdminSession()) return;
+            const listEl = document.getElementById('adminNotifList');
+            if (listEl) listEl.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Carregando notificações...</p>';
+            try {
+                const data = await adminApiFetch('/api/admin/notifications', { method: 'GET' });
+                renderAdminNotificationsList(data?.notifications || []);
+            } catch (err) {
+                console.error('Erro ao listar notificações:', err);
+                if (listEl) {
+                    listEl.innerHTML = `<p class="text-xs text-red-400 py-4 text-center">Erro ao carregar notificações: ${escapeHtml(err.message || 'falha desconhecida')}</p>`;
+                }
+            }
+        };
+
+        window.sendAdminNotification = async function() {
+            if (!requireAdminSession()) return;
+            const typeEl = document.getElementById('adminNotifType');
+            const titleEl = document.getElementById('adminNotifTitle');
+            const messageEl = document.getElementById('adminNotifMessage');
+            const linkEl = document.getElementById('adminNotifLink');
+            const coverEl = document.getElementById('adminNotifCover');
+            const submitBtn = document.getElementById('adminNotifSubmitBtn');
+
+            const type = typeEl ? typeEl.value : 'aviso';
+            const title = titleEl ? titleEl.value.trim() : '';
+            const message = messageEl ? messageEl.value.trim() : '';
+            const link = linkEl ? linkEl.value.trim() : '';
+            const cover = coverEl ? coverEl.value.trim() : '';
+
+            if (!title || !message) {
+                window.adminToast('Preencha o título e a mensagem da notificação.', 'error');
+                return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Enviando...';
+            }
+
+            try {
+                const data = await adminApiFetch('/api/admin/notifications', {
+                    method: 'POST',
+                    body: JSON.stringify({ type, title, message, link, cover })
+                });
+                if (titleEl) titleEl.value = '';
+                if (messageEl) messageEl.value = '';
+                if (linkEl) linkEl.value = '';
+                if (coverEl) coverEl.value = '';
+                renderAdminNotificationsList(data?.notifications || []);
+                window.adminToast('Notificação enviada com sucesso!', 'success');
+            } catch (err) {
+                console.error('Erro ao enviar notificação:', err);
+                window.adminToast('Erro ao enviar notificação: ' + (err.message || 'falha desconhecida'), 'error');
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Enviar Notificação';
+                }
+            }
+        };
+
+        window.deleteAdminNotification = async function(id) {
+            if (!requireAdminSession() || !id) return;
+            const confirmed = await window.adminConfirm('Deseja remover esta notificação?');
+            if (!confirmed) return;
+            try {
+                const data = await adminApiFetch('/api/admin/notifications/' + encodeURIComponent(id), {
+                    method: 'DELETE'
+                });
+                renderAdminNotificationsList(data?.notifications || []);
+                window.adminToast('Notificação removida.', 'success');
+            } catch (err) {
+                console.error('Erro ao remover notificação:', err);
+                window.adminToast('Erro ao remover notificação: ' + (err.message || 'falha desconhecida'), 'error');
             }
         };
     </script>

@@ -2,6 +2,9 @@ import express from "express";
 import { AccessToken } from "livekit-server-sdk";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   handleSignedMediaStreamNodeRequest,
   handleStreamVideoRequest,
@@ -112,7 +115,7 @@ export function createApiApp(options: ApiAppOptions = {}): express.Express {
     const protocol = req.secure || req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
     const rawHost = String(req.headers.host || "pkfilmes.app");
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "pkfilmes.app";
-    const backUrl = `${protocol}://${safeHost}/detalhes?id=${encodeURIComponent(safeBaseId)}`;
+    const backUrl = `${protocol}://${safeHost}/detalhes.html?id=${encodeURIComponent(safeBaseId)}`;
 
     const ldJson = JSON.stringify(
       {
@@ -263,7 +266,7 @@ ${ldJson}
     }
   });
 
-  const TOKEN_VERIFY_CACHE_TTL_MS = 120_000;
+  const TOKEN_VERIFY_CACHE_TTL_MS = 30_000;
   const TOKEN_VERIFY_CACHE_MAX = 1000;
   const verifiedTokenCache = new Map<string, { user: any; expiresAt: number }>();
   const verifiedUserProfileCache = new Map<string, { profile: any; expiresAt: number }>();
@@ -343,7 +346,7 @@ ${ldJson}
     if (!profile) {
       const { data: fetchedProfile } = await callerClient
         .from("profiles")
-        .select("id, display_name, vip, vip_duo, premium, role, banned, movies_count, level")
+        .select("id, display_name, banned, movies_count, level")
         .eq("id", user.id)
         .maybeSingle();
       profile = fetchedProfile || null;
@@ -588,32 +591,18 @@ ${ldJson}
       return { errorStatus: 401, error: "Sessão inválida ou expirada." };
     }
 
-    const now = Date.now();
-    const cachedProf = verifiedUserProfileCache.get(user.id);
-    let profile = cachedProf && cachedProf.expiresAt > now ? cachedProf.profile : null;
-    if (!profile) {
-      const { data: fetchedProfile } = await supabaseClient
-        .from("profiles")
-        .select("id, display_name, vip, vip_duo, premium, role, banned, movies_count, level")
-        .eq("id", user.id)
-        .maybeSingle();
-      profile = fetchedProfile || null;
-      if (profile) {
-        if (verifiedUserProfileCache.size >= TOKEN_VERIFY_CACHE_MAX) {
-          verifiedUserProfileCache.clear();
-        }
-        verifiedUserProfileCache.set(user.id, { profile, expiresAt: now + TOKEN_VERIFY_CACHE_TTL_MS });
-      }
-    }
+    const { data: profile } = await supabaseClient
+      .from("profiles")
+      .select("id, display_name, banned")
+      .eq("id", user.id)
+      .maybeSingle();
     if (!profile || profile.banned) {
       return { errorStatus: 403, error: "Usuário não autorizado." };
     }
-    const vipUnlocked = Boolean(profile.vip || profile.vip_duo || profile.premium);
 
     if (roomId === "solo") {
       return {
         user,
-        vipUnlocked,
         roomRow: {
           id: `solo_${user.id}`,
           code: "SOLO",
@@ -647,7 +636,7 @@ ${ldJson}
       return { errorStatus: 403, error: "Entre na sala antes de transmitir para a TV." };
     }
 
-    return { user, roomRow, vipUnlocked };
+    return { user, roomRow };
   };
 
   app.post("/api/tv/session", async (req, res) => {
@@ -660,7 +649,7 @@ ${ldJson}
       if ("error" in authResult) {
         return res.status(authResult.errorStatus).json({ error: authResult.error });
       }
-      const { user, roomRow, vipUnlocked } = authResult;
+      const { user, roomRow } = authResult;
 
       const result = await tvCastStore.upsertSession({
         ownerUserId: user.id,
@@ -670,8 +659,7 @@ ${ldJson}
         mediaState: sanitizeTvMediaState(req.body?.mediaState),
         messages: sanitizeTvMessages(req.body?.messages),
         pollVotesByMsg: sanitizePollVotesByMsg(req.body?.pollVotesByMsg),
-        hasMessagesArray: Array.isArray(req.body?.messages),
-        vipUnlocked
+        hasMessagesArray: Array.isArray(req.body?.messages)
       });
 
       return res.json(result);
@@ -1045,124 +1033,6 @@ ${ldJson}
     }
   });
 
-  const slugifyProfileSlug = (rawName: string): string =>
-    String(rawName || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-
-  app.get("/api/profile-lookup/:slug", async (req, res) => {
-    try {
-      const auth = await verifyAuthenticatedUser(req);
-      if ("errorStatus" in auth) {
-        return res.status(auth.errorStatus).json({ error: auth.error });
-      }
-      const rawSlug = decodeURIComponent(String(req.params.slug || "")).trim();
-      const targetSlug = slugifyProfileSlug(rawSlug);
-      if (!targetSlug) {
-        return res.status(400).json({ error: "Identificador de perfil inválido." });
-      }
-
-      const svcClient = getServiceRoleClient();
-      const searchHint = rawSlug.replace(/[-_]+/g, " ").trim();
-
-      const pickBestMatch = (rows: any[]) => {
-        if (!Array.isArray(rows) || rows.length === 0) return null;
-        if (ACTIVITY_UUID_RE.test(rawSlug)) {
-          const byId = rows.find((r) => String(r?.id || "").toLowerCase() === rawSlug.toLowerCase());
-          if (byId) return byId;
-        }
-        const byUsername = rows.find((r) => r?.username && slugifyProfileSlug(r.username) === targetSlug);
-        if (byUsername) return byUsername;
-        const byDisplayName = rows.find((r) => r?.display_name && slugifyProfileSlug(r.display_name) === targetSlug);
-        if (byDisplayName) return byDisplayName;
-        const partial = rows.find((r) => {
-          const dn = slugifyProfileSlug(r?.display_name || "");
-          return dn && (dn.startsWith(targetSlug) || targetSlug.startsWith(dn));
-        });
-        return partial || null;
-      };
-
-      if (svcClient) {
-        if (ACTIVITY_UUID_RE.test(rawSlug)) {
-          const { data: exactRow } = await svcClient
-            .from("profiles")
-            .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
-            .eq("id", rawSlug)
-            .maybeSingle();
-          if (exactRow && !exactRow.banned) {
-            return res.json({ profile: exactRow });
-          }
-        }
-
-        const { data: exactUsernameRows } = await svcClient
-          .from("profiles")
-          .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
-          .eq("banned", false)
-          .ilike("username", targetSlug)
-          .limit(10);
-        const exactUsernameMatch = pickBestMatch(exactUsernameRows || []);
-        if (exactUsernameMatch) {
-          return res.json({ profile: exactUsernameMatch });
-        }
-
-        if (searchHint) {
-          const { data: hintedRows } = await svcClient
-            .from("profiles")
-            .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
-            .eq("banned", false)
-            .ilike("display_name", `%${searchHint}%`)
-            .limit(40);
-          const hintedMatch = pickBestMatch(hintedRows || []);
-          if (hintedMatch) {
-            return res.json({ profile: hintedMatch });
-          }
-        }
-
-        const { data: rows } = await svcClient
-          .from("profiles")
-          .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo, banned")
-          .eq("banned", false)
-          .limit(500);
-
-        const match = pickBestMatch(rows || []);
-        if (match) {
-          return res.json({ profile: match });
-        }
-      }
-
-      const [{ data: searchRows }, { data: batchRows }] = await Promise.all([
-        auth.callerClient.rpc("get_public_profiles", {
-          p_ids: null,
-          p_search: searchHint || null,
-          p_limit: 50,
-          p_offset: 0
-        }),
-        auth.callerClient.rpc("get_public_profiles", {
-          p_ids: null,
-          p_search: null,
-          p_limit: 100,
-          p_offset: 0
-        })
-      ]);
-
-      const combined = [
-        ...(Array.isArray(searchRows) ? searchRows : []),
-        ...(Array.isArray(batchRows) ? batchRows : [])
-      ];
-      const match = pickBestMatch(combined);
-      if (!match) {
-        return res.status(404).json({ error: "Perfil não encontrado." });
-      }
-      return res.json({ profile: match });
-    } catch (err: any) {
-      console.error("[Profile Lookup Error]:", err);
-      return res.status(500).json({ error: "Erro ao localizar perfil." });
-    }
-  });
-
   app.get("/api/profile-activity/:uid", async (req, res) => {
     try {
       const auth = await verifyAuthenticatedUser(req);
@@ -1174,53 +1044,12 @@ ${ldJson}
         return res.status(400).json({ error: "UID de usuário inválido." });
       }
 
-      const svcClient = getServiceRoleClient();
-
-      // Primary path: Migration 015 SECURITY DEFINER RPC + read-only room history from 009 get_social_profile / user_rooms_history
-      const [rpc015, socialRpc] = await Promise.all([
-        auth.callerClient.rpc("get_profile_activity", { p_target_uid: targetUid }),
-        auth.callerClient.rpc("get_social_profile", { p_target_uid: targetUid })
-      ]);
-
-      const sanitizeRoomHistory = (list: any[]) =>
-        (Array.isArray(list) ? list : []).slice(0, 20).map((r) => ({
-          id: r.room_id || r.id || null,
-          name: r.room_name || r.name || "Sala PK Party",
-          is_private: Boolean(r.is_private),
-          is_live: Boolean(r.is_live),
-          media_title: r.is_private && auth.user.id !== targetUid ? null : (r.media_title || null),
-          media_cover: r.is_private && auth.user.id !== targetUid ? null : (r.media_cover || null),
-          created_at: r.created_at || null
-        }));
-
-      let roomHistory: any[] = sanitizeRoomHistory(socialRpc?.data?.rooms_created);
-      if (roomHistory.length === 0 && svcClient) {
-        const [{ data: urhRows }, { data: activeRooms }] = await Promise.all([
-          svcClient
-            .from("user_rooms_history")
-            .select("room_id, room_name, is_private, media_title, media_cover, created_at")
-            .eq("host_id", targetUid)
-            .order("created_at", { ascending: false })
-            .limit(20),
-          svcClient
-            .from("rooms")
-            .select("id")
-            .eq("host_id", targetUid)
-            .eq("is_active", true)
-        ]);
-        const activeIdSet = new Set((activeRooms || []).map((r: any) => r.id));
-        if (Array.isArray(urhRows)) {
-          roomHistory = sanitizeRoomHistory(
-            urhRows.map((r: any) => ({ ...r, is_live: activeIdSet.has(r.room_id) }))
-          );
-        }
-      }
-
+      // Primary path: Migration 015 SECURITY DEFINER RPC
+      const rpc015 = await auth.callerClient.rpc("get_profile_activity", {
+        p_target_uid: targetUid
+      });
       if (!rpc015.error && rpc015.data) {
-        return res.json({
-          ...rpc015.data,
-          rooms_created: roomHistory
-        });
+        return res.json(rpc015.data);
       }
 
       // Fallback path using existing 009 RPCs + public rooms query
@@ -1230,6 +1059,7 @@ ${ldJson}
       let pubProfile: any = null;
       let publicRooms: any[] = [];
 
+      const svcClient = getServiceRoleClient();
       if (svcClient) {
         const [{ data: pData }, { data: rData }] = await Promise.all([
           svcClient
@@ -1253,7 +1083,8 @@ ${ldJson}
         }
         if (Array.isArray(rData)) publicRooms = rData;
       } else {
-        const [pubRes, roomsRes] = await Promise.all([
+        const [socialRes, pubRes, roomsRes] = await Promise.all([
+          auth.callerClient.rpc("get_social_profile", { p_target_uid: targetUid }),
           auth.callerClient.rpc("get_public_profiles", { p_ids: [targetUid], p_limit: 1, p_offset: 0 }),
           auth.callerClient
             .from("rooms")
@@ -1265,10 +1096,10 @@ ${ldJson}
             .limit(6)
         ]);
 
-        if (!socialRpc.error && socialRpc.data) {
-          pubProfile = socialRpc.data;
-          watchedHistory = Array.isArray(socialRpc.data.watched_history) ? socialRpc.data.watched_history : [];
-          watchTimeSeconds = Number(socialRpc.data.watch_time_seconds) || 0;
+        if (!socialRes.error && socialRes.data) {
+          pubProfile = socialRes.data;
+          watchedHistory = Array.isArray(socialRes.data.watched_history) ? socialRes.data.watched_history : [];
+          watchTimeSeconds = Number(socialRes.data.watch_time_seconds) || 0;
         } else if (Array.isArray(pubRes.data) && pubRes.data.length > 0) {
           pubProfile = pubRes.data[0];
         }
@@ -1289,8 +1120,7 @@ ${ldJson}
         movies_count: moviesCount,
         level,
         favorite_category: computeFavoriteCategory(null, watchedHistory),
-        public_rooms: publicRooms,
-        rooms_created: roomHistory
+        public_rooms: publicRooms
       });
     } catch (err: any) {
       console.error("[Profile Activity Query Error]:", err);
@@ -2159,6 +1989,276 @@ ${ldJson}
       return res.json({ ok: true, gc });
     } catch {
       return res.status(500).json({ error: "Falha ao executar limpeza do cache." });
+    }
+  });
+
+  // ==================== PROFILE SLUG LOOKUP (/api/profile-lookup/:slug) ====================
+  const slugifyServer = (val: unknown): string =>
+    String(val ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+  app.get("/api/profile-lookup/:slug", async (req, res) => {
+    try {
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const rawSlug = decodeURIComponent(String(req.params.slug || "")).trim();
+      const normalized = slugifyServer(rawSlug);
+      if (!rawSlug) {
+        return res.status(400).json({ error: "Slug inválido." });
+      }
+
+      if (UUID_RE.test(rawSlug)) {
+        const { data: rpcRows } = await auth.callerClient.rpc("get_public_profiles", {
+          p_ids: [rawSlug],
+          p_search: null,
+          p_limit: 1,
+          p_offset: 0
+        });
+        if (Array.isArray(rpcRows) && rpcRows[0]) {
+          return res.json({ profile: rpcRows[0] });
+        }
+      }
+
+      const svcClient = getServiceRoleClient();
+      if (svcClient) {
+        const { data: rows } = await svcClient
+          .from("profiles")
+          .select("id, display_name, username, photo_url, bio, border_url, background_url, movies_count, level, vip, vip_duo")
+          .eq("banned", false)
+          .limit(300);
+        if (Array.isArray(rows)) {
+          const exact =
+            rows.find((p: any) => slugifyServer(p.username) === normalized) ||
+            rows.find((p: any) => slugifyServer(p.display_name) === normalized);
+          if (exact) {
+            return res.json({ profile: exact });
+          }
+        }
+      }
+
+      const searchTerm = rawSlug.replace(/[-_]+/g, " ").trim();
+      const { data: pubRows } = await auth.callerClient.rpc("get_public_profiles", {
+        p_ids: null,
+        p_search: searchTerm || null,
+        p_limit: 50,
+        p_offset: 0
+      });
+      if (Array.isArray(pubRows) && pubRows.length > 0) {
+        const exact =
+          pubRows.find((p: any) => slugifyServer(p.username) === normalized) ||
+          pubRows.find((p: any) => slugifyServer(p.display_name) === normalized) ||
+          pubRows[0];
+        if (exact) {
+          return res.json({ profile: exact });
+        }
+      }
+
+      return res.status(404).json({ error: "Perfil não encontrado." });
+    } catch {
+      return res.status(500).json({ error: "Erro ao localizar perfil." });
+    }
+  });
+
+  // ==================== GLOBAL SITE NOTIFICATIONS (AVISOS & LANÇAMENTOS) ====================
+  interface SiteNotification {
+    id: string;
+    type: "aviso" | "lancamento";
+    title: string;
+    message: string;
+    link: string;
+    cover: string;
+    created_at: string;
+    created_by?: string | null;
+  }
+
+  const getNotifStorePaths = () => [
+    path.join(process.cwd(), ".pk_notifications.json"),
+    path.join(os.tmpdir(), "pk_notifications.json")
+  ];
+
+  let memoryNotifications: SiteNotification[] | null = null;
+
+  const normalizeNotifList = (raw: unknown): SiteNotification[] => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((n: any) => n && typeof n === "object" && n.id && n.title)
+      .map((n: any) => ({
+        id: String(n.id).slice(0, 80),
+        type: (n.type === "lancamento" ? "lancamento" : "aviso") as "aviso" | "lancamento",
+        title: String(n.title).trim().slice(0, 140),
+        message: String(n.message || "").trim().slice(0, 500),
+        link: String(n.link || "").trim().slice(0, 500),
+        cover: safeHttpUrlServer(n.cover, ""),
+        created_at: String(n.created_at || new Date().toISOString()),
+        created_by: n.created_by ? String(n.created_by) : null
+      }))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, 30);
+  };
+
+  const readLocalNotifications = (): SiteNotification[] => {
+    if (memoryNotifications) return memoryNotifications;
+    for (const filePath of getNotifStorePaths()) {
+      try {
+        if (fs.existsSync(filePath)) {
+          const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+          memoryNotifications = normalizeNotifList(parsed);
+          return memoryNotifications;
+        }
+      } catch {}
+    }
+    memoryNotifications = [];
+    return memoryNotifications;
+  };
+
+  const writeLocalNotifications = (list: SiteNotification[]) => {
+    const cleaned = normalizeNotifList(list);
+    memoryNotifications = cleaned;
+    const serialized = JSON.stringify(cleaned, null, 2);
+    for (const filePath of getNotifStorePaths()) {
+      try {
+        fs.writeFileSync(filePath, serialized, "utf8");
+        break;
+      } catch {}
+    }
+    return cleaned;
+  };
+
+  const sanitizeNotificationLink = (rawLink: unknown): string => {
+    const s = String(rawLink ?? "").trim();
+    if (!s) return "";
+    if (/^\/(?!\/)/.test(s) || /^[a-z0-9_.-]+\.html(\?.*)?$/i.test(s)) return s.slice(0, 500);
+    return safeHttpUrlServer(s, "");
+  };
+
+  app.get("/api/notifications", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const { supabaseUrl, anonKey } = getSupabasePublicConfig();
+      const svcClient = getServiceRoleClient();
+      const db =
+        svcClient ||
+        createClient(supabaseUrl, anonKey, {
+          auth: { persistSession: false, autoRefreshToken: false }
+        });
+      const { data, error } = await db
+        .from("site_notifications")
+        .select("id, type, title, message, link, cover, created_at")
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (!error && Array.isArray(data)) {
+        const mergedMap = new Map<string, SiteNotification>();
+        normalizeNotifList(data).forEach((n) => mergedMap.set(n.id, n));
+        readLocalNotifications().forEach((n) => {
+          if (!mergedMap.has(n.id)) mergedMap.set(n.id, n);
+        });
+        return res.json({ notifications: normalizeNotifList(Array.from(mergedMap.values())) });
+      }
+    } catch {}
+    return res.json({ notifications: readLocalNotifications() });
+  });
+
+  app.get("/api/admin/notifications", async (req, res) => {
+    try {
+      const auth = await verifyAdminCaller(req);
+      if ("error" in auth) {
+        return res.status(auth.status).json({ error: auth.error });
+      }
+      const db = auth.serviceClient || auth.callerClient;
+      try {
+        const { data, error } = await db
+          .from("site_notifications")
+          .select("id, type, title, message, link, cover, created_at, created_by")
+          .order("created_at", { ascending: false })
+          .limit(30);
+        if (!error && Array.isArray(data)) {
+          const mergedMap = new Map<string, SiteNotification>();
+          normalizeNotifList(data).forEach((n) => mergedMap.set(n.id, n));
+          readLocalNotifications().forEach((n) => {
+            if (!mergedMap.has(n.id)) mergedMap.set(n.id, n);
+          });
+          return res.json({ notifications: normalizeNotifList(Array.from(mergedMap.values())) });
+        }
+      } catch {}
+      return res.json({ notifications: readLocalNotifications() });
+    } catch {
+      return res.status(500).json({ error: "Erro ao listar notificações." });
+    }
+  });
+
+  app.post("/api/admin/notifications", async (req, res) => {
+    try {
+      const auth = await verifyAdminCaller(req);
+      if ("error" in auth) {
+        return res.status(auth.status).json({ error: auth.error });
+      }
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const type = body.type === "lancamento" ? "lancamento" : "aviso";
+      const title = String(body.title || "").trim().slice(0, 140);
+      const message = String(body.message || "").trim().slice(0, 500);
+      const link = sanitizeNotificationLink(body.link);
+      const cover = safeHttpUrlServer(body.cover, "");
+
+      if (!title || !message) {
+        return res.status(400).json({ error: "Informe o título e a mensagem da notificação." });
+      }
+
+      const notif: SiteNotification = {
+        id: `notif_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+        type,
+        title,
+        message,
+        link,
+        cover,
+        created_at: new Date().toISOString(),
+        created_by: auth.user.id
+      };
+
+      const updated = writeLocalNotifications([notif, ...readLocalNotifications()]);
+      const db = auth.serviceClient || auth.callerClient;
+      try {
+        await db.from("site_notifications").insert({
+          id: notif.id,
+          type: notif.type,
+          title: notif.title,
+          message: notif.message,
+          link: notif.link,
+          cover: notif.cover,
+          created_by: auth.user.id,
+          created_at: notif.created_at
+        });
+      } catch {}
+
+      return res.json({ ok: true, notification: notif, notifications: updated });
+    } catch {
+      return res.status(500).json({ error: "Erro ao enviar notificação." });
+    }
+  });
+
+  app.delete("/api/admin/notifications/:id", async (req, res) => {
+    try {
+      const auth = await verifyAdminCaller(req);
+      if ("error" in auth) {
+        return res.status(auth.status).json({ error: auth.error });
+      }
+      const id = String(req.params.id || "").trim().slice(0, 80);
+      if (!id) {
+        return res.status(400).json({ error: "ID de notificação inválido." });
+      }
+      const updated = writeLocalNotifications(readLocalNotifications().filter((n) => n.id !== id));
+      const db = auth.serviceClient || auth.callerClient;
+      try {
+        await db.from("site_notifications").delete().eq("id", id);
+      } catch {}
+      return res.json({ ok: true, notifications: updated });
+    } catch {
+      return res.status(500).json({ error: "Erro ao remover notificação." });
     }
   });
 
