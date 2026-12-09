@@ -40,8 +40,8 @@
   ],
   "rewrites": [
     { "source": "/api/stream-video", "destination": "/api/stream-video" },
-    { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/play/(.*)", "destination": "/api/index" },
+    { "source": "/api/(.*)", "destination": "/api/index?__pk_route=/api/$1" },
+    { "source": "/play/(.*)", "destination": "/api/index?__pk_route=/play/$1" },
     { "source": "/rave", "destination": "/api/index" },
     { "source": "/rave.html", "destination": "/api/index" },
     { "source": "/canais", "destination": "/api/index" },

@@ -1195,7 +1195,7 @@
             { label: 'Capa Animada 44', url: 'https://mir-s3-cdn-cf.behance.net/project_modules/hd/18c61d121563959.60c9cc960586d.gif' }
         ];
         const PENDING_DRAFT_KEY = 'pk_pending_signup';
-        const FILMES_API = 'https://raw.githubusercontent.com/WaveLy2308/api_pobreflix_filmes/refs/heads/main/filmes.json';
+        const FILMES_API = '/api/catalog?preview=1';
 
         const bootLoadingView = document.getElementById('bootLoadingView');
         const authLandingView = document.getElementById('authLandingView');
@@ -2302,16 +2302,34 @@
             const strip = document.getElementById('catalogPreviewStrip');
             const mosaic = document.getElementById('heroMosaicGrid');
             try {
-                const res = await fetch(FILMES_API);
-                if (!res.ok) return;
-                const text = await res.text();
-                const list = text ? JSON.parse(text.replace(/^\uFEFF/, '').trim()) : [];
-                if (!Array.isArray(list)) return;
+                let list = [];
+                try {
+                    const res = await fetch(FILMES_API);
+                    if (res.ok) {
+                        const text = await res.text();
+                        const rawParsed = text ? JSON.parse(text.replace(/^\uFEFF/, '').trim()) : [];
+                        list = Array.isArray(rawParsed) ? rawParsed : (Array.isArray(rawParsed?.items) ? rawParsed.items : []);
+                    }
+                } catch (_) {}
+
+                if (!Array.isArray(list) || list.length === 0) {
+                    const directRes = await fetch('https://api.redemuvi.lat/player_api.php?username=filmesbr&password=y8Ckdz6Dw6&action=get_vod_streams').catch(() => null);
+                    if (directRes && directRes.ok) {
+                        const directJson = await directRes.json().catch(() => []);
+                        if (Array.isArray(directJson)) {
+                            list = directJson.slice(0, 120).map((m) => ({
+                                nome: m?.name || '',
+                                capa: m?.stream_icon || '',
+                                categoria: 'Filmes'
+                            }));
+                        }
+                    }
+                }
+                if (!Array.isArray(list) || list.length === 0) return;
 
                 const unique = [];
                 const seen = new Set();
                 for (const item of list) {
-                    if (window.__pkIptv && window.__pkIptv.isIptvCatalogItem(item)) continue;
                     const name = String(item?.nome || '').replace(/\s*-\s*PK\s*$/gi, '').trim();
                     const cover = String(item?.capa || '').trim();
                     if (!name || !cover.startsWith('http')) continue;
@@ -2331,7 +2349,6 @@
                         img.src = m.capa;
                         img.alt = '';
                         img.loading = 'lazy';
-                        img.referrerPolicy = 'no-referrer';
                         img.onerror = () => tile.remove();
                         tile.appendChild(img);
                         mosaic.appendChild(tile);

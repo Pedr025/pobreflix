@@ -882,6 +882,15 @@ function renderEpisodesGallerySeason(seasonNum) {
 
 async function fetchMuviSeriesEpisodesForGallery(baseId, seriesId) {
     try {
+        if (typeof window !== 'undefined' && window.PKCatalog && typeof window.PKCatalog.fetchSeriesEpisodes === 'function') {
+            const epRes = await window.PKCatalog.fetchSeriesEpisodes({
+                tmdb_id: baseId || '',
+                series_id: seriesId || ''
+            });
+            if (Array.isArray(epRes?.episodes) && epRes.episodes.length > 0) {
+                return epRes.episodes;
+            }
+        }
         const qs = new URLSearchParams();
         if (baseId) qs.set('tmdb_id', baseId);
         if (seriesId) qs.set('series_id', seriesId);

@@ -1759,10 +1759,16 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
             })
             .then(async (r) => {
               const data = await r.json().catch(() => ({}));
-              if (!r.ok) {
-                throw new Error(data?.error || `Erro HTTP ${r.status}`);
+              if (r.ok && data?.url) {
+                return data;
               }
-              return data;
+              if (typeof window !== 'undefined' && window.PKCatalog?.resolvePlayPathWithFallback) {
+                const directUrl = await window.PKCatalog.resolvePlayPathWithFallback(playPath).catch(() => '');
+                if (directUrl) {
+                  return { ok: true, url: directUrl };
+                }
+              }
+              throw new Error(data?.error || `Erro HTTP ${r.status}`);
             })
             .then((data) => {
               if (thisLoadSeq !== mediaLoadSeq) return;
@@ -2595,11 +2601,17 @@ function renderNextCatalogChunk() {
             episodesGrid.innerHTML = '<div class="col-span-full py-8 text-center text-xs text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Carregando temporadas e episódios...</div>';
           }
           try {
-            const qs = new URLSearchParams();
-            if (movie.tmdb_id) qs.set('tmdb_id', String(movie.tmdb_id));
-            if (movie.muvi_id) qs.set('series_id', String(movie.muvi_id));
-            const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
-            const data = await res.json();
+            let data = null;
+            if (typeof window !== 'undefined' && window.PKCatalog?.fetchSeriesEpisodes) {
+              data = await window.PKCatalog.fetchSeriesEpisodes(movie).catch(() => null);
+            }
+            if (!data?.seasons?.length) {
+              const qs = new URLSearchParams();
+              if (movie.tmdb_id) qs.set('tmdb_id', String(movie.tmdb_id));
+              if (movie.muvi_id) qs.set('series_id', String(movie.muvi_id));
+              const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
+              if (res.ok) data = await res.json();
+            }
             if (data?.ok && Array.isArray(data.seasons) && data.seasons.length > 0) {
               movie.temporadas = data.seasons.map((s) => ({
                 numero: s.season_num,
@@ -2910,11 +2922,17 @@ async function renderCreateRoomSeriesEpisodePicker(seriesItem) {
     loader.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Carregando temporadas e episódios...';
     list.appendChild(loader);
     try {
-      const qs = new URLSearchParams();
-      if (seriesItem.tmdb_id) qs.set('tmdb_id', String(seriesItem.tmdb_id));
-      if (seriesItem.muvi_id) qs.set('series_id', String(seriesItem.muvi_id));
-      const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
-      const data = await res.json();
+      let data = null;
+      if (typeof window !== 'undefined' && window.PKCatalog?.fetchSeriesEpisodes) {
+        data = await window.PKCatalog.fetchSeriesEpisodes(seriesItem).catch(() => null);
+      }
+      if (!data?.seasons?.length) {
+        const qs = new URLSearchParams();
+        if (seriesItem.tmdb_id) qs.set('tmdb_id', String(seriesItem.tmdb_id));
+        if (seriesItem.muvi_id) qs.set('series_id', String(seriesItem.muvi_id));
+        const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
+        if (res.ok) data = await res.json();
+      }
       if (data?.ok && Array.isArray(data.seasons) && data.seasons.length > 0) {
         seriesItem.temporadas = data.seasons.map((s) => ({
           numero: s.season_num,
