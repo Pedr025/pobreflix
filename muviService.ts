@@ -158,10 +158,12 @@ export class MuviService {
     return path.join(os.tmpdir(), "pk_muvi_catalog_v3.json");
   }
 
-  private async fetchJson(url: string, timeoutMs = 20000): Promise<any> {
+  private async fetchJson(url: string, timeoutMs = 15000): Promise<any> {
     const res = await fetch(url, {
       headers: {
         Accept: "application/json, text/plain, */*",
+        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+        "Cache-Control": "no-cache",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
       },
       signal: AbortSignal.timeout(timeoutMs)
@@ -256,12 +258,12 @@ export class MuviService {
         const p = encodeURIComponent(password);
 
         const [vodCatsRes, seriesCatsRes, vodStreamsRes, seriesListRes, movieTmdbRes, seriesTmdbRes] = await Promise.allSettled([
-          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_categories`, 25000),
-          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series_categories`, 25000),
-          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_streams`, 45000),
-          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series`, 45000),
-          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=movies`, 45000),
-          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=series`, 45000)
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_categories`, 10000),
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series_categories`, 10000),
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_streams`, 16000),
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series`, 16000),
+          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=movies`, 12000),
+          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=series`, 12000)
         ]);
 
         const vodCats = vodCatsRes.status === "fulfilled" && Array.isArray(vodCatsRes.value) ? vodCatsRes.value : [];

@@ -269,6 +269,41 @@
         } catch (_) {}
     }
 
+    async function fetchCatalogPage(page, limit, signal) {
+        var url = '/api/catalog?page=' + page + '&limit=' + limit;
+        var res = await fetch(url, { signal: signal });
+        if (res.status === 401) {
+            await waitForAuthReady(4500);
+            res = await fetch(url, { signal: signal });
+        }
+        if (!res.ok) throw await extractHttpError(res);
+        return await res.json();
+    }
+
+    async function fetchCatalogPaginated(signal) {
+        var pageLimit = 4000;
+        var first = await fetchCatalogPage(1, pageLimit, signal);
+        var items = Array.isArray(first && first.items) ? first.items.slice() : [];
+        var total = Number((first && first.total) || items.length);
+        var limit = Number((first && first.limit) || pageLimit);
+        var totalPages = Math.max(1, Math.ceil(total / limit));
+
+        for (var p = 2; p <= totalPages; p += 3) {
+            var batch = [];
+            for (var k = p; k < p + 3 && k <= totalPages; k++) {
+                batch.push(fetchCatalogPage(k, limit, signal));
+            }
+            var results = await Promise.all(batch);
+            for (var r = 0; r < results.length; r++) {
+                var pageItems = results[r] && Array.isArray(results[r].items) ? results[r].items : [];
+                for (var idx = 0; idx < pageItems.length; idx++) {
+                    items.push(pageItems[idx]);
+                }
+            }
+        }
+        return items;
+    }
+
     async function fetchCatalog(options) {
         var opts = options || {};
         var force = Boolean(opts.force);
@@ -288,18 +323,24 @@
                 if ((!tokenBefore || isTokenExpiringSoon(tokenBefore, 10000)) && (global.__pkActiveAuthPromise || global.__pkRefreshSessionPromise)) {
                     await waitForAuthReady(6500);
                 }
-                var res = await fetch('/api/catalog?all=1', {
-                    signal: controller ? controller.signal : undefined
-                });
-                if (res.status === 401) {
-                    await waitForAuthReady(4500);
-                    res = await fetch('/api/catalog?all=1', {
-                        signal: controller ? controller.signal : undefined
-                    });
+
+                var rawList = null;
+                var sig = controller ? controller.signal : undefined;
+                try {
+                    var res = await fetch('/api/catalog?all=1', { signal: sig });
+                    if (res.status === 401) {
+                        await waitForAuthReady(4500);
+                        res = await fetch('/api/catalog?all=1', { signal: sig });
+                    }
+                    if (!res.ok) throw await extractHttpError(res);
+                    var data = await res.json();
+                    rawList = Array.isArray(data) ? data : (Array.isArray(data && data.items) ? data.items : []);
+                    if (!rawList.length) throw new Error('empty_all_response');
+                } catch (allErr) {
+                    if (sig && sig.aborted) throw allErr;
+                    rawList = await fetchCatalogPaginated(sig);
                 }
-                if (!res.ok) throw await extractHttpError(res);
-                var data = await res.json();
-                var rawList = Array.isArray(data) ? data : (Array.isArray(data && data.items) ? data.items : []);
+
                 var map = new Map();
                 for (var i = 0; i < rawList.length; i++) {
                     var norm = normalizeItem(rawList[i]);

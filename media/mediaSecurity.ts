@@ -3,6 +3,17 @@ const textDecoder = new TextDecoder();
 
 let ephemeralProcessSecret: string | null = null;
 
+function deriveDeterministicSecret(seed: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < seed.length; i++) {
+    const c = seed.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return `pk_${h1.toString(16).padStart(8, "0")}_${h2.toString(16).padStart(8, "0")}_${seed.length.toString(16)}`;
+}
+
 export function getMediaSigningSecret(explicitSecret?: string): string {
   const fromParam = String(explicitSecret || "").trim();
   if (fromParam.length >= 16) return fromParam;
@@ -12,6 +23,19 @@ export function getMediaSigningSecret(explicitSecret?: string): string {
       ? String(process.env.MEDIA_SIGNING_SECRET).trim()
       : "";
   if (fromEnv.length >= 16) return fromEnv;
+
+  if (!ephemeralProcessSecret && typeof process !== "undefined" && process.env) {
+    const seedParts = [
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+      process.env.LIVEKIT_API_SECRET,
+      process.env.MUVI_PASSWORD,
+      process.env.VERCEL_PROJECT_PRODUCTION_URL,
+      process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://dtqwnzdjugqsqwmfntfr.supabase.co"
+    ].filter(Boolean);
+    if (seedParts.length > 0) {
+      ephemeralProcessSecret = deriveDeterministicSecret(seedParts.join("|"));
+    }
+  }
 
   if (!ephemeralProcessSecret) {
     const buf = new Uint8Array(32);
@@ -253,16 +277,101 @@ export async function verifyMediaToken(
   return { payload, sourceUrl };
 }
 
+export const VOD_GATE_COOKIE_NAME = "pk_vod_gate";
+
+export function parseCookiesFromHeader(cookieHeader: string | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  const raw = String(cookieHeader || "");
+  if (!raw) return out;
+  for (const part of raw.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+export async function signVodGateToken(
+  secret: string,
+  uid: string,
+  ttlSeconds = 14400
+): Promise<{ token: string; exp: number }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const exp = nowSec + Math.max(60, Math.min(Number(ttlSeconds || 14400), 86400));
+  const payload = { v: 1, uid: String(uid || "").slice(0, 64), iat: nowSec, exp };
+  const bodyB64 = toBase64Url(textEncoder.encode(JSON.stringify(payload)));
+  const signingInput = `vg1.${bodyB64}`;
+  const hmacKey = await importHmacKey(secret);
+  const sigBuf = await crypto.subtle.sign("HMAC", hmacKey, textEncoder.encode(signingInput));
+  return {
+    token: `${signingInput}.${toBase64Url(new Uint8Array(sigBuf))}`,
+    exp
+  };
+}
+
+export async function verifyVodGateToken(
+  secret: string,
+  token: string
+): Promise<{ uid: string; exp: number } | null> {
+  const parts = String(token || "").trim().split(".");
+  if (parts.length !== 3 || parts[0] !== "vg1") return null;
+  try {
+    const signingInput = `${parts[0]}.${parts[1]}`;
+    const providedSig = fromBase64Url(parts[2]);
+    const hmacKey = await importHmacKey(secret);
+    const expectedSig = new Uint8Array(
+      await crypto.subtle.sign("HMAC", hmacKey, textEncoder.encode(signingInput))
+    );
+    if (!timingSafeEqualBytes(providedSig, expectedSig)) return null;
+    const payload = JSON.parse(textDecoder.decode(fromBase64Url(parts[1]))) as {
+      v?: number;
+      uid?: string;
+      exp?: number;
+    };
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!payload || payload.v !== 1 || !payload.uid || !Number.isFinite(payload.exp) || (payload.exp || 0) <= nowSec) {
+      return null;
+    }
+    return { uid: String(payload.uid), exp: Number(payload.exp) };
+  } catch {
+    return null;
+  }
+}
+
+export function buildVodGateSetCookieHeader(
+  token: string,
+  maxAgeSeconds = 14400,
+  isSecure = true
+): string {
+  const safeMaxAge = Math.max(60, Math.min(Math.floor(maxAgeSeconds), 86400));
+  const encoded = encodeURIComponent(token);
+  if (isSecure) {
+    return `${VOD_GATE_COOKIE_NAME}=${encoded}; HttpOnly; Path=/; Max-Age=${safeMaxAge}; SameSite=None; Secure; Partitioned`;
+  }
+  return `${VOD_GATE_COOKIE_NAME}=${encoded}; HttpOnly; Path=/; Max-Age=${safeMaxAge}; SameSite=Lax`;
+}
+
 export function validateMediaRequestOrigin(
   requestUrl: string,
   headers: Headers,
   extraAllowedOrigins?: string
 ): { ok: boolean; reason?: string } {
+  const secFetchSite = String(headers.get("sec-fetch-site") || "").trim().toLowerCase();
+  if (secFetchSite === "cross-site") {
+    return { ok: false, reason: "Requisição cross-site não autorizada." };
+  }
+
   const rawOrigin = headers.get("origin") || "";
   const rawReferer = headers.get("referer") || "";
   const candidate = rawOrigin || rawReferer;
   if (!candidate) {
-    // Native <video>, Smart TVs, and curl/load clients often omit Origin/Referer
     return { ok: true };
   }
 
@@ -273,25 +382,36 @@ export function validateMediaRequestOrigin(
     return { ok: false, reason: "Origin inválido." };
   }
 
+  const callerHostWithPort = callerOrigin.host.toLowerCase();
+  const callerHost = callerOrigin.hostname.toLowerCase();
+
   let selfOrigin: URL | null = null;
   try {
     selfOrigin = new URL(requestUrl);
   } catch {}
 
-  if (selfOrigin && callerOrigin.host.toLowerCase() === selfOrigin.host.toLowerCase()) {
-    return { ok: true };
+  if (selfOrigin) {
+    const selfHostWithPort = selfOrigin.host.toLowerCase();
+    const selfHost = selfOrigin.hostname.toLowerCase();
+    if (callerHostWithPort === selfHostWithPort || callerHost === selfHost) {
+      return { ok: true };
+    }
   }
 
-  const callerHost = callerOrigin.hostname.toLowerCase();
-  if (
-    callerHost === "localhost" ||
-    callerHost === "127.0.0.1" ||
-    callerHost.endsWith(".run.app") ||
-    callerHost.endsWith(".vercel.app") ||
-    callerHost.endsWith(".pages.dev") ||
-    callerHost.endsWith(".workers.dev")
-  ) {
-    return { ok: true };
+  const xfh = String(headers.get("x-forwarded-host") || "").split(",")[0].trim().toLowerCase();
+  const hostHdr = String(headers.get("host") || "").split(",")[0].trim().toLowerCase();
+  for (const serverHostRaw of [xfh, hostHdr]) {
+    if (!serverHostRaw) continue;
+    const serverHostNoPort = serverHostRaw.replace(/:\d+$/, "");
+    if (callerHostWithPort === serverHostRaw || callerHost === serverHostNoPort) {
+      return { ok: true };
+    }
+  }
+
+  if (callerHost === "localhost" || callerHost === "127.0.0.1") {
+    if (!selfOrigin || selfOrigin.hostname === "localhost" || selfOrigin.hostname === "127.0.0.1") {
+      return { ok: true };
+    }
   }
 
   const allowRaw =
@@ -304,7 +424,7 @@ export function validateMediaRequestOrigin(
 
   if (allowedList.length > 0) {
     const matched = allowedList.some((entry) => {
-      if (entry === "*") return true;
+      if (entry === "*") return false;
       if (entry.startsWith("http://") || entry.startsWith("https://")) {
         try {
           return new URL(entry).origin.toLowerCase() === callerOrigin.origin.toLowerCase();
@@ -317,14 +437,7 @@ export function validateMediaRequestOrigin(
     if (matched) return { ok: true };
   }
 
-  // Allow empty explicit allowlist for multi-domain preview compatibility unless strict mode enabled
-  const strictOrigin =
-    typeof process !== "undefined" && process.env?.MEDIA_STRICT_ORIGIN === "1";
-  if (!strictOrigin && allowedList.length === 0) {
-    return { ok: true };
-  }
-
-  return { ok: false, reason: "Origem não autorizada para streaming." };
+  return { ok: false, reason: "Origem não autorizada." };
 }
 
 export class SlidingWindowRateLimiter {

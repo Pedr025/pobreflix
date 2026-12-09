@@ -76,7 +76,10 @@ export function createApiApp(options: ApiAppOptions = {}): express.Express {
 
   const readEnv = (key: string): string => {
     const val = options.getEnv?.(key) ?? (typeof process !== "undefined" ? process.env?.[key] : undefined);
-    return String(val || "").trim();
+    return String(val || "")
+      .trim()
+      .replace(/^(['"])(.*)\1$/, "$2")
+      .trim();
   };
   const muviService = new MuviService(readEnv);
 
@@ -3009,11 +3012,19 @@ ${ldJson}
         res.setHeader("Cache-Control", "private, no-store");
         res.setHeader("Vary", "Accept-Encoding, Authorization");
         const acceptEncoding = String(req.headers["accept-encoding"] || "").toLowerCase();
-        if (acceptEncoding.includes("gzip")) {
+        if (acceptEncoding.includes("gzip") && snapshot.gzipBuffer.byteLength <= 4 * 1024 * 1024) {
           res.setHeader("Content-Encoding", "gzip");
-          return res.send(snapshot.gzipBuffer);
+          res.setHeader("Content-Length", String(snapshot.gzipBuffer.byteLength));
+          return res.status(200).end(snapshot.gzipBuffer);
         }
-        return res.send(snapshot.jsonBuffer);
+        if (snapshot.jsonBuffer.byteLength <= 4 * 1024 * 1024) {
+          return res.status(200).end(snapshot.jsonBuffer);
+        }
+        return res.status(413).json({
+          error: "Catálogo completo excede o limite por resposta; use paginação.",
+          code: "USE_PAGINATION",
+          total: snapshot.items.length
+        });
       }
 
       const typeFilter = String(req.query.type || "all").trim().toLowerCase();
@@ -3021,7 +3032,7 @@ ${ldJson}
       const qFilter = String(req.query.q || "").trim().toLowerCase();
       const sinceNum = Number(req.query.since || 0) || 0;
       const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
-      const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit || "60"), 10) || 60));
+      const limit = Math.min(4000, Math.max(1, parseInt(String(req.query.limit || "60"), 10) || 60));
 
       let list = snapshot.items;
       if (typeFilter === "movie" || typeFilter === "filme") {
@@ -3046,6 +3057,7 @@ ${ldJson}
 
       const start = (page - 1) * limit;
       const items = list.slice(start, start + limit);
+      const totalPages = Math.max(1, Math.ceil(list.length / limit));
 
       res.setHeader("Cache-Control", "private, no-store");
       return res.json({
@@ -3055,6 +3067,8 @@ ${ldJson}
         totalSeries: snapshot.totalSeries,
         page,
         limit,
+        totalPages,
+        hasMore: start + items.length < list.length,
         items
       });
     } catch (err: any) {
