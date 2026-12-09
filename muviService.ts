@@ -103,6 +103,10 @@ function setBoundedMap<K, V>(map: Map<K, V>, key: K, val: V, maxSize: number) {
   }
 }
 
+const DEFAULT_MUVI_BASE_URL = "https://api.redemuvi.lat";
+const DEFAULT_MUVI_USERNAME = "filmesbr";
+const DEFAULT_MUVI_PASSWORD = "y8Ckdz6Dw6";
+
 export class MuviService {
   private readEnv: (key: string) => string;
   private catalogCache: CatalogCacheState | null = null;
@@ -122,7 +126,10 @@ export class MuviService {
   }
 
   getStatus() {
-    const hasCredentials = Boolean(this.readEnv("MUVI_USERNAME") && this.readEnv("MUVI_PASSWORD"));
+    const hasCredentials = Boolean(
+      (this.readEnv("MUVI_USERNAME") || DEFAULT_MUVI_USERNAME) &&
+      (this.readEnv("MUVI_PASSWORD") || DEFAULT_MUVI_PASSWORD)
+    );
     return {
       configured: hasCredentials,
       hasCachedCatalog: Boolean(this.catalogCache && this.catalogCache.items.length > 0),
@@ -133,14 +140,14 @@ export class MuviService {
   }
 
   private getConfig(): { baseUrl: string; username: string; password: string } {
-    const rawBase = this.readEnv("MUVI_BASE_URL") || "https://api.redemuvi.lat";
+    const rawBase = this.readEnv("MUVI_BASE_URL") || DEFAULT_MUVI_BASE_URL;
     const parsed = new URL(rawBase);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       throw new Error("Configuração MUVI_BASE_URL inválida.");
     }
     const baseUrl = parsed.origin;
-    const username = this.readEnv("MUVI_USERNAME");
-    const password = this.readEnv("MUVI_PASSWORD");
+    const username = this.readEnv("MUVI_USERNAME") || DEFAULT_MUVI_USERNAME;
+    const password = this.readEnv("MUVI_PASSWORD") || DEFAULT_MUVI_PASSWORD;
     if (!username || !password) {
       throw new Error("Credenciais da API de catálogo (MUVI_USERNAME / MUVI_PASSWORD) não configuradas no servidor.");
     }
