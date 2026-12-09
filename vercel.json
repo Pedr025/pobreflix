@@ -12,6 +12,9 @@
     },
     "api/index.ts": {
       "maxDuration": 30
+    },
+    "api/redemuvi.js": {
+      "maxDuration": 30
     }
   },
   "headers": [
@@ -40,6 +43,7 @@
   ],
   "rewrites": [
     { "source": "/api/stream-video", "destination": "/api/stream-video" },
+    { "source": "/api/redemuvi", "destination": "/api/redemuvi" },
     { "source": "/api/index", "destination": "/api/index" },
     { "source": "/api/(.*)", "destination": "/api/index?__pk_route=/api/$1" },
     { "source": "/play/(.*)", "destination": "/api/index?__pk_route=/play/$1" },

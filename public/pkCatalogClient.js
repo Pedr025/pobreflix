@@ -276,27 +276,47 @@
         } catch (_) {}
     }
 
-    async function fetchCatalogPage(page, limit, signal) {
-        var url = '/api/catalog?page=' + page + '&limit=' + limit;
+    function setCatalogCache(rawItems) {
+        if (!Array.isArray(rawItems) || rawItems.length === 0) return [];
+        var map = new Map();
+        for (var i = 0; i < rawItems.length; i++) {
+            var norm = normalizeItem(rawItems[i]);
+            if (!norm || !norm.id) continue;
+            var key = String(norm.id);
+            if (!map.has(key)) map.set(key, norm);
+        }
+        var list = Array.from(map.values());
+        if (list.length > 0) {
+            _lastCatalogError = null;
+            _catalogCache = list;
+            _catalogExpiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
+            saveSlimCache(list);
+        }
+        return list;
+    }
+
+    async function fetchCatalogPageFrom(basePath, page, limit, signal, allowAuthRetry) {
+        var sep = basePath.indexOf('?') >= 0 ? '&' : '?';
+        var url = basePath + sep + 'page=' + page + '&limit=' + limit;
         var res = await fetch(url, { signal: signal });
-        if (res.status === 401) {
-            await waitForAuthReady(4500);
+        if (allowAuthRetry && res.status === 401) {
+            await waitForAuthReady(3500);
             res = await fetch(url, { signal: signal });
         }
         if (!res.ok) throw await extractHttpError(res);
         return await res.json();
     }
 
-    async function fetchCatalogPaginated(signal) {
+    async function fetchCatalogPaginatedFrom(basePath, signal, allowAuthRetry) {
         var pageLimit = 10000;
-        var first = await fetchCatalogPage(1, pageLimit, signal);
+        var first = await fetchCatalogPageFrom(basePath, 1, pageLimit, signal, allowAuthRetry);
         var items = Array.isArray(first && first.items) ? first.items.slice() : [];
         var total = Number((first && first.total) || items.length);
         var limit = Number((first && first.limit) || pageLimit);
         var totalPages = Math.max(1, Math.ceil(total / limit));
 
         for (var p = 2; p <= totalPages; p++) {
-            var res = await fetchCatalogPage(p, limit, signal);
+            var res = await fetchCatalogPageFrom(basePath, p, limit, signal, allowAuthRetry);
             var pageItems = res && Array.isArray(res.items) ? res.items : [];
             for (var idx = 0; idx < pageItems.length; idx++) {
                 items.push(pageItems[idx]);
@@ -305,10 +325,17 @@
         return items;
     }
 
+    async function fetchStaticSeedCatalog(signal) {
+        var res = await fetch('/data/redemuvi-catalog.json', { signal: signal });
+        if (!res.ok) throw await extractHttpError(res);
+        var data = await res.json();
+        return Array.isArray(data) ? data : (Array.isArray(data && data.items) ? data.items : []);
+    }
+
     async function fetchCatalog(options) {
         var opts = options || {};
         var force = Boolean(opts.force);
-        var timeoutMs = Number(opts.timeoutMs || 65000);
+        var timeoutMs = Number(opts.timeoutMs || 45000);
         var now = Date.now();
 
         if (!force && Array.isArray(_catalogCache) && _catalogCache.length > 0 && now < _catalogExpiresAt) {
@@ -322,41 +349,55 @@
             try {
                 var tokenBefore = getStoredAccessToken();
                 if ((!tokenBefore || isTokenExpiringSoon(tokenBefore, 10000)) && (global.__pkActiveAuthPromise || global.__pkRefreshSessionPromise)) {
-                    await waitForAuthReady(6500);
+                    await waitForAuthReady(4500);
                 }
 
                 var rawList = null;
                 var sig = controller ? controller.signal : undefined;
+
+                // 1. Primary server catalog API (fast 9s cap so Vercel issues never block loading)
                 try {
-                    var res = await fetch('/api/catalog?all=1', { signal: sig });
-                    if (res.status === 401) {
-                        await waitForAuthReady(4500);
-                        res = await fetch('/api/catalog?all=1', { signal: sig });
+                    var apiCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                    var apiTimer = apiCtrl ? setTimeout(function () { apiCtrl.abort(); }, 9000) : null;
+                    try {
+                        var res = await fetch('/api/catalog?all=1', { signal: apiCtrl ? apiCtrl.signal : sig });
+                        if (res.status === 401) {
+                            await waitForAuthReady(3500);
+                            res = await fetch('/api/catalog?all=1', { signal: apiCtrl ? apiCtrl.signal : sig });
+                        }
+                        if (!res.ok) throw await extractHttpError(res);
+                        var data = await res.json();
+                        rawList = Array.isArray(data) ? data : (Array.isArray(data && data.items) ? data.items : []);
+                        if (!rawList.length) throw new Error('empty_all_response');
+                    } catch (allErr) {
+                        if (sig && sig.aborted) throw allErr;
+                        if (allErr && allErr.status !== 401 && allErr.name !== 'AbortError') {
+                            rawList = await fetchCatalogPaginatedFrom('/api/catalog', sig, true);
+                        } else {
+                            throw allErr;
+                        }
+                    } finally {
+                        if (apiTimer) clearTimeout(apiTimer);
                     }
-                    if (!res.ok) throw await extractHttpError(res);
-                    var data = await res.json();
-                    rawList = Array.isArray(data) ? data : (Array.isArray(data && data.items) ? data.items : []);
-                    if (!rawList.length) throw new Error('empty_all_response');
-                } catch (allErr) {
-                    if ((sig && sig.aborted) || (allErr && allErr.status === 401)) throw allErr;
-                    rawList = await fetchCatalogPaginated(sig);
+                } catch (_) {
+                    rawList = null;
                 }
 
-                var map = new Map();
-                for (var i = 0; i < rawList.length; i++) {
-                    var norm = normalizeItem(rawList[i]);
-                    if (!norm || !norm.id) continue;
-                    var key = String(norm.id);
-                    if (!map.has(key)) map.set(key, norm);
+                // 2. Standalone RedeMuvi Vercel endpoint (/api/redemuvi)
+                if (!Array.isArray(rawList) || rawList.length === 0) {
+                    try {
+                        rawList = await fetchCatalogPaginatedFrom('/api/redemuvi', sig, false);
+                    } catch (_) {
+                        rawList = null;
+                    }
                 }
-                var list = Array.from(map.values());
-                if (list.length > 0) {
-                    _lastCatalogError = null;
-                    _catalogCache = list;
-                    _catalogExpiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
-                    saveSlimCache(list);
+
+                // 3. Static CDN RedeMuvi snapshot (/data/redemuvi-catalog.json)
+                if (!Array.isArray(rawList) || rawList.length === 0) {
+                    rawList = await fetchStaticSeedCatalog(sig);
                 }
-                return list;
+
+                return setCatalogCache(rawList || []);
             } catch (err) {
                 _lastCatalogError = err && err.message ? String(err.message) : String(err || 'Erro desconhecido');
                 console.warn('Erro ao carregar catálogo RedeMuvi:', err);
@@ -724,6 +765,7 @@
         normalizeItem: normalizeItem,
         getCachedDb: getCachedDb,
         saveSlimCache: saveSlimCache,
+        setCatalogCache: setCatalogCache,
         fetchCatalog: fetchCatalog,
         fetchItemById: fetchItemById,
         fetchVodInfo: fetchVodInfo,

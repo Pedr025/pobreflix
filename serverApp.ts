@@ -3082,6 +3082,29 @@ ${ldJson}
     }
   });
 
+  app.get("/api/redemuvi", async (req, res) => {
+    try {
+      const snapshot = await muviService.getCatalogSnapshot();
+      const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+      const limit = Math.min(10000, Math.max(1, parseInt(String(req.query.limit || "10000"), 10) || 10000));
+      const start = (page - 1) * limit;
+      const items = snapshot.items.slice(start, start + limit);
+      const totalPages = Math.max(1, Math.ceil(snapshot.items.length / limit));
+      res.setHeader("Cache-Control", "public, max-age=300");
+      return res.json({
+        ok: true,
+        total: snapshot.items.length,
+        page,
+        limit,
+        totalPages,
+        hasMore: start + items.length < snapshot.items.length,
+        items
+      });
+    } catch (err: any) {
+      return res.status(502).json({ ok: false, error: err?.message || "Erro ao consultar RedeMuvi." });
+    }
+  });
+
   app.get("/api/catalog/updates", async (req, res) => {
     try {
       const originCheck = checkRequestOrigin(req);
