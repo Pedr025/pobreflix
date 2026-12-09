@@ -2302,29 +2302,11 @@
             const strip = document.getElementById('catalogPreviewStrip');
             const mosaic = document.getElementById('heroMosaicGrid');
             try {
-                let list = [];
-                try {
-                    const res = await fetch(FILMES_API);
-                    if (res.ok) {
-                        const text = await res.text();
-                        const rawParsed = text ? JSON.parse(text.replace(/^\uFEFF/, '').trim()) : [];
-                        list = Array.isArray(rawParsed) ? rawParsed : (Array.isArray(rawParsed?.items) ? rawParsed.items : []);
-                    }
-                } catch (_) {}
-
-                if (!Array.isArray(list) || list.length === 0) {
-                    const directRes = await fetch('https://api.redemuvi.lat/player_api.php?username=filmesbr&password=y8Ckdz6Dw6&action=get_vod_streams').catch(() => null);
-                    if (directRes && directRes.ok) {
-                        const directJson = await directRes.json().catch(() => []);
-                        if (Array.isArray(directJson)) {
-                            list = directJson.slice(0, 120).map((m) => ({
-                                nome: m?.name || '',
-                                capa: m?.stream_icon || '',
-                                categoria: 'Filmes'
-                            }));
-                        }
-                    }
-                }
+                const res = await fetch(FILMES_API);
+                if (!res.ok) return;
+                const text = await res.text();
+                const rawParsed = text ? JSON.parse(text.replace(/^\uFEFF/, '').trim()) : [];
+                const list = Array.isArray(rawParsed) ? rawParsed : (Array.isArray(rawParsed?.items) ? rawParsed.items : []);
                 if (!Array.isArray(list) || list.length === 0) return;
 
                 const unique = [];

@@ -1759,16 +1759,10 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
             })
             .then(async (r) => {
               const data = await r.json().catch(() => ({}));
-              if (r.ok && data?.url) {
-                return data;
+              if (!r.ok || !data?.url) {
+                throw new Error(data?.error || `Erro HTTP ${r.status}`);
               }
-              if (typeof window !== 'undefined' && window.PKCatalog?.resolvePlayPathWithFallback) {
-                const directUrl = await window.PKCatalog.resolvePlayPathWithFallback(playPath).catch(() => '');
-                if (directUrl) {
-                  return { ok: true, url: directUrl };
-                }
-              }
-              throw new Error(data?.error || `Erro HTTP ${r.status}`);
+              return data;
             })
             .then((data) => {
               if (thisLoadSeq !== mediaLoadSeq) return;

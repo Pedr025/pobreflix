@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
+import { CATALOG_SEED_GZ_B64, CATALOG_SEED_UPDATED_AT } from "./catalogSeed.ts";
 
 export interface MuviCatalogItem {
   id: string;
@@ -248,6 +249,22 @@ export class MuviService {
     }
   }
 
+  private tryLoadBundledSeed(): CatalogCacheState | null {
+    try {
+      if (!CATALOG_SEED_GZ_B64) return null;
+      const gz = Buffer.from(CATALOG_SEED_GZ_B64, "base64");
+      const rawJson = zlib.gunzipSync(gz).toString("utf8");
+      const items = JSON.parse(rawJson);
+      if (!Array.isArray(items) || items.length === 0) return null;
+      const updatedAt = Number(CATALOG_SEED_UPDATED_AT) || Date.now();
+      const state = this.buildStateFromItems(items, updatedAt);
+      state.expiresAt = Date.now() - 1;
+      return state;
+    } catch {
+      return null;
+    }
+  }
+
   private async refreshCatalog(): Promise<CatalogCacheState> {
     if (this.catalogInFlight) return this.catalogInFlight;
 
@@ -258,12 +275,12 @@ export class MuviService {
         const p = encodeURIComponent(password);
 
         const [vodCatsRes, seriesCatsRes, vodStreamsRes, seriesListRes, movieTmdbRes, seriesTmdbRes] = await Promise.allSettled([
-          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_categories`, 10000),
-          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series_categories`, 10000),
-          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_streams`, 16000),
-          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series`, 16000),
-          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=movies`, 12000),
-          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=series`, 12000)
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_categories`, 12000),
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series_categories`, 12000),
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_streams`, 20000),
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series`, 20000),
+          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=movies`, 20000),
+          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=series`, 20000)
         ]);
 
         const vodCats = vodCatsRes.status === "fulfilled" && Array.isArray(vodCatsRes.value) ? vodCatsRes.value : [];
@@ -454,6 +471,12 @@ export class MuviService {
           this.refreshCatalog().catch(() => {});
         }
         return diskState;
+      }
+      const seedState = this.tryLoadBundledSeed();
+      if (seedState) {
+        this.catalogCache = seedState;
+        this.refreshCatalog().catch(() => {});
+        return seedState;
       }
     }
 
@@ -677,6 +700,11 @@ export class MuviService {
       const res = await fetch(targetUrl, {
         method: "GET",
         redirect: "manual",
+        headers: {
+          Accept: "*/*",
+          "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
         signal: AbortSignal.timeout(12000)
       });
 

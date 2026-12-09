@@ -447,30 +447,27 @@ export function pkPlayerMp4FixPlugin() {
                 }
             }
             if (typeof rawStreamUrl === 'string' && /^\\/(?:api\\/)?play\\//i.test(rawStreamUrl.trim())) {
-                let resolvedDirect = '';
                 try {
                     const resolveUrl = rawStreamUrl.trim() + (rawStreamUrl.includes('?') ? '&' : '?') + 'mode=json';
                     const playRes = await fetch(resolveUrl);
                     if (loadSeq !== pkLoadMovieSeq) return;
-                    if (playRes.ok) {
-                        const playData = await playRes.json();
-                        if (playData && playData.url) {
-                            resolvedDirect = playData.url;
+                    if (!playRes.ok) {
+                        const errData = await playRes.json().catch(() => ({}));
+                        if (typeof showToast === 'function') {
+                            showToast(errData?.error || 'Não foi possível obter o link de reprodução.');
                         }
+                        return;
+                    }
+                    const playData = await playRes.json();
+                    if (playData && playData.url) {
+                        rawStreamUrl = playData.url;
                     }
                 } catch (err) {
                     console.warn('Erro ao resolver link RedeMuvi sob demanda:', err);
-                }
-                if (!resolvedDirect && window.PKCatalog && typeof window.PKCatalog.resolvePlayPathWithFallback === 'function') {
-                    try {
-                        resolvedDirect = await window.PKCatalog.resolvePlayPathWithFallback(rawStreamUrl);
-                    } catch (_) {}
-                    if (loadSeq !== pkLoadMovieSeq) return;
-                }
-                if (resolvedDirect) {
-                    rawStreamUrl = resolvedDirect;
-                } else if (typeof showToast === 'function') {
-                    showToast('Não foi possível obter o link de reprodução.');
+                    if (typeof showToast === 'function') {
+                        showToast('Não foi possível obter o link de reprodução.');
+                    }
+                    return;
                 }
             }
 

@@ -13,13 +13,25 @@ export default function handler(req: any, res: any) {
     if (pkRoute) {
       parsed.searchParams.delete("__pk_route");
       const qs = parsed.searchParams.toString();
-      if (parsed.pathname === "/api/index" || parsed.pathname === "/api" || parsed.pathname === "/") {
-        const targetPath = pkRoute.startsWith("/") ? pkRoute : `/${pkRoute}`;
-        req.url = qs ? `${targetPath}?${qs}` : targetPath;
+      const targetPath = pkRoute.startsWith("/") ? pkRoute : `/${pkRoute}`;
+      if (
+        (targetPath.startsWith("/api/") || targetPath.startsWith("/play/")) &&
+        targetPath !== "/api/index" &&
+        targetPath !== "/api/index.ts"
+      ) {
+        const nextUrl = qs ? `${targetPath}?${qs}` : targetPath;
+        req.url = nextUrl;
+        req.originalUrl = nextUrl;
       } else {
-        req.url = qs ? `${parsed.pathname}?${qs}` : parsed.pathname;
+        const nextUrl = qs ? `${parsed.pathname}?${qs}` : parsed.pathname;
+        req.url = nextUrl;
+        req.originalUrl = nextUrl;
       }
-    } else if (parsed.pathname === "/api/index" || parsed.pathname === "/api") {
+    } else if (
+      parsed.pathname === "/api/index" ||
+      parsed.pathname === "/api/index.ts" ||
+      parsed.pathname === "/api"
+    ) {
       const orig = String(
         req?.headers?.["x-vercel-original-url"] ||
         req?.headers?.["x-forwarded-uri"] ||
@@ -28,9 +40,16 @@ export default function handler(req: any, res: any) {
       ).trim();
       if (orig.startsWith("/api/") || orig.startsWith("/play/")) {
         req.url = orig;
+        req.originalUrl = orig;
       }
     }
-  } catch {}
-  return app(req, res);
+    return app(req, res);
+  } catch (err: any) {
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ error: err?.message || "Erro interno na função da API." }));
+    }
+  }
 }
 

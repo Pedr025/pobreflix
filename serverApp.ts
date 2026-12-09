@@ -3032,7 +3032,7 @@ ${ldJson}
       const qFilter = String(req.query.q || "").trim().toLowerCase();
       const sinceNum = Number(req.query.since || 0) || 0;
       const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
-      const limit = Math.min(4000, Math.max(1, parseInt(String(req.query.limit || "60"), 10) || 60));
+      const limit = Math.min(10000, Math.max(1, parseInt(String(req.query.limit || "60"), 10) || 60));
 
       let list = snapshot.items;
       if (typeFilter === "movie" || typeFilter === "filme") {
