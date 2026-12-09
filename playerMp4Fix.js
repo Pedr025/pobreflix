@@ -189,6 +189,37 @@ function getProxyStreamUrl(rawUrl, cacheBust = false) {
 
 const signedMediaUrlCache = new Map();
 
+async function getPlayerAccessTokenSafe() {
+    try {
+        if (window.__pkActiveAuthPromise) {
+            await Promise.race([
+                Promise.resolve(window.__pkActiveAuthPromise).catch(() => null),
+                new Promise((r) => setTimeout(r, 3500))
+            ]);
+        }
+    } catch (_) {}
+    try {
+        if (window.PKCatalog?.getStoredAccessToken) {
+            const t = window.PKCatalog.getStoredAccessToken();
+            if (t) return t;
+        }
+    } catch (_) {}
+    try {
+        const client = window.supabaseClient;
+        if (client?.auth?.getSession) {
+            const { data } = await client.auth.getSession();
+            if (data?.session?.access_token) return data.session.access_token;
+        }
+    } catch (_) {}
+    try {
+        const rawAuth = localStorage.getItem('pkfilmes_supabase_auth');
+        const parsed = rawAuth ? JSON.parse(rawAuth) : null;
+        return parsed?.currentSession?.access_token || parsed?.access_token || '';
+    } catch (_) {
+        return '';
+    }
+}
+
 async function resolveSignedMediaUrl(rawUrl, roomId = '', timeoutMs = 800) {
     const clean = String(rawUrl || '').trim();
     if (!clean || isManagedMediaProxyUrl(clean)) return clean;
@@ -201,14 +232,11 @@ async function resolveSignedMediaUrl(rawUrl, roomId = '', timeoutMs = 800) {
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
         const headers = { 'Content-Type': 'application/json' };
-        try {
-            const rawAuth = localStorage.getItem('pkfilmes_supabase_auth');
-            const parsed = rawAuth ? JSON.parse(rawAuth) : null;
-            const tok = parsed?.currentSession?.access_token || parsed?.access_token;
-            if (tok) headers['Authorization'] = `Bearer ${tok}`;
-        } catch (_) {}
+        const tok = await getPlayerAccessTokenSafe();
+        if (tok) headers['Authorization'] = `Bearer ${tok}`;
         const res = await fetch('/api/media-token', {
             method: 'POST',
+            credentials: 'same-origin',
             headers,
             body: JSON.stringify({
                 url: clean,
@@ -370,10 +398,16 @@ async function probeStreamKind(probeUrl, timeoutMs = 4500) {
         const target = probeUrl.includes('/api/stream-video') && !probeUrl.includes('_r=')
             ? getProxyStreamUrl(probeUrl, 'probe')
             : probeUrl;
+        const isInternalApi = target.startsWith('/') || target.includes('/api/');
+        const tok = isInternalApi ? await getPlayerAccessTokenSafe() : '';
         let res = await fetch(target, {
             method: 'GET',
             cache: 'no-store',
-            headers: { Range: 'bytes=0-31' },
+            credentials: isInternalApi ? 'same-origin' : 'omit',
+            headers: {
+                Range: 'bytes=0-31',
+                ...(isInternalApi && tok ? { Authorization: `Bearer ${tok}` } : {})
+            },
             signal: controller.signal
         });
         if (res.status === 416 || res.status === 501 || res.status >= 500) {
@@ -384,9 +418,12 @@ async function probeStreamKind(probeUrl, timeoutMs = 4500) {
             const retryTarget = probeUrl.includes('/api/stream-video')
                 ? getProxyStreamUrl(probeUrl, 'probe2')
                 : probeUrl;
+            const retryTok = isInternalApi ? await getPlayerAccessTokenSafe() : '';
             res = await fetch(retryTarget, {
                 method: 'GET',
                 cache: 'no-store',
+                credentials: isInternalApi ? 'same-origin' : 'omit',
+                headers: isInternalApi && retryTok ? { Authorization: `Bearer ${retryTok}` } : {},
                 signal: controller.signal
             });
         }
@@ -548,10 +585,13 @@ async function diagnoseStreamFailure(cleanUrl, mediaError = null) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 7000);
         try {
+            const diagTok = await getPlayerAccessTokenSafe();
+            const diagAuthHeaders = diagTok ? { Authorization: `Bearer ${diagTok}` } : {};
             let res = await fetch(diagUrl, {
                 method: 'GET',
                 cache: 'no-store',
-                headers: { Range: 'bytes=0-63' },
+                credentials: 'same-origin',
+                headers: { Range: 'bytes=0-63', ...diagAuthHeaders },
                 signal: controller.signal
             });
             if (res.status === 416 || res.status === 501 || res.status === 404 || res.status >= 500) {
@@ -563,6 +603,8 @@ async function diagnoseStreamFailure(cleanUrl, mediaError = null) {
                 res = await fetch(getProxyStreamUrl(cleanOrigForRetry, 'diag2'), {
                     method: 'GET',
                     cache: 'no-store',
+                    credentials: 'same-origin',
+                    headers: diagAuthHeaders,
                     signal: controller.signal
                 });
                 if (res.status === 416 || res.status === 501 || res.status === 404) {
@@ -570,6 +612,8 @@ async function diagnoseStreamFailure(cleanUrl, mediaError = null) {
                     res = await fetch(getProxyStreamUrl(cleanOrigForRetry, 'diag3'), {
                         method: 'HEAD',
                         cache: 'no-store',
+                        credentials: 'same-origin',
+                        headers: diagAuthHeaders,
                         signal: controller.signal
                     });
                 }
@@ -625,9 +669,14 @@ async function diagnoseStreamFailure(cleanUrl, mediaError = null) {
         }
     }
 
-    if (sawHtml || lastStatus === 403 || lastStatus >= 500) {
+    if ((sawHtml || lastStatus === 403 || lastStatus >= 500) && !cleanUrl.includes('/api/media/stream')) {
         try {
-            const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanUrl)}`, { cache: 'no-store' });
+            const resolveTok = await getPlayerAccessTokenSafe();
+            const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanUrl)}`, {
+                cache: 'no-store',
+                credentials: 'same-origin',
+                headers: resolveTok ? { Authorization: `Bearer ${resolveTok}` } : {}
+            });
             if (resolveRes.ok) {
                 const resolveData = await resolveRes.json();
                 if (resolveData?.redirected && resolveData?.httpsUrl) {
@@ -667,7 +716,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     destroyExtraPlayers();
     hideFallbackNotice();
 
-    const { bufferingSpinner, playPauseBtn, showToast } = ui;
+    const { bufferingSpinner, playPauseBtn, showToast, preferredKind = '' } = ui;
     const hideSpinner = () => {
         if (bufferingSpinner) bufferingSpinner.style.display = 'none';
     };
@@ -910,6 +959,9 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         activeHls = new Hls({
             enableWorker: false,
             lowLatencyMode: false,
+            xhrSetup: (xhr) => {
+                try { xhr.withCredentials = true; } catch (_) {}
+            },
             manifestLoadingTimeOut: 15000,
             levelLoadingTimeOut: 15000,
             manifestLoadingMaxRetry: 4,
@@ -1073,7 +1125,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
                 !fromWatchdog &&
                 isManagedMediaProxyUrl(failingUrl) &&
                 !failingUrl.includes('_r=') &&
-                errCode === 3;
+                (errCode === 3 || errCode === 4 || failingUrl.includes('/api/media/stream'));
 
             if (shouldProbeFailing) {
                 const probeTimeout = !hasMoreCandidates ? 4500 : 2500;
@@ -1084,14 +1136,18 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
             // When the primary proxy call fails on a non-TS domain stream, resolve HTTP 302 redirects (e.g. IPTV -> Cloudflare LB HTTPS)
             // immediately before burning retry delays on dead WAF-blocked hops.
             if (
-                isManagedMediaProxyUrl(failingUrl) &&
+                failingUrl.includes('/api/stream-video') &&
+                !cleanUrl.includes('/api/media/stream') &&
                 !probedUrls.has('__resolved_https_redirect__') &&
                 !/\.(?:ts|flv)(\?|#|$)/i.test(cleanUrl)
             ) {
                 probedUrls.add('__resolved_https_redirect__');
                 try {
+                    const resolveTok = await getPlayerAccessTokenSafe();
                     const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanUrl)}`, {
-                        cache: 'no-store'
+                        cache: 'no-store',
+                        credentials: 'same-origin',
+                        headers: resolveTok ? { Authorization: `Bearer ${resolveTok}` } : {}
                     });
                     if (resolveRes.ok) {
                         const resolveData = await resolveRes.json();
@@ -1248,7 +1304,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         advanceCandidate(false);
     });
 
-    const isTs = /\.(ts|flv)(\?|#|$)/i.test(cleanUrl);
+    const isTs = preferredKind === 'mpegts' || preferredKind === 'flv' || /\.(ts|flv)(\?|#|$)/i.test(cleanUrl);
     if (isTs) {
         showSpinner();
         (async () => {
@@ -1273,7 +1329,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         return;
     }
 
-    const isHls = /\.m3u8(\?|#|$)/i.test(cleanUrl);
+    const isHls = preferredKind === 'hls' || /\.m3u8(\?|#|$)/i.test(cleanUrl);
     if (isHls && !videoEl.canPlayType('application/vnd.apple.mpegurl')) {
         mountHls(candidates[0]).then((mounted) => {
             if (!mounted && seq === playerLoadSeq) {

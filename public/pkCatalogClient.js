@@ -754,6 +754,34 @@
         return tmdbData;
     }
 
+    function buildPlayStreamPath(item, opts) {
+        if (!item) return '';
+        var o = opts || {};
+        var direct = String(
+            item.embed_url || item.player || item.url || item.stream || item.stream_url || ''
+        ).trim();
+        var cleanExt = String(item.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
+        var pathOut = '';
+        if (direct && /^(?:https?:\/\/|\/(?:api\/)?play\/)/i.test(direct)) {
+            pathOut = direct;
+        } else if (item.episode_id || (item.isEpisode && item.muvi_id)) {
+            var epId = String(item.episode_id || item.muvi_id).trim();
+            if (epId) pathOut = '/api/play/series/' + encodeURIComponent(epId) + '.' + cleanExt;
+        } else if (!item.isSerie && !String(item.id || '').includes('_S') && item.muvi_id) {
+            pathOut = '/api/play/movie/' + encodeURIComponent(String(item.muvi_id).trim()) + '.' + cleanExt;
+        }
+        if (!pathOut) return '';
+        if (o.absolute && pathOut.charAt(0) === '/') {
+            try {
+                var baseHref = (global.location && global.location.origin && global.location.origin !== 'null')
+                    ? global.location.origin
+                    : (global.location ? global.location.href : '');
+                if (baseHref) return new URL(pathOut, baseHref).href;
+            } catch (_) {}
+        }
+        return pathOut;
+    }
+
     global.PKCatalog = {
         fixMojibake: fixMojibake,
         getTmdbId: getTmdbId,
@@ -761,6 +789,7 @@
         findItemInCatalog: findItemInCatalog,
         isRedeMuviItem: isRedeMuviItem,
         getStoredAccessToken: getStoredAccessToken,
+        waitForAuthReady: waitForAuthReady,
         getLastError: function () { return _lastCatalogError; },
         normalizeItem: normalizeItem,
         getCachedDb: getCachedDb,
@@ -771,6 +800,7 @@
         fetchVodInfo: fetchVodInfo,
         fetchSeriesEpisodes: fetchSeriesEpisodes,
         buildPlayerUrl: buildPlayerUrl,
+        buildPlayStreamPath: buildPlayStreamPath,
         fetchTmdbDetails: fetchTmdbDetails
     };
 })(typeof window !== 'undefined' ? window : globalThis);

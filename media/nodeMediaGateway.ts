@@ -9,9 +9,12 @@ import {
   computeCanonicalContentId,
   extractClientIp,
   getMediaSigningSecret,
+  parseCookiesFromHeader,
   SlidingWindowRateLimiter,
   validateMediaRequestOrigin,
   verifyMediaToken,
+  verifyVodGateToken,
+  VOD_GATE_COOKIE_NAME,
   type MediaAccessScope
 } from "./mediaSecurity.ts";
 import { createStoreFromEnv, runMediaCacheGc, type SharedMediaStore } from "./r2RestStore.ts";
@@ -135,6 +138,31 @@ export async function handleSignedMediaStreamFetch(
     return jsonResp(403, { error: "Identificador de conteúdo divergente do token." });
   }
 
+  const verifiedHeaderUid = String(request.headers.get("x-pk-verified-uid") || "").trim();
+  const cookies = parseCookiesFromHeader(request.headers.get("cookie"));
+  const gateCookie = cookies[VOD_GATE_COOKIE_NAME] || "";
+  const verifiedGate = gateCookie ? await verifyVodGateToken(secret, gateCookie) : null;
+
+  if (verified.payload.uid) {
+    const secFetchSite = String(request.headers.get("sec-fetch-site") || "").trim().toLowerCase();
+    const hasSameOriginContext =
+      originCheck.ok &&
+      (secFetchSite === "same-origin" ||
+        secFetchSite === "same-site" ||
+        Boolean(request.headers.get("referer") || request.headers.get("origin")));
+
+    const uidMatches = verifiedHeaderUid
+      ? verifiedHeaderUid === verified.payload.uid
+      : gateCookie
+        ? Boolean(verifiedGate && verifiedGate.uid === verified.payload.uid)
+        : hasSameOriginContext;
+    if (!uidMatches) {
+      return jsonResp(403, { error: "Sessão não autorizada para reproduzir esta mídia." });
+    }
+  } else if (!(verified.payload.scope === "watchparty" && verified.payload.rid)) {
+    return jsonResp(403, { error: "Token de mídia sem vínculo de sessão válido." });
+  }
+
   const inEdge = transport ? transport.isEdgeRuntime : typeof process === "undefined";
   try {
     await assertSafeExternalUrl(verified.sourceUrl, transport?.dnsLookup, inEdge);
@@ -184,8 +212,12 @@ export async function handleIssueMediaTokenFetch(
     return jsonResp(403, { error: originCheck.reason || "Origem não autorizada." });
   }
 
+  if (!options?.uid) {
+    return jsonResp(401, { error: "Autenticação obrigatória para gerar token de mídia." });
+  }
+
   const clientIp = extractClientIp(request.headers);
-  const rl = getMediaRateLimiter().check(`tok:${clientIp}:${options?.uid || "anon"}`);
+  const rl = getMediaRateLimiter().check(`tok:${clientIp}:${options.uid}`);
   if (!rl.allowed) {
     return jsonResp(429, { error: "Muitas emissões de token." }, { "Retry-After": String(rl.retryAfterSec) });
   }

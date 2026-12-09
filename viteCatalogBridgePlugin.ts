@@ -639,6 +639,35 @@ function patchIndexHtml(html: string): string {
         }`
   );
 
+  // Resolver link RedeMuvi ao criar Watch Party na Home
+  out = out.replace(
+    `                const streamUrl = extractSrcIfIframe(selectedWpMovie.player || selectedWpMovie.url || '');`,
+    `                let wpTarget = selectedWpMovie;
+                let streamUrl = window.PKCatalog
+                    ? window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true })
+                    : extractSrcIfIframe(wpTarget.embed_url || wpTarget.player || wpTarget.url || '');
+                if (!streamUrl && (wpTarget.isSerie || String(wpTarget.id || '').includes('_S')) && window.PKCatalog?.fetchSeriesEpisodes) {
+                    const epRes = await window.PKCatalog.fetchSeriesEpisodes(wpTarget).catch(() => null);
+                    const firstEp = Array.isArray(epRes?.episodes) ? epRes.episodes[0] : null;
+                    if (firstEp) {
+                        wpTarget = Object.assign({}, wpTarget, firstEp, {
+                            nome: (wpTarget.nome || epRes?.name || 'Série') + ' - T' + (firstEp.season_num || 1) + ':E' + (firstEp.episode_num || 1)
+                        });
+                        streamUrl = window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true });
+                    }
+                }
+                if (!streamUrl && wpTarget.id && window.PKCatalog?.fetchItemById) {
+                    const single = await window.PKCatalog.fetchItemById(wpTarget.id).catch(() => null);
+                    if (single) {
+                        wpTarget = Object.assign({}, wpTarget, single);
+                        streamUrl = window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true });
+                    }
+                }
+                if (!/^https?:\\/\\//i.test(String(streamUrl || ''))) {
+                    throw new Error('Este título não possui um link de reprodução válido.');
+                }`
+  );
+
   // Remover script completo dos flocos de neve
   out = out.replace(
     /\s*<script>\s*\(function initChristmasSnowfall\(\) \{[\s\S]*?\}\)\(\);\s*<\/script>/,
@@ -1004,6 +1033,34 @@ function patchInfantilHtml(html: string): string {
             }
         }
         window.populateHeaderNotifications = populateHeaderNotifications;`
+  );
+
+  out = out.replace(
+    `                const streamUrl = extractSrcIfIframe(selectedWpMovie.player || selectedWpMovie.url || '');`,
+    `                let wpTarget = selectedWpMovie;
+                let streamUrl = window.PKCatalog
+                    ? window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true })
+                    : extractSrcIfIframe(wpTarget.embed_url || wpTarget.player || wpTarget.url || '');
+                if (!streamUrl && (wpTarget.isSerie || String(wpTarget.id || '').includes('_S')) && window.PKCatalog?.fetchSeriesEpisodes) {
+                    const epRes = await window.PKCatalog.fetchSeriesEpisodes(wpTarget).catch(() => null);
+                    const firstEp = Array.isArray(epRes?.episodes) ? epRes.episodes[0] : null;
+                    if (firstEp) {
+                        wpTarget = Object.assign({}, wpTarget, firstEp, {
+                            nome: (wpTarget.nome || epRes?.name || 'Série') + ' - T' + (firstEp.season_num || 1) + ':E' + (firstEp.episode_num || 1)
+                        });
+                        streamUrl = window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true });
+                    }
+                }
+                if (!streamUrl && wpTarget.id && window.PKCatalog?.fetchItemById) {
+                    const single = await window.PKCatalog.fetchItemById(wpTarget.id).catch(() => null);
+                    if (single) {
+                        wpTarget = Object.assign({}, wpTarget, single);
+                        streamUrl = window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true });
+                    }
+                }
+                if (!/^https?:\\/\\//i.test(String(streamUrl || ''))) {
+                    throw new Error('Este título não possui um link de reprodução válido.');
+                }`
   );
 
   return out;
@@ -1701,8 +1758,84 @@ function patchDetalhesHtml(html: string): string {
   );
 
   out = out.replace(
+    `            document.getElementById('heroBg').style.backgroundImage = \`url(\${TMDB_IMG_URL}\${data.backdrop_path || data.poster_path})\`;`,
+    `            const rawBackdrop = data.backdrop_path || data.poster_path || (currentPlayerTarget && currentPlayerTarget.capa) || '';
+            const heroBgUrl = /^https?:\\/\\//i.test(rawBackdrop) ? rawBackdrop : (rawBackdrop ? \`\${TMDB_IMG_URL}\${rawBackdrop}\` : '');
+            if (heroBgUrl) {
+                document.getElementById('heroBg').style.backgroundImage = \`url("\${heroBgUrl}")\`;
+            }`
+  );
+
+  out = out.replace(
+    `            document.getElementById('movieDuration').textContent = isSerie ? \`\${data.number_of_seasons} Temp.\` : \`\${data.runtime || 0} min\`;`,
+    `            const epSeasonCount = Array.isArray(episodesOfThisSerie) && episodesOfThisSerie.length > 0
+                ? new Set(episodesOfThisSerie.map(e => Number(e.season_num) || 1)).size
+                : 1;
+            const seasonsCount = Number(data.number_of_seasons) || epSeasonCount;
+            document.getElementById('movieDuration').textContent = isSerie ? \`\${seasonsCount} Temp.\` : \`\${data.runtime || 0} min\`;`
+  );
+
+  out = out.replace(
+    `                const img = actor.profile_path ? \`\${TMDB_EP_IMG}\${actor.profile_path}\` : 'https://via.placeholder.com/100x100?text=?';`,
+    `                const rawActorImg = actor.profile_path || '';
+                const img = rawActorImg ? (/^https?:\\/\\//i.test(rawActorImg) ? rawActorImg : \`\${TMDB_EP_IMG}\${rawActorImg}\`) : 'https://via.placeholder.com/100x100?text=?';`
+  );
+
+  out = out.replace(
+    `                const thumb = tmdbEp?.still_path ? \`\${TMDB_EP_IMG}\${tmdbEp.still_path}\` : ep.capa;
+                const epTitle = \`Episódio \${epNum}: \${tmdbEp?.name || ep.nome}\`;`,
+    `                const rawThumb = tmdbEp?.still_path ? \`\${TMDB_EP_IMG}\${tmdbEp.still_path}\` : (ep.capa || (currentPlayerTarget && currentPlayerTarget.capa) || 'https://via.placeholder.com/250x140?text=Sem+Capa');
+                const thumb = rawThumb;
+                const epTitle = \`Episódio \${epNum}: \${tmdbEp?.name || ep.nome || ep.title || ('Episódio ' + epNum)}\`;
+                if (currentPlayerTarget && !ep.series_name) {
+                    ep.series_name = currentTMDBData?.name || currentTMDBData?.title || currentPlayerTarget.series_name || currentPlayerTarget.nome || '';
+                }`
+  );
+
+
+  out = out.replace(
     `.filter(m => m.categoria === categoria && !m.id.includes('_S'))`,
     `.filter(m => m.categoria === categoria && !m.isSerie && !String(m.id || '').includes('_S'))`
+  );
+
+  out = out.replace(
+    `        function openPlayerModal(ep = null) {
+            muteHeroBackgroundTrailer();
+            let selectedId = null;
+            try {
+                const raw = localStorage.getItem('selectedMovie');
+                selectedId = raw ? JSON.parse(raw)?.id : null;
+            } catch (e) {}
+            const matched = ep
+                || (selectedId ? (allMovies.find(m => String(m.id) === String(selectedId)) || allMovies.find(m => String(m.id).startsWith(String(selectedId) + '_'))) : null)
+                || currentPlayerTarget;
+            if (matched) {
+                currentPlayerTarget = matched;
+                window.currentPlayerTarget = matched;
+            }
+            document.getElementById('playerModal').style.display = 'flex';
+        }`,
+    `        function openPlayerModal(ep = null) {
+            muteHeroBackgroundTrailer();
+            if (ep) {
+                currentPlayerTarget = ep;
+                window.currentPlayerTarget = ep;
+            } else if (!currentPlayerTarget) {
+                let selectedId = null;
+                try {
+                    const raw = localStorage.getItem('selectedMovie');
+                    selectedId = raw ? JSON.parse(raw)?.id : null;
+                } catch (e) {}
+                const matched = selectedId
+                    ? (window.PKCatalog ? window.PKCatalog.findItemInCatalog(allMovies, selectedId) : (allMovies.find(m => String(m.id) === String(selectedId)) || allMovies.find(m => String(m.id).startsWith(String(selectedId) + '_'))))
+                    : null;
+                if (matched) {
+                    currentPlayerTarget = matched;
+                    window.currentPlayerTarget = matched;
+                }
+            }
+            document.getElementById('playerModal').style.display = 'flex';
+        }`
   );
 
   out = out.replace(
@@ -1725,6 +1858,47 @@ function patchDetalhesHtml(html: string): string {
                 : \`player.html?id=\${encodeURIComponent(currentPlayerTarget.id)}\`;
             window.location.href = targetUrl;
         }`
+  );
+
+  out = out.replace(
+    `                        const isSerieItem = window.currentPlayerTarget.id?.includes('_S');`,
+    `                        const isSerieItem = Boolean(window.currentPlayerTarget.isSerie || window.currentPlayerTarget.isEpisode || String(window.currentPlayerTarget.id || '').includes('_S'));`
+  );
+
+  out = out.replace(
+    `                const streamUrl = extractSrcIfIframe(window.currentPlayerTarget.player || window.currentPlayerTarget.url || '');`,
+    `                let wpTarget = window.currentPlayerTarget;
+                let streamUrl = window.PKCatalog
+                    ? window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true })
+                    : extractSrcIfIframe(wpTarget.embed_url || wpTarget.player || wpTarget.url || '');
+                if (!streamUrl && (wpTarget.isSerie || String(wpTarget.id || '').includes('_S'))) {
+                    if (Array.isArray(episodesOfThisSerie) && episodesOfThisSerie.length > 0) {
+                        wpTarget = Object.assign({}, wpTarget, episodesOfThisSerie[0], {
+                            nome: (wpTarget.series_name || wpTarget.nome || 'Série') + ' - T' + (episodesOfThisSerie[0].season_num || 1) + ':E' + (episodesOfThisSerie[0].episode_num || 1)
+                        });
+                        streamUrl = window.PKCatalog ? window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true }) : '';
+                    } else if (window.PKCatalog?.fetchSeriesEpisodes) {
+                        const epRes = await window.PKCatalog.fetchSeriesEpisodes(wpTarget).catch(() => null);
+                        const firstEp = Array.isArray(epRes?.episodes) ? epRes.episodes[0] : null;
+                        if (firstEp) {
+                            wpTarget = Object.assign({}, wpTarget, firstEp, {
+                                nome: (wpTarget.series_name || wpTarget.nome || epRes?.name || 'Série') + ' - T' + (firstEp.season_num || 1) + ':E' + (firstEp.episode_num || 1)
+                            });
+                            streamUrl = window.PKCatalog.buildPlayStreamPath(wpTarget, { absolute: true });
+                        }
+                    }
+                }
+                if (!/^https?:\\/\\//i.test(String(streamUrl || ''))) {
+                    throw new Error('Este título não possui um link de reprodução válido.');
+                }`
+  );
+
+  out = out.replace(
+    `            } catch (err) {
+                console.error("Error creating room:", err);`,
+    `            } catch (err) {
+                console.error("Error creating room:", err);
+                alert("Erro ao criar sala: " + (err?.message || 'Não foi possível criar a sala.'));`
   );
 
   out = out.replace(

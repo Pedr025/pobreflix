@@ -1116,7 +1116,7 @@ function isDirectStreamUrl(url) {
   return true;
 }
 
-function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomState, isAdminNow, seq = mediaLoadSeq) {
+function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomState, isAdminNow, seq = mediaLoadSeq, preferredKind = '') {
   if (!videoPlayer || seq !== mediaLoadSeq) return;
   destroyHlsPlayer();
   hideVideoRetryOverlay();
@@ -1130,9 +1130,13 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   } catch (_) {}
 
   const isHls =
+    preferredKind === 'hls' ||
     /\.m3u8(\?|#|$)/i.test(rawOriginalUrl || '') ||
     /\.m3u8(\?|#|$)/i.test(srcToLoad || '');
-  const isTs = /\.(ts|flv)(\?|#|$)/i.test(rawOriginalUrl || '');
+  const isTs =
+    preferredKind === 'mpegts' ||
+    preferredKind === 'flv' ||
+    /\.(ts|flv)(\?|#|$)/i.test(rawOriginalUrl || '');
 
   const normalizedOriginal = normalizeMediaStreamUrl(rawOriginalUrl) || String(rawOriginalUrl || '').trim();
   const directHttpsFallback = getDirectHttpsFallbackUrl(normalizedOriginal);
@@ -1268,6 +1272,9 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     activeHls = new Hls({
       enableWorker: false,
       lowLatencyMode: false,
+      xhrSetup: (xhr) => {
+        try { xhr.withCredentials = true; } catch (_) {}
+      },
       manifestLoadingTimeOut: 15000,
       levelLoadingTimeOut: 15000,
       manifestLoadingMaxRetry: 4,
@@ -1767,7 +1774,7 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
             .then((data) => {
               if (thisLoadSeq !== mediaLoadSeq) return;
               if (data?.ok && data?.url) {
-                attachNativeOrHlsSource(videoPlayer, data.url, data.url, roomState, isAdminNow, thisLoadSeq);
+                attachNativeOrHlsSource(videoPlayer, data.url, data.url, roomState, isAdminNow, thisLoadSeq, data.kind || '');
               } else {
                 throw new Error(data?.error || 'Link de reprodução indisponível.');
               }
@@ -2582,12 +2589,13 @@ function renderNextCatalogChunk() {
       </div>`;
 
     card.onclick = async () => {
+      const seriesTmdb = movie.tmdb_id || (/^\d+$/.test(String(movie.id || '').split('_')[0]) ? String(movie.id || '').split('_')[0] : '');
       if (isSeries) {
-        if ((!movie.temporadas || movie.temporadas.length === 0) && (movie.muvi_id || movie.tmdb_id)) {
-          const episodesGrid = document.getElementById('episodesGrid');
-          const seriesEpisodesContainer = document.getElementById('seriesEpisodesContainer');
-          const episodesTitle = document.getElementById('episodesTitle');
-          const seasonsSelector = document.getElementById('seasonsSelector');
+        const episodesGrid = document.getElementById('episodesGrid');
+        const seriesEpisodesContainer = document.getElementById('seriesEpisodesContainer');
+        const episodesTitle = document.getElementById('episodesTitle');
+        const seasonsSelector = document.getElementById('seasonsSelector');
+        if ((!movie.temporadas || movie.temporadas.length === 0) && (movie.muvi_id || seriesTmdb)) {
           catalogGrid.classList.add('hidden');
           if (seriesEpisodesContainer) seriesEpisodesContainer.classList.remove('hidden');
           if (episodesTitle) episodesTitle.textContent = title;
@@ -2602,23 +2610,32 @@ function renderNextCatalogChunk() {
             }
             if (!data?.seasons?.length) {
               const qs = new URLSearchParams();
-              if (movie.tmdb_id) qs.set('tmdb_id', String(movie.tmdb_id));
+              if (seriesTmdb) qs.set('tmdb_id', String(seriesTmdb));
               if (movie.muvi_id) qs.set('series_id', String(movie.muvi_id));
-              const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
+              const epToken = await getSupabaseAccessTokenSafe().catch(() => '');
+              const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`, {
+                credentials: 'same-origin',
+                headers: epToken ? { Authorization: `Bearer ${epToken}` } : {}
+              });
               if (res.ok) data = await res.json();
             }
             if (data?.ok && Array.isArray(data.seasons) && data.seasons.length > 0) {
               movie.temporadas = data.seasons.map((s) => ({
                 numero: s.season_num,
                 nome: `${s.season_num}ª Temporada`,
-                episodios: (s.episodes || []).map((ep) => ({
-                  id: ep.id,
-                  episode_id: ep.episode_id,
-                  numero: ep.episode_num,
-                  nome: ep.title || `Episódio ${ep.episode_num}`,
-                  embed_url: `/api/play/series/${ep.episode_id}?ext=${encodeURIComponent(ep.ext || 'mp4')}`,
-                  capa: ep.capa || cover
-                }))
+                episodios: (s.episodes || []).map((ep) => {
+                  const epExt = String(ep.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
+                  return {
+                    id: ep.id,
+                    episode_id: ep.episode_id,
+                    muvi_id: ep.muvi_id || ep.episode_id,
+                    ext: epExt,
+                    numero: ep.episode_num,
+                    nome: ep.title || `Episódio ${ep.episode_num}`,
+                    embed_url: `/api/play/series/${encodeURIComponent(String(ep.episode_id))}.${epExt}`,
+                    capa: ep.capa || cover
+                  };
+                })
               }));
             }
           } catch (_) {}
@@ -2631,13 +2648,28 @@ function renderNextCatalogChunk() {
           catalogGrid.classList.remove('hidden');
         }
       } else {
-        const mediaUrl = getMediaUrl(movie) || (movie.muvi_id ? `/api/play/movie/${movie.muvi_id}?ext=${encodeURIComponent(movie.ext || 'mp4')}` : '');
+        let pickedMovie = movie;
+        const cleanMovieExt = String(pickedMovie.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
+        let mediaUrl = getMediaUrl(pickedMovie) || (pickedMovie.muvi_id ? `/api/play/movie/${encodeURIComponent(String(pickedMovie.muvi_id).trim())}.${cleanMovieExt}` : '');
+        if (!mediaUrl && pickedMovie.id && typeof window !== 'undefined' && window.PKCatalog?.fetchItemById) {
+          try {
+            const resolvedItem = await window.PKCatalog.fetchItemById(pickedMovie.id);
+            if (resolvedItem) {
+              pickedMovie = Object.assign({}, pickedMovie, resolvedItem);
+              const resolvedExt = String(pickedMovie.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
+              mediaUrl = getMediaUrl(pickedMovie) || (pickedMovie.muvi_id ? `/api/play/movie/${encodeURIComponent(String(pickedMovie.muvi_id).trim())}.${resolvedExt}` : '');
+            }
+          } catch (_) {}
+        }
         if (!mediaUrl) {
           showToast('Este item não possui um link de reprodução válido.');
           return;
         }
         selectMediaAndClose({
-          id: movie.id || `media_${Date.now()}`,
+          id: pickedMovie.id || `media_${Date.now()}`,
+          muvi_id: pickedMovie.muvi_id || '',
+          tmdb_id: pickedMovie.tmdb_id || seriesTmdb || '',
+          ext: pickedMovie.ext || 'mp4',
           nome: title,
           capa: cover,
           embed_url: mediaUrl,
@@ -2687,9 +2719,10 @@ function renderEpisodesList(season, seriesItem) {
   }
 
   episodes.forEach((ep, idx) => {
+    const epExt = String(ep.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
     const epUrl =
       getMediaUrl(ep) ||
-      (ep.episode_id ? `/api/play/series/${ep.episode_id}?ext=${encodeURIComponent(ep.ext || 'mp4')}` : '') ||
+      (ep.episode_id ? `/api/play/series/${encodeURIComponent(String(ep.episode_id).trim())}.${epExt}` : '') ||
       getMediaUrl(seriesItem);
     const epName = ep.nome || ep.titulo || `Episódio ${ep.numero || idx + 1}`;
     const seriesName = getMediaName(seriesItem);
@@ -2719,6 +2752,9 @@ function renderEpisodesList(season, seriesItem) {
       }
       selectMediaAndClose({
         id: ep.id || `ep_${seasonNum}_${ep.numero || idx + 1}_${Date.now()}`,
+        episode_id: ep.episode_id || '',
+        muvi_id: ep.muvi_id || ep.episode_id || '',
+        ext: epExt,
         nome: `${seriesName} - T${seasonNum}:E${ep.numero || idx + 1} (${epName})`,
         capa: safeHttpUrl(ep.capa, getMediaCover(seriesItem)),
         embed_url: epUrl,
@@ -2777,9 +2813,15 @@ async function selectMediaAndClose(mediaItem) {
     showToast('Apenas o ADMIN pode alterar a mídia.');
     return;
   }
+  const resolvedUrl = getMediaUrl(mediaItem);
+  if (!resolvedUrl) {
+    showToast('Este título não possui um link de reprodução válido.');
+    return;
+  }
+  const normalizedMediaItem = Object.assign({}, mediaItem, { embed_url: resolvedUrl });
   try {
     hasHostManuallyPaused = false;
-    const updatedState = await selectRoomMedia(roomUuid, mediaItem, true);
+    const updatedState = await selectRoomMedia(roomUuid, normalizedMediaItem, true);
     if (updatedState) {
       callbacks.onRoomStateUpdated?.(updatedState);
     }
@@ -2801,7 +2843,7 @@ async function selectMediaAndClose(mediaItem) {
     if (catalogModal) catalogModal.classList.add('hidden');
     if (seriesEpisodesContainer) seriesEpisodesContainer.classList.add('hidden');
     if (catalogGrid) catalogGrid.classList.remove('hidden');
-    showToast(`Mídia alterada para: ${mediaItem.nome}`);
+    showToast(`Mídia alterada para: ${normalizedMediaItem.nome}`);
   } catch (err) {
     console.error(err);
     showToast(err?.message || 'Erro ao selecionar mídia.');
@@ -2911,7 +2953,8 @@ async function renderCreateRoomSeriesEpisodePicker(seriesItem) {
     renderPollMovieSelectionList(getCtx().allMovies);
   });
 
-  if ((!seriesItem.temporadas || !seriesItem.temporadas.length) && (seriesItem.muvi_id || seriesItem.tmdb_id)) {
+  const seriesTmdb = seriesItem.tmdb_id || (/^\d+$/.test(String(seriesItem.id || '').split('_')[0]) ? String(seriesItem.id || '').split('_')[0] : '');
+  if ((!seriesItem.temporadas || !seriesItem.temporadas.length) && (seriesItem.muvi_id || seriesTmdb)) {
     const loader = document.createElement('div');
     loader.className = 'text-center py-6 text-xs text-gray-400';
     loader.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Carregando temporadas e episódios...';
@@ -2923,23 +2966,32 @@ async function renderCreateRoomSeriesEpisodePicker(seriesItem) {
       }
       if (!data?.seasons?.length) {
         const qs = new URLSearchParams();
-        if (seriesItem.tmdb_id) qs.set('tmdb_id', String(seriesItem.tmdb_id));
+        if (seriesTmdb) qs.set('tmdb_id', String(seriesTmdb));
         if (seriesItem.muvi_id) qs.set('series_id', String(seriesItem.muvi_id));
-        const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
+        const epToken = await getSupabaseAccessTokenSafe().catch(() => '');
+        const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`, {
+          credentials: 'same-origin',
+          headers: epToken ? { Authorization: `Bearer ${epToken}` } : {}
+        });
         if (res.ok) data = await res.json();
       }
       if (data?.ok && Array.isArray(data.seasons) && data.seasons.length > 0) {
         seriesItem.temporadas = data.seasons.map((s) => ({
           numero: s.season_num,
           nome: `${s.season_num}ª Temporada`,
-          episodios: (s.episodes || []).map((ep) => ({
-            id: ep.id,
-            episode_id: ep.episode_id,
-            numero: ep.episode_num,
-            nome: ep.title || `Episódio ${ep.episode_num}`,
-            embed_url: `/api/play/series/${ep.episode_id}?ext=${encodeURIComponent(ep.ext || 'mp4')}`,
-            capa: ep.capa || seriesCover
-          }))
+          episodios: (s.episodes || []).map((ep) => {
+            const epExt = String(ep.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
+            return {
+              id: ep.id,
+              episode_id: ep.episode_id,
+              muvi_id: ep.muvi_id || ep.episode_id,
+              ext: epExt,
+              numero: ep.episode_num,
+              nome: ep.title || `Episódio ${ep.episode_num}`,
+              embed_url: `/api/play/series/${encodeURIComponent(String(ep.episode_id))}.${epExt}`,
+              capa: ep.capa || seriesCover
+            };
+          })
         }));
       }
     } catch (_) {}
@@ -3053,7 +3105,8 @@ function renderPollMovieSelectionList(movies) {
           renderCreateRoomSeriesEpisodePicker(m);
           return;
         }
-        const resolvedUrl = getMediaUrl(m) || (m.muvi_id ? `/api/play/movie/${m.muvi_id}?ext=${encodeURIComponent(m.ext || 'mp4')}` : '');
+        const cleanMovieExt = String(m.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
+        const resolvedUrl = getMediaUrl(m) || (m.muvi_id ? `/api/play/movie/${encodeURIComponent(String(m.muvi_id).trim())}.${cleanMovieExt}` : '');
         if (!resolvedUrl) {
           showToast('Este título não possui um link de reprodução válido.');
           return;

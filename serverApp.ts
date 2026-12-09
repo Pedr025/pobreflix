@@ -130,7 +130,8 @@ export function createApiApp(options: ApiAppOptions = {}): express.Express {
       const secret = getMediaSigningSecret();
       const gate = await signVodGateToken(secret, uid, 14400);
       const rawProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
-      const isHttps = Boolean(req.secure || rawProto === "https");
+      const originOrRef = String(req.headers.origin || req.headers.referer || "");
+      const isHttps = Boolean(req.secure || rawProto === "https" || /^https:/i.test(originOrRef));
       res.append("Set-Cookie", buildVodGateSetCookieHeader(gate.token, 14400, isHttps));
     } catch {}
   };
@@ -3233,10 +3234,18 @@ ${ldJson}
       res.setHeader("X-Robots-Tag", "noindex, nofollow");
 
       if (String(req.query.mode || "").toLowerCase() === "json") {
+        const kind = /\.m3u8(\?|#|$)/i.test(resolved.url)
+          ? "hls"
+          : /\.(?:ts|flv)(\?|#|$)/i.test(resolved.url)
+            ? /\.flv(\?|#|$)/i.test(resolved.url)
+              ? "flv"
+              : "mpegts"
+            : "native";
         return res.json({
           ok: true,
           url: issued.url,
           cid: issued.cid,
+          kind,
           expiresAt: Math.min(resolved.expiresAt, issued.exp * 1000)
         });
       }

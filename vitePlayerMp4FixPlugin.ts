@@ -193,10 +193,11 @@ export function pkPlayerMp4FixPlugin() {
                             }
                             const earlyMuviEpId = earlyMatch?.episode_id || (qpType === 'series' ? qpMuviId : null);
                             const earlyMuviMovieId = (!earlyMatch?.isSerie && !String(earlyMatch?.id || '').includes('_S')) ? (earlyMatch?.muvi_id || qpMuviId) : null;
+                            const earlyExt = encodeURIComponent(String(earlyMatch?.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4');
                             const earlyPlayUrl = String(
                                 (earlyMatch && (earlyMatch.player || earlyMatch.url || earlyMatch.video || earlyMatch.link || earlyMatch.embed_url || earlyMatch.embed || earlyMatch.stream || earlyMatch.stream_url)) ||
-                                (earlyMuviEpId ? \`/api/play/series/\${encodeURIComponent(earlyMuviEpId)}?ext=\${encodeURIComponent(earlyMatch?.ext || 'mp4')}\` :
-                                (earlyMuviMovieId ? \`/api/play/movie/\${encodeURIComponent(earlyMuviMovieId)}?ext=\${encodeURIComponent(earlyMatch?.ext || 'mp4')}\` : ''))
+                                (earlyMuviEpId ? \`/api/play/series/\${encodeURIComponent(earlyMuviEpId)}.\${earlyExt}\` :
+                                (earlyMuviMovieId ? \`/api/play/movie/\${encodeURIComponent(earlyMuviMovieId)}.\${earlyExt}\` : ''))
                             ).trim();
                             if (earlyMatch && earlyPlayUrl) {
                                 allMovies = cachedList.length ? cachedList : [earlyMatch];
@@ -445,17 +446,34 @@ export function pkPlayerMp4FixPlugin() {
             pkResolveMovieTitleInBackground(currentMovie, loadSeq);
             const muviMovieId = !isTvTitle ? currentMovie.muvi_id : null;
             if (!rawStreamUrl) {
-                const ext = encodeURIComponent(currentMovie.ext || 'mp4');
+                const ext = encodeURIComponent(String(currentMovie.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4');
                 if (muviEpId) {
-                    rawStreamUrl = \`/api/play/series/\${encodeURIComponent(muviEpId)}?ext=\${ext}\`;
+                    rawStreamUrl = \`/api/play/series/\${encodeURIComponent(muviEpId)}.\${ext}\`;
                 } else if (muviMovieId) {
-                    rawStreamUrl = \`/api/play/movie/\${encodeURIComponent(muviMovieId)}?ext=\${ext}\`;
+                    rawStreamUrl = \`/api/play/movie/\${encodeURIComponent(muviMovieId)}.\${ext}\`;
                 }
             }
+            let pkResolvedKind = '';
             if (typeof rawStreamUrl === 'string' && /^\\/(?:api\\/)?play\\//i.test(rawStreamUrl.trim())) {
                 try {
+                    await pkWaitForAuthIfPending(4500);
+                    if (loadSeq !== pkLoadMovieSeq) return;
                     const resolveUrl = rawStreamUrl.trim() + (rawStreamUrl.includes('?') ? '&' : '?') + 'mode=json';
-                    const playRes = await fetch(resolveUrl);
+                    let token = window.PKCatalog?.getStoredAccessToken ? window.PKCatalog.getStoredAccessToken() : '';
+                    let playRes = await fetch(resolveUrl, {
+                        cache: 'no-store',
+                        credentials: 'same-origin',
+                        headers: token ? { Authorization: \`Bearer \${token}\` } : {}
+                    });
+                    if (playRes.status === 401 && window.PKCatalog?.waitForAuthReady) {
+                        await window.PKCatalog.waitForAuthReady(3500);
+                        token = window.PKCatalog.getStoredAccessToken ? window.PKCatalog.getStoredAccessToken() : token;
+                        playRes = await fetch(resolveUrl, {
+                            cache: 'no-store',
+                            credentials: 'same-origin',
+                            headers: token ? { Authorization: \`Bearer \${token}\` } : {}
+                        });
+                    }
                     if (loadSeq !== pkLoadMovieSeq) return;
                     if (!playRes.ok) {
                         const errData = await playRes.json().catch(() => ({}));
@@ -467,6 +485,7 @@ export function pkPlayerMp4FixPlugin() {
                     const playData = await playRes.json();
                     if (playData && playData.url) {
                         rawStreamUrl = playData.url;
+                        pkResolvedKind = String(playData.kind || '');
                     }
                 } catch (err) {
                     console.warn('Erro ao resolver link RedeMuvi sob demanda:', err);
@@ -504,7 +523,8 @@ export function pkPlayerMp4FixPlugin() {
                     window.__pkAttachPlayerVideo(video, streamUrl || rawStreamUrl, {
                         bufferingSpinner,
                         playPauseBtn,
-                        showToast
+                        showToast,
+                        preferredKind: pkResolvedKind
                     });
                 } else {
                     const isRedemuviOrHttps = !/^http:\\/\\//i.test(streamUrl) || /redemuvi/i.test(streamUrl);

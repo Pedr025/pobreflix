@@ -1,4 +1,5 @@
 import { supabase, extractSrcIfIframe } from './supabaseClient.js';
+import { redactIptvCredentialsInUrl } from './iptvConfig.js';
 import { generateRoomCode } from './utils.js';
 
 let activeRoomChannel = null;
@@ -100,16 +101,59 @@ export async function fetchDailyRoomQuota(user, isVip = false, tickets = 0) {
   };
 }
 
+function resolveRoomMediaUrl(media) {
+  if (!media || typeof media !== 'object') return '';
+  let raw = extractSrcIfIframe(
+    media.embed_url || media.url || media.player || media.stream || media.stream_url || ''
+  );
+  raw = redactIptvCredentialsInUrl(String(raw || '').trim());
+  const cleanExt = String(media.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
+  if (!raw) {
+    if (media.episode_id) {
+      raw = `/api/play/series/${encodeURIComponent(String(media.episode_id).trim())}.${cleanExt}`;
+    } else if (!media.isSerie && !String(media.id || '').includes('_S') && media.muvi_id) {
+      raw = `/api/play/movie/${encodeURIComponent(String(media.muvi_id).trim())}.${cleanExt}`;
+    }
+  } else {
+    if (/^(?:api\/)?play\//i.test(raw)) {
+      raw = `/${raw}`;
+    }
+    const qExt = raw.match(/^(\/(?:api\/)?play\/(?:movie|series|filme|serie)\/[^?#]+)\?ext=([a-z0-9]+)(?:&(.*))?$/i);
+    if (qExt) {
+      const suffixExt = String(qExt[2] || cleanExt).toLowerCase();
+      const tail = qExt[3] ? `?${qExt[3]}` : '';
+      raw = `${qExt[1]}.${suffixExt}${tail}`;
+    }
+  }
+  if (!raw) return '';
+  if (raw.startsWith('/')) {
+    const baseHref =
+      (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null')
+        ? window.location.origin
+        : (typeof window !== 'undefined' ? window.location?.href : '');
+    if (baseHref) {
+      try {
+        return new URL(raw, baseHref).href;
+      } catch (_) {}
+    }
+  }
+  return raw;
+}
+
 export async function createRoom(user, { name = '', isPrivate = false, media = null, useTicket = false } = {}) {
   const code = generateRoomCode();
+  const resolvedEmbedUrl = resolveRoomMediaUrl(media);
+  if (media && !/^https?:\/\//i.test(resolvedEmbedUrl)) {
+    throw new Error('Este título não possui um link de reprodução válido.');
+  }
   const payloadMedia = media
     ? {
         id: media.id || `media_${Date.now()}`,
         nome: media.nome || media.title || 'Mídia',
         capa: media.capa || media.poster || '',
-        embed_url: extractSrcIfIframe(media.embed_url || media.url || media.player || ''),
+        embed_url: resolvedEmbedUrl,
         categoria: media.categoria || 'Geral',
-        is_playing: Boolean(media.is_playing ?? true)
+        is_playing: Boolean(media.is_playing ?? Boolean(resolvedEmbedUrl))
       }
     : null;
 
@@ -182,12 +226,16 @@ export async function manageRoomMember(roomId, targetUid, action) {
 }
 
 export async function selectRoomMedia(roomId, mediaItem, isPlaying = true) {
+  const resolvedEmbedUrl = resolveRoomMediaUrl(mediaItem);
+  if (mediaItem && !/^https?:\/\//i.test(resolvedEmbedUrl)) {
+    throw new Error('Este título não possui um link de reprodução válido.');
+  }
   const payloadMedia = mediaItem
     ? {
         id: mediaItem.id || `media_${Date.now()}`,
         nome: mediaItem.nome || mediaItem.title || 'Mídia',
         capa: mediaItem.capa || mediaItem.poster || '',
-        embed_url: extractSrcIfIframe(mediaItem.embed_url || mediaItem.url || mediaItem.player || ''),
+        embed_url: resolvedEmbedUrl,
         categoria: mediaItem.categoria || 'Geral'
       }
     : null;

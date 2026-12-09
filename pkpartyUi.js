@@ -241,11 +241,12 @@ export function getMediaUrl(item) {
   }
   const normalized = normalizeMediaStreamUrl(url);
   if (normalized) return normalized;
+  const cleanExt = String(item.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
   if (item.episode_id) {
-    return `/api/play/series/${encodeURIComponent(String(item.episode_id).trim())}?ext=${encodeURIComponent(item.ext || 'mp4')}`;
+    return `/api/play/series/${encodeURIComponent(String(item.episode_id).trim())}.${cleanExt}`;
   }
-  if (!item.isSerie && item.muvi_id) {
-    return `/api/play/movie/${encodeURIComponent(String(item.muvi_id).trim())}?ext=${encodeURIComponent(item.ext || 'mp4')}`;
+  if (!item.isSerie && !String(item.id || '').includes('_S') && item.muvi_id) {
+    return `/api/play/movie/${encodeURIComponent(String(item.muvi_id).trim())}.${cleanExt}`;
   }
   return '';
 }
@@ -443,13 +444,14 @@ export async function fetchMoviesCatalog() {
       const processed = data.map((m) => {
         if (!m) return null;
         const isSerie = Boolean(m.isSerie || String(m.id || '').includes('_S'));
+        const cleanExt = String(m.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
         return {
           ...m,
           nome: fixMojibake(m.nome),
           categoria: fixMojibake(m.categoria),
           isSerie,
           tipo: isSerie ? 'serie' : 'filme',
-          embed_url: !isSerie && m.muvi_id ? `/api/play/movie/${m.muvi_id}?ext=${encodeURIComponent(m.ext || 'mp4')}` : (m.embed_url || '')
+          embed_url: !isSerie && m.muvi_id ? `/api/play/movie/${m.muvi_id}.${cleanExt}` : (m.embed_url || '')
         };
       }).filter(Boolean);
 
