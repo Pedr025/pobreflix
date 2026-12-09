@@ -2548,6 +2548,7 @@ function renderNextCatalogChunk() {
 
     const isSeries = Boolean(
       movie.isSerie ||
+      String(movie.id || '').includes('_S') ||
       (movie.temporadas && movie.temporadas.length > 0) ||
       (movie.episodios && movie.episodios.length > 0) ||
       (movie.categoria && movie.categoria.toLowerCase().includes('série')) ||
@@ -3039,7 +3040,7 @@ function renderPollMovieSelectionList(movies) {
   movies.slice(0, 80).forEach((m) => {
     const title = m.nome || 'Filme sem título';
     const cover = getMediaCover(m);
-    const isSeries = Boolean(m.isSerie || (m.temporadas && m.temporadas.length > 0) || (m.episodios && m.episodios.length > 0));
+    const isSeries = Boolean(m.isSerie || String(m.id || '').includes('_S') || m.tipo === 'serie' || (m.temporadas && m.temporadas.length > 0) || (m.episodios && m.episodios.length > 0));
     const category = m.categoria || (isSeries ? 'Série' : 'Filme');
 
     const btn = document.createElement('button');
@@ -4394,8 +4395,9 @@ function setupControlsAndChatDOM() {
       const filtered = all.filter((m) => {
         const catLower = (m.categoria || '').toLowerCase();
         const nameLower = (m.nome || '').toLowerCase();
-        if (cat === 'filme') return !catLower.includes('série') && m.tipo !== 'serie';
-        if (cat === 'serie') return catLower.includes('série') || m.tipo === 'serie';
+        const isSeriesItem = Boolean(m.isSerie || m.tipo === 'serie' || String(m.id || '').includes('_S') || catLower.includes('série'));
+        if (cat === 'filme') return !isSeriesItem;
+        if (cat === 'serie') return isSeriesItem;
         if (cat === 'disney') {
           const disneyKeywords = [
             'disney', 'pixar', 'marvel', 'star wars', 'mickey', 'frozen', 'moana',

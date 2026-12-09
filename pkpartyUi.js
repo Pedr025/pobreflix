@@ -407,13 +407,36 @@ export async function fetchMoviesCatalog() {
       let data = [];
       if (typeof window !== 'undefined' && window.PKCatalog && typeof window.PKCatalog.fetchCatalog === 'function') {
         data = await window.PKCatalog.fetchCatalog({ timeoutMs: 55000 });
-      } else {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 55000);
-        const res = await fetch('/api/catalog?all=1', { signal: controller.signal }).catch(() => null);
-        clearTimeout(timeoutId);
-        if (!res || !res.ok) return [];
-        data = await res.json().catch(() => []);
+      }
+      if (!Array.isArray(data) || data.length === 0) {
+        const readToken = async () => {
+          try {
+            const { data: sessData } = await supabase.auth.getSession();
+            return sessData?.session?.access_token || '';
+          } catch (_) {
+            return '';
+          }
+        };
+        const token = await readToken();
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        for (const fallbackUrl of ['/api/catalog?all=1', '/api/redemuvi?page=1&limit=10000', '/data/redemuvi-catalog.json']) {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 15000);
+          try {
+            const res = await fetch(fallbackUrl, { signal: controller.signal, headers });
+            if (res.ok) {
+              const parsed = await res.json().catch(() => null);
+              const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
+              if (items.length > 0) {
+                data = items;
+                break;
+              }
+            }
+          } catch (_) {
+          } finally {
+            clearTimeout(timeoutId);
+          }
+        }
       }
       if (!Array.isArray(data) || data.length === 0) return [];
 

@@ -24,7 +24,8 @@ function pkCatalogClientPlugin() {
     'tv.html',
     'admin.html',
     'vip.html',
-    'amigos.html'
+    'amigos.html',
+    'sitegrazy.html'
   ]);
   const NOTIF_PAGES = new Set([
     'index.html',
@@ -227,9 +228,13 @@ function pkShimmerGatePlugin() {
             root.classList.add('pk-auth-locked');
             function getSafeNext() {
                 try {
-                    var seg = (window.location.pathname || '').replace(/^\\/+/, '').split('/')[0] || 'index.html';
+                    var cleanPath = (window.location.pathname || '').replace(/^\\/+/, '');
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
+                    if (cleanPath.toLowerCase().indexOf('profile/') === 0) {
+                        return encodeURIComponent('/' + cleanPath + qs + hash);
+                    }
+                    var seg = cleanPath.split('/')[0] || 'index.html';
                     var full = seg + qs + hash;
                     return full === 'index.html' ? '' : encodeURIComponent(full);
                 } catch (_) {
@@ -318,10 +323,18 @@ function pkShimmerGatePlugin() {
 
                 function isPageContentReady() {
                     try {
-                        var seg = (window.location.pathname || '').replace(/^\\/+/, '').split('/')[0].toLowerCase();
-                        var page = (!seg || seg === 'index' || seg === 'index.html') ? 'index.html' : (seg.indexOf('.html') !== -1 ? seg : seg + '.html');
+                        var cleanPath = (window.location.pathname || '').replace(/^\\/+/, '');
+                        var seg = cleanPath.split('/')[0].toLowerCase();
+                        var page = cleanPath.toLowerCase().indexOf('profile/') === 0
+                            ? 'perfil.html'
+                            : ((!seg || seg === 'index' || seg === 'index.html') ? 'index.html' : (seg.indexOf('.html') !== -1 ? seg : seg + '.html'));
                         if (page === 'vip.html') {
                             return true;
+                        }
+                        if (page === 'perfil.html') {
+                            var hdn = document.getElementById('heroDisplayName');
+                            var pnf = document.getElementById('profileNotFoundBox');
+                            return !!((hdn && hdn.textContent && hdn.textContent.trim() !== 'Carregando...') || (pnf && !pnf.classList.contains('hidden')));
                         }
                         if (page === 'index.html' || page === 'infantil.html') {
                             var sec = document.getElementById('movieSections');
@@ -411,7 +424,9 @@ function pkShimmerGatePlugin() {
                             root.classList.remove('pk-content-loading');
                             root.classList.add('pk-auth-locked');
                             try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
-                            window.location.replace(target || 'login.html');
+                            var nextUrl = target || '/login.html';
+                            if (nextUrl.indexOf('login.html') === 0) nextUrl = '/' + nextUrl;
+                            window.location.replace(nextUrl);
                         }
                     };
                 };
@@ -1294,9 +1309,48 @@ function pkEnsureReplacedCatalogoPlugin() {
   };
 }
 
+function pkEnsureReplacedPerfilPlugin() {
+  const OLD_PERFIL_SHA256 = '89dda5ac27b38f9d0c68809eb06c1d0b34c24e232aed1a305ca31d2ad5486bb8';
+  const sourcePath = path.resolve(__dirname, 'public/assets/aistudio/Paste_December_07__2026_-_10_00AM_0c9fabdb');
+  const perfilPath = path.resolve(__dirname, 'perfil.html');
+  const isCorruptedPerfil = (html: string) => {
+    const normalized = html.replace(/\r\n/g, '\n');
+    const hash = crypto.createHash('sha256').update(normalized).digest('hex');
+    return hash === OLD_PERFIL_SHA256 || /<title>\s*Cookie check\s*<\/title>/i.test(normalized);
+  };
+  const syncIfReverted = () => {
+    try {
+      if (!fs.existsSync(sourcePath) || !fs.existsSync(perfilPath)) return;
+      const cur = fs.readFileSync(perfilPath, 'utf8');
+      if (isCorruptedPerfil(cur)) {
+        fs.writeFileSync(perfilPath, fs.readFileSync(sourcePath));
+      }
+    } catch {}
+  };
+  syncIfReverted();
+  return {
+    name: 'pk-ensure-replaced-perfil',
+    transformIndexHtml: {
+      order: 'pre' as const,
+      handler(html: string, ctx: { filename?: string; path?: string }) {
+        const rawBase = path.basename(ctx?.filename || ctx?.path || '');
+        if (rawBase.toLowerCase() !== 'perfil.html') return html;
+        if (isCorruptedPerfil(html) && fs.existsSync(sourcePath)) {
+          const nextHtml = fs.readFileSync(sourcePath, 'utf8');
+          try {
+            fs.writeFileSync(perfilPath, fs.readFileSync(sourcePath));
+          } catch {}
+          return nextHtml;
+        }
+        return html;
+      },
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [pkEnsureReplacedIndexPlugin(), pkEnsureReplacedCatalogoPlugin(), pkCatalogClientPlugin(), pkCatalogBridgePlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
+    plugins: [pkEnsureReplacedIndexPlugin(), pkEnsureReplacedCatalogoPlugin(), pkEnsureReplacedPerfilPlugin(), pkCatalogClientPlugin(), pkCatalogBridgePlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

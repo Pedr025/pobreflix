@@ -213,8 +213,14 @@ export function pkPlayerMp4FixPlugin() {
                                 loadMovie(earlyMatch.id);
                             } else if (targetEarlyId && window.PKCatalog) {
                                 window.PKCatalog.fetchItemById(targetEarlyId).then((singleItem) => {
-                                    if (singleItem && !currentMovie) {
+                                    if (singleItem && !currentMovie && !earlyBooted) {
+                                        if (!allMovies.some(m => m && m.id == singleItem.id)) {
+                                            allMovies.push(singleItem);
+                                        }
+                                        earlyBooted = true;
+                                        earlyBootedId = singleItem.id;
                                         pkApplyPlayerTitle(singleItem, singleItem.series_name);
+                                        loadMovie(singleItem.id);
                                     }
                                 }).catch(() => {});
                             }

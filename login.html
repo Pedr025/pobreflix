@@ -2297,28 +2297,51 @@
             }
         });
 
-        // CATALOG PREVIEW & MOSAIC LOADER (Real catalog from filmes.json)
+        // CATALOG PREVIEW & MOSAIC LOADER (RedeMuvi direct preview with resilient fallbacks)
         async function loadCatalogPreview() {
             const strip = document.getElementById('catalogPreviewStrip');
             const mosaic = document.getElementById('heroMosaicGrid');
             try {
-                const res = await fetch(FILMES_API);
-                if (!res.ok) return;
-                const text = await res.text();
-                const rawParsed = text ? JSON.parse(text.replace(/^\uFEFF/, '').trim()) : [];
-                const list = Array.isArray(rawParsed) ? rawParsed : (Array.isArray(rawParsed?.items) ? rawParsed.items : []);
+                const fetchPreviewList = async (url) => {
+                    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                    const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+                    try {
+                        const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+                        if (!res.ok) return [];
+                        const text = await res.text();
+                        const rawParsed = text ? JSON.parse(text.replace(/^\uFEFF/, '').trim()) : [];
+                        const arr = Array.isArray(rawParsed) ? rawParsed : (Array.isArray(rawParsed?.items) ? rawParsed.items : []);
+                        return Array.isArray(arr) ? arr : [];
+                    } catch (_) {
+                        return [];
+                    } finally {
+                        if (timer) clearTimeout(timer);
+                    }
+                };
+
+                let list = await fetchPreviewList(FILMES_API);
+                if (!list.length) {
+                    list = await fetchPreviewList('/api/redemuvi?page=1&limit=36');
+                }
+                if (!list.length) {
+                    const snapshot = await fetchPreviewList('/data/redemuvi-catalog.json');
+                    list = snapshot.slice(0, 80);
+                }
                 if (!Array.isArray(list) || list.length === 0) return;
 
                 const unique = [];
                 const seen = new Set();
                 for (const item of list) {
-                    const name = String(item?.nome || '').replace(/\s*-\s*PK\s*$/gi, '').trim();
+                    const rawName = window.PKCatalog ? window.PKCatalog.fixMojibake(item?.nome || '') : String(item?.nome || '');
+                    const name = rawName.replace(/\s*-\s*PK\s*$/gi, '').trim();
                     const cover = String(item?.capa || '').trim();
                     if (!name || !cover.startsWith('http')) continue;
                     const baseName = name.split(/\s*[-–|]\s*(?:T\d|Temporada|EP|Episódio)/i)[0].trim();
                     if (seen.has(baseName)) continue;
                     seen.add(baseName);
-                    unique.push({ nome: baseName, capa: cover, categoria: item.categoria || '' });
+                    const isSeries = Boolean(item?.isSerie || String(item?.id || '').includes('_S'));
+                    const rawCat = item?.categoria ? (window.PKCatalog ? window.PKCatalog.fixMojibake(item.categoria) : String(item.categoria)) : '';
+                    unique.push({ nome: baseName, capa: cover, categoria: rawCat || (isSeries ? 'Série' : 'Filme') });
                     if (unique.length >= 24) break;
                 }
 
@@ -2331,6 +2354,7 @@
                         img.src = m.capa;
                         img.alt = '';
                         img.loading = 'lazy';
+                        img.referrerPolicy = 'no-referrer';
                         img.onerror = () => tile.remove();
                         tile.appendChild(img);
                         mosaic.appendChild(tile);
@@ -2366,7 +2390,7 @@
                         titleEl.textContent = m.nome;
                         const catEl = document.createElement('div');
                         catEl.className = 'text-[11px] text-zinc-400 truncate mt-0.5';
-                        catEl.textContent = m.categoria || 'Catálogo PK';
+                        catEl.textContent = m.categoria || 'Catálogo RedeMuvi';
                         meta.append(titleEl, catEl);
 
                         card.append(posterWrap, meta);

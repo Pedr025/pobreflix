@@ -6,7 +6,7 @@ import {
   invalidateOwnProfileCache,
   invalidatePendingFriendRequestsCache
 } from './supabaseClient.js';
-import { purgeAllLocalIptvStorage, syncUserIptvFromAuthUser, syncUserVipStatus } from './iptvConfig.js';
+import { purgeAllLocalIptvStorage, syncUserIptvFromAuthUser } from './iptvConfig.js';
 
 const AUTH_STORAGE_KEY = 'pkfilmes_supabase_auth';
 const PROFILE_GATE_KEY = 'pk_profile_gate_done';
@@ -15,129 +15,99 @@ const PROFILE_GATE_SEEN_UID_KEY = 'pk_profile_gate_seen_uid';
 const VERIFIED_UID_KEY = 'pk_verified_uid';
 const VERIFIED_TOKEN_KEY = 'pk_verified_token';
 const VERIFIED_AT_KEY = 'pk_verified_at';
-const SOFT_VERIFY_TTL_MS = 300000;
+const SOFT_VERIFY_TTL_MS = 25000;
 const JWT_REGEX = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 let inFlightStrictVerifyPromise = null;
 
-const ALLOWED_RETURN_ROUTES = new Set([
-  '',
-  'catalogo',
-  'detalhes',
-  'pesquisar',
-  'infantil',
-  'vip',
-  'perfil',
-  'pkparty',
-  'player',
-  'amigos',
-  'tv',
-  'curso',
-  'voice',
-  'admin'
+const ALLOWED_RETURN_PAGES = new Set([
+  'index.html',
+  'catalogo.html',
+  'detalhes.html',
+  'pesquisar.html',
+  'infantil.html',
+  'vip.html',
+  'perfil.html',
+  'pkparty.html',
+  'player.html',
+  'amigos.html'
 ]);
 
 const CLEAN_URL_MAP = {
-  '': '',
-  'index': '',
-  'index.html': '',
-  'catalogo': 'catalogo',
-  'catalogo.html': 'catalogo',
-  'detalhes': 'detalhes',
-  'detalhes.html': 'detalhes',
-  'pesquisar': 'pesquisar',
-  'pesquisar.html': 'pesquisar',
-  'search': 'pesquisar',
-  'search.html': 'pesquisar',
-  'infantil': 'infantil',
-  'infantil.html': 'infantil',
-  'vip': 'vip',
-  'vip.html': 'vip',
-  'perfil': 'perfil',
-  'perfil.html': 'perfil',
-  'profile': 'perfil',
-  'pkparty': 'pkparty',
-  'pkparty.html': 'pkparty',
-  'player': 'player',
-  'player.html': 'player',
-  'amigos': 'amigos',
-  'amigos.html': 'amigos',
-  'tv': 'tv',
-  'tv.html': 'tv',
-  'voice': 'voice',
-  'voice.html': 'voice',
-  'curso': 'curso',
-  'curso.html': 'curso',
-  'onboarding': 'onboarding',
-  'onboarding.html': 'onboarding',
-  'rave': 'rave',
-  'rave.html': 'rave',
-  'admin': 'admin',
-  'admin.html': 'admin',
-  'login': 'login',
-  'login.html': 'login',
-  'sitegrazy': 'sitegrazy',
-  'sitegrazy.html': 'sitegrazy'
+  '': 'index.html',
+  'index': 'index.html',
+  'catalogo': 'catalogo.html',
+  'detalhes': 'detalhes.html',
+  'pesquisar': 'pesquisar.html',
+  'search': 'pesquisar.html',
+  'infantil': 'infantil.html',
+  'vip': 'vip.html',
+  'perfil': 'perfil.html',
+  'pkparty': 'pkparty.html',
+  'player': 'player.html',
+  'amigos': 'amigos.html',
+  'tv': 'tv.html',
+  'voice': 'voice.html',
+  'onboarding': 'onboarding.html',
+  'rave': 'rave.html',
+  'admin': 'admin.html',
+  'login': 'login.html',
+  'sitegrazy': 'sitegrazy.html'
 };
+
+const PROFILE_SLUG_PATH_RE = /^\/profile\/([^/]+)\/?$/i;
+const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|cjs|css|scss|map|png|jpe?g|gif|webp|avif|svg|ico|json|woff2?|ttf|eot|html?)$/i;
+
+function isProfileSlugPathname(pathname) {
+  const clean = String(pathname || '').trim();
+  const match = PROFILE_SLUG_PATH_RE.exec(clean);
+  if (!match) return false;
+  return !STATIC_ASSET_EXT_RE.test(match[1]);
+}
 
 function extractPageSegment(pathname) {
   const parts = String(pathname || '').split('/').filter(Boolean);
   return parts.length ? parts[parts.length - 1] : '';
 }
 
-function normalizePageRoute(rawSegment) {
+function normalizePageFilename(rawSegment) {
   const seg = String(rawSegment || '').trim().toLowerCase();
-  if (!seg) return '';
-  if (Object.prototype.hasOwnProperty.call(CLEAN_URL_MAP, seg)) return CLEAN_URL_MAP[seg];
-  if (seg.endsWith('.html')) return seg.slice(0, -5);
+  if (!seg) return 'index.html';
+  if (CLEAN_URL_MAP[seg]) return CLEAN_URL_MAP[seg];
   return seg;
 }
 
-function extractPublicProfilePath(pathname) {
-  const match = String(pathname || '').match(/^\/?(profile\/[^/?#]+)\/?$/i);
-  return match && match[1] ? match[1] : '';
-}
-
-export function sanitizeNextPath(rawNext, fallback = '/') {
-  const cleanFallback = fallback
-    ? (fallback === '/index.html' || fallback === 'index.html' || fallback === '/index' || fallback === 'index'
-      ? '/'
-      : (fallback.startsWith('/') ? fallback.replace(/\.html(?=($|[?#]))/i, '') : `/${fallback.replace(/\.html(?=($|[?#]))/i, '')}`))
-    : '';
-  if (!rawNext || typeof rawNext !== 'string') return cleanFallback;
+export function sanitizeNextPath(rawNext, fallback = 'index.html') {
+  if (!rawNext || typeof rawNext !== 'string') return fallback;
   const trimmed = rawNext.trim();
-  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return cleanFallback;
-  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return cleanFallback;
+  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return fallback;
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return fallback;
 
   try {
     const parsed = new URL(trimmed, window.location.origin);
-    if (parsed.origin !== window.location.origin) return cleanFallback;
-    const profileRel = extractPublicProfilePath(parsed.pathname);
-    if (profileRel) {
-      return `/${profileRel}${parsed.search}${parsed.hash}`;
+    if (parsed.origin !== window.location.origin) return fallback;
+    if (isProfileSlugPathname(parsed.pathname)) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
     }
     const rawSeg = extractPageSegment(parsed.pathname);
-    const route = normalizePageRoute(rawSeg);
-    if (!ALLOWED_RETURN_ROUTES.has(route)) return cleanFallback;
-    const basePath = route ? `/${route}` : '/';
-    return `${basePath}${parsed.search}${parsed.hash}`;
+    const page = normalizePageFilename(rawSeg);
+    if (!ALLOWED_RETURN_PAGES.has(page)) return fallback;
+    return `${page}${parsed.search}${parsed.hash}`;
   } catch (_) {
-    return cleanFallback;
+    return fallback;
   }
 }
 
 export function getCurrentSafeNextPath() {
   try {
-    const profileRel = extractPublicProfilePath(window.location.pathname);
-    if (profileRel) {
-      return `/${profileRel}${window.location.search || ''}${window.location.hash || ''}`;
+    if (isProfileSlugPathname(window.location.pathname)) {
+      return `${window.location.pathname}${window.location.search || ''}${window.location.hash || ''}`;
     }
     const rawSeg = extractPageSegment(window.location.pathname);
-    const route = normalizePageRoute(rawSeg);
-    if (!ALLOWED_RETURN_ROUTES.has(route)) return '/';
-    const basePath = route ? `/${route}` : '/';
-    return `${basePath}${window.location.search || ''}${window.location.hash || ''}`;
+    const page = normalizePageFilename(rawSeg);
+    if (!ALLOWED_RETURN_PAGES.has(page)) return 'index.html';
+    return `${page}${window.location.search || ''}${window.location.hash || ''}`;
   } catch (_) {
-    return '/';
+    return 'index.html';
   }
 }
 
@@ -146,13 +116,13 @@ export function hasInternalAppReferrer() {
     if (!document.referrer) return false;
     const refUrl = new URL(document.referrer);
     if (refUrl.origin !== window.location.origin) return false;
-    if (extractPublicProfilePath(refUrl.pathname)) return true;
+    if (isProfileSlugPathname(refUrl.pathname)) return true;
     const rawSeg = extractPageSegment(refUrl.pathname);
-    const refRoute = normalizePageRoute(rawSeg);
-    if (refRoute === 'login' || refRoute === 'onboarding') {
+    const refPage = normalizePageFilename(rawSeg);
+    if (refPage === 'login.html' || refPage === 'login' || refPage === 'onboarding.html') {
       return false;
     }
-    return ALLOWED_RETURN_ROUTES.has(refRoute) || refRoute === 'sitegrazy';
+    return ALLOWED_RETURN_PAGES.has(refPage) || refPage === 'sitegrazy.html';
   } catch (_) {
     return false;
   }
@@ -214,11 +184,11 @@ export function buildLoginRedirectUrl({ view = '', reason = '', next = '' } = {}
   if (view) params.set('view', view);
   if (reason === 'banned') params.set('error', 'banned');
   const safeNext = sanitizeNextPath(next, '');
-  if (safeNext && safeNext !== '/' && safeNext !== '/index' && safeNext !== '/index.html' && safeNext !== 'index.html') {
-    params.set('next', safeNext.replace(/^\/+/, ''));
+  if (safeNext && safeNext !== 'index.html') {
+    params.set('next', safeNext);
   }
   const qs = params.toString();
-  return qs ? `/login?${qs}` : '/login';
+  return qs ? `/login.html?${qs}` : '/login.html';
 }
 
 export async function forceSignOutAndRedirect(reason = '', nextPath = '') {
@@ -305,7 +275,6 @@ export async function verifyStrictSupabaseAuth({ forceRefresh = false } = {}) {
               };
               try {
                 syncUserIptvFromAuthUser(session.user);
-                syncUserVipStatus(verifiedUid, softProfileRes.data);
                 window.__pkVerifiedAuthResult = softResult;
               } catch (_) {}
               return softResult;
@@ -379,9 +348,6 @@ export async function verifyStrictSupabaseAuth({ forceRefresh = false } = {}) {
       };
       try {
         syncUserIptvFromAuthUser(userData.user);
-        if (profile) {
-          syncUserVipStatus(userData.user.id, profile);
-        }
         window.__pkVerifiedAuthResult = result;
       } catch (_) {}
       return result;
@@ -450,7 +416,7 @@ export function watchStrictAuthState({ onRevoked }) {
 
   const handleVisibility = () => {
     if (!active) return;
-    if (document.visibilityState === 'visible' && Date.now() - lastCheckAt > 300000) {
+    if (document.visibilityState === 'visible' && Date.now() - lastCheckAt > 60000) {
       reverify();
     }
   };
@@ -469,7 +435,7 @@ export function watchStrictAuthState({ onRevoked }) {
     if (document.visibilityState === 'visible') {
       reverify();
     }
-  }, 600000);
+  }, 240000);
 
   function cleanup() {
     authListener?.subscription?.unsubscribe();
