@@ -1,3 +1,5 @@
+import { validateMediaRequestOrigin } from "./media/mediaSecurity.ts";
+
 export interface VideoProxyTransport {
   isEdgeRuntime: boolean;
   dnsLookup?: (host: string) => Promise<string[]>;
@@ -463,10 +465,9 @@ export function inferVideoMimeType(urlStr: string): string {
 
 export function buildVideoProxyCorsHeaders(): Record<string, string> {
   return {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-    "Access-Control-Allow-Headers": "Range, Origin, Content-Type, Accept",
-    "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Type"
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Vary": "Origin",
+    "X-Robots-Tag": "noindex, nofollow"
   };
 }
 
@@ -600,6 +601,11 @@ export async function handleStreamVideoFetch(
   transport?: VideoProxyTransport
 ): Promise<Response> {
   const method = request.method.toUpperCase();
+
+  const originCheck = validateMediaRequestOrigin(request.url, request.headers);
+  if (!originCheck.ok) {
+    return jsonFetchResponse(403, { error: originCheck.reason || "Origem não autorizada." });
+  }
 
   if (method === "OPTIONS") {
     return new Response(null, {
@@ -1824,23 +1830,9 @@ export async function handleStreamVideoFetch(
       try {
         await response.body?.cancel?.();
       } catch {}
-      let wafHttps = "";
-      try {
-        const finalObj = new URL(resolvedFinalUrl);
-        const fHost = finalObj.hostname.replace(/^\[|\]$/g, "");
-        const fRawIp = detectIpVersion(fHost) !== 0;
-        const fCustomPort = Boolean(finalObj.port) && finalObj.port !== "80" && finalObj.port !== "443";
-        if (!fRawIp && !fCustomPort) {
-          wafHttps = resolvedFinalUrl
-            .replace(/^http:\/\//i, "https://")
-            .replace(/^(https:\/\/[^/:]+):80(?=\/|$)/i, "$1");
-        }
-      } catch {}
-      return jsonFetchResponse(
-        502,
-        { error: "Origem retornou página HTML em vez de vídeo.", resolvedHttps: wafHttps || undefined },
-        wafHttps ? { "X-PK-Resolved-Https": wafHttps } : undefined
-      );
+      return jsonFetchResponse(502, {
+        error: "Origem retornou página HTML em vez de vídeo."
+      });
     }
 
     if (response.status >= 400) {

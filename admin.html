@@ -1066,6 +1066,7 @@
             if (typeof window.loadFriends === 'function') window.loadFriends();
             if (typeof window.loadCourseStats === 'function') window.loadCourseStats();
             if (typeof window.populateMoviesDropdown === 'function') window.populateMoviesDropdown();
+            if (typeof window.loadAdminNotifications === 'function') window.loadAdminNotifications();
         };
 
         // Initialize GitHub config (somente após login administrativo validado)
@@ -6855,6 +6856,78 @@ s.textContent = '▼';
                 return { messages: Array.isArray(data) ? data : [] };
             }
 
+            if (path === '/api/admin/notifications' && method === 'GET') {
+                const { data, error } = await supabase
+                    .from('site_notifications')
+                    .select('id, type, title, message, link, cover, created_at, created_by')
+                    .order('created_at', { ascending: false })
+                    .limit(30);
+                if (error) throw error;
+                return { notifications: Array.isArray(data) ? data : [] };
+            }
+
+            if (path === '/api/admin/notifications' && method === 'POST') {
+                const cleanTitle = String(body.title || '').trim().slice(0, 140);
+                const cleanMessage = String(body.message || '').trim().slice(0, 500);
+                if (!cleanTitle || !cleanMessage) {
+                    throw new Error('Informe o título e a mensagem da notificação.');
+                }
+                const cleanType = body.type === 'lancamento' ? 'lancamento' : 'aviso';
+                const rawLink = String(body.link || '').trim();
+                const cleanLink = (/^\/(?!\/)/.test(rawLink) || /^[a-z0-9_.-]+\.html(\?.*)?$/i.test(rawLink))
+                    ? rawLink.slice(0, 500)
+                    : safeHttpUrl(rawLink, '').slice(0, 500);
+                const cleanCover = safeHttpUrl(body.cover, '').slice(0, 500);
+
+                let actorId = user?.id || currentAdminProfile?.id || null;
+                if (!actorId) {
+                    const { data: uRes } = await supabase.auth.getUser().catch(() => ({ data: null }));
+                    actorId = uRes?.user?.id || null;
+                }
+
+                const notifRow = {
+                    id: `notif_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`,
+                    type: cleanType,
+                    title: cleanTitle,
+                    message: cleanMessage,
+                    link: cleanLink,
+                    cover: cleanCover,
+                    created_by: actorId,
+                    created_at: new Date().toISOString()
+                };
+
+                let { error: insertErr } = await supabase.from('site_notifications').insert(notifRow);
+                if (insertErr && String(insertErr.code || '') === '23503') {
+                    notifRow.created_by = null;
+                    const retry = await supabase.from('site_notifications').insert(notifRow);
+                    insertErr = retry.error;
+                }
+                if (insertErr) throw insertErr;
+
+                const { data: rows } = await supabase
+                    .from('site_notifications')
+                    .select('id, type, title, message, link, cover, created_at, created_by')
+                    .order('created_at', { ascending: false })
+                    .limit(30);
+                return { ok: true, notification: notifRow, notifications: Array.isArray(rows) ? rows : [notifRow] };
+            }
+
+            const notifDelMatch = path.match(/^\/api\/admin\/notifications\/([^/?#]+)/);
+            if (notifDelMatch && method === 'DELETE') {
+                const notifId = decodeURIComponent(notifDelMatch[1]);
+                const { error: delErr } = await supabase
+                    .from('site_notifications')
+                    .delete()
+                    .eq('id', notifId);
+                if (delErr) throw delErr;
+                const { data: rows } = await supabase
+                    .from('site_notifications')
+                    .select('id, type, title, message, link, cover, created_at, created_by')
+                    .order('created_at', { ascending: false })
+                    .limit(30);
+                return { ok: true, notifications: Array.isArray(rows) ? rows : [] };
+            }
+
             throw new Error('Operação administrativa indisponível.');
         }
 
@@ -6905,7 +6978,7 @@ s.textContent = '▼';
 
             if (shouldFallbackToRpc) {
                 try {
-                    const fallbackData = await adminRpcFallback(path, options);
+                    const fallbackData = await adminRpcFallback(path, options, currentAdminProfile);
                     setMigrationBanner(false);
                     return fallbackData || {};
                 } catch (rpcErr) {
@@ -7265,19 +7338,20 @@ s.textContent = '▼';
             }
 
             try {
-                const res = await fetch('https://raw.githubusercontent.com/WaveLy2308/api_pobreflix_filmes/refs/heads/main/filmes.json');
-                const movies = await res.json();
+                const res = await fetch('/api/catalog?all=1');
+                const parsed = await res.json();
+                const movies = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
                 if (Array.isArray(movies)) {
-                    movies.forEach(movie => {
+                    movies.slice(0, 500).forEach(movie => {
                         const cleanNome = fixMojibake(movie.nome);
                         const opt = document.createElement('option');
                         opt.value = JSON.stringify({
                             id: movie.id,
                             nome: cleanNome,
                             capa: movie.capa,
-                            embed_url: movie.embed_url || movie.player || ''
+                            embed_url: !movie.isSerie && movie.muvi_id ? `/api/play/movie/${movie.muvi_id}?ext=${encodeURIComponent(movie.ext || 'mp4')}` : (movie.embed_url || movie.player || '')
                         });
-                        opt.textContent = `${cleanNome} (API)`;
+                        opt.textContent = `${cleanNome} (${fixMojibake(movie.categoria) || 'Catálogo'})`;
                         selectEl.appendChild(opt);
                     });
                 }

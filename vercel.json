@@ -5,7 +5,6 @@
   "outputDirectory": "dist",
   "installCommand": "npm install",
   "trailingSlash": false,
-  "cleanUrls": true,
   "functions": {
     "api/stream-video.ts": {
       "maxDuration": 60,
@@ -39,20 +38,35 @@
       ]
     }
   ],
-  "redirects": [
-    { "source": "/index", "destination": "/", "permanent": true },
-    { "source": "/rave.html", "destination": "/rave", "permanent": true },
-    { "source": "/canais.html", "destination": "/canais", "permanent": true },
-    { "source": "/scraper.html", "destination": "/scraper", "permanent": true }
-  ],
   "rewrites": [
     { "source": "/api/stream-video", "destination": "/api/stream-video" },
     { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/play/(.*)", "destination": "/api/index" },
     { "source": "/rave", "destination": "/api/index" },
+    { "source": "/rave.html", "destination": "/api/index" },
     { "source": "/canais", "destination": "/api/index" },
+    { "source": "/canais.html", "destination": "/api/index" },
     { "source": "/scraper", "destination": "/api/index" },
-    { "source": "/profile", "destination": "/perfil" },
-    { "source": "/profile/(.*)", "destination": "/perfil" },
-    { "source": "/search", "destination": "/pesquisar" }
+    { "source": "/scraper.html", "destination": "/api/index" },
+    { "source": "/index", "destination": "/index.html" },
+    { "source": "/pkparty", "destination": "/pkparty.html" },
+    { "source": "/amigos", "destination": "/amigos.html" },
+    { "source": "/vip", "destination": "/vip.html" },
+    { "source": "/perfil", "destination": "/perfil.html" },
+    { "source": "/profile/:slug", "destination": "/perfil.html" },
+    { "source": "/infantil", "destination": "/infantil.html" },
+    { "source": "/tv", "destination": "/tv.html" },
+    { "source": "/catalogo", "destination": "/catalogo.html" },
+    { "source": "/player", "destination": "/player.html" },
+    { "source": "/pesquisar", "destination": "/pesquisar.html" },
+    { "source": "/search", "destination": "/pesquisar.html" },
+    { "source": "/detalhes", "destination": "/detalhes.html" },
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/onboarding", "destination": "/onboarding.html" },
+    { "source": "/voice", "destination": "/voice.html" },
+    { "source": "/curso", "destination": "/curso.html" },
+    { "source": "/sitegrazy", "destination": "/sitegrazy.html" },
+    { "source": "/admin", "destination": "/admin.html" },
+    { "source": "/test", "destination": "/test.html" }
   ]
 }

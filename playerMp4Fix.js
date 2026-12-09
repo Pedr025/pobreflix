@@ -86,7 +86,12 @@ export function normalizeMediaUrl(input) {
         s = `https:${s}`;
     }
 
-    if (s.startsWith('/api/stream-video')) {
+    if (
+        s.startsWith('/api/stream-video') ||
+        s.startsWith('/api/media/stream') ||
+        s.startsWith('/api/play/') ||
+        s.startsWith('/play/')
+    ) {
         return s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
     }
 
@@ -161,12 +166,8 @@ function markDirectHostPenalized(urlStr) {
     } catch (_) {}
 }
 
-function isPrivateIptvUrlClient(urlStr) {
-    try {
-        return typeof window !== 'undefined' && Boolean(window.__pkIptv?.isIptvStreamUrl?.(urlStr));
-    } catch (_) {
-        return false;
-    }
+function isPrivateIptvUrlClient(_urlStr) {
+    return false;
 }
 
 function getProxyStreamUrl(rawUrl, cacheBust = false) {
@@ -281,13 +282,14 @@ function getCrossHostHttpsFallbackUrl(cleanUrl) {
 }
 
 function isLikelyIptvVodUrl(cleanUrl) {
-    return /\/(?:movie|series|live)\//i.test(cleanUrl) || /\.mkv(\?|#|$)/i.test(cleanUrl);
+    return /\.mkv(\?|#|$)/i.test(String(cleanUrl || ''));
 }
 
 function getPreferredDirectHttpsUrl(cleanUrl) {
     if (!cleanUrl || cleanUrl.includes('/api/stream-video')) return '';
     if (/redetoons\.?|redetoon/i.test(cleanUrl)) return '';
     if (/\.(?:m3u8|ts|flv|mkv)(\?|#|$)/i.test(cleanUrl)) return '';
+    if (/^\/(?:api\/)?play\//i.test(cleanUrl)) return cleanUrl;
     const crossHost = getCrossHostHttpsFallbackUrl(cleanUrl);
     if (crossHost) return crossHost;
     try {
@@ -304,6 +306,8 @@ function getPreferredDirectHttpsUrl(cleanUrl) {
 function shouldPreferProxy(cleanUrl) {
     if (!cleanUrl) return false;
     if (cleanUrl.includes('/api/stream-video')) return true;
+    if (/^\/(?:api\/)?play\//i.test(cleanUrl)) return false;
+    if (/^https:\/\/[^/]+\/.*\.mp4(?:\?|$)/i.test(cleanUrl) && !isLikelyIptvVodUrl(cleanUrl)) return false;
     // Use server proxy first when the stream is http:// (IPTV), requires Referer/CORS rewriting, TS/HLS/MKV handling,
     // raw IP/port bridging, or has no verified direct HTTPS endpoint.
     if (!getPreferredDirectHttpsUrl(cleanUrl)) return true;
@@ -692,7 +696,7 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
         videoEl.setAttribute('playsinline', '');
         videoEl.setAttribute('webkit-playsinline', '');
         videoEl.setAttribute('x5-playsinline', '');
-        videoEl.setAttribute('referrerpolicy', 'no-referrer');
+        videoEl.removeAttribute('referrerpolicy');
         videoEl.setAttribute('preload', 'auto');
         videoEl.setAttribute('controlslist', 'nodownload');
         videoEl.removeAttribute('crossorigin');

@@ -890,10 +890,6 @@
             z-index: 50;
         }
 
-        .filter-section.is-collapsed {
-            padding: 0;
-        }
-
         .filter-panel {
             background: #111114;
             border: 1px solid rgba(255, 255, 255, 0.09);
@@ -905,92 +901,6 @@
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
             width: 100%;
             min-width: 0;
-        }
-
-        .filter-panel.is-collapsed {
-            display: none;
-        }
-
-        .filter-toggle-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            background: #1a1a1f;
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            color: #ffffff;
-            padding: 9px 16px;
-            border-radius: 9999px;
-            font-size: 13px;
-            font-weight: 700;
-            cursor: pointer;
-            transition: var(--transition);
-            min-height: 38px;
-        }
-
-        .filter-toggle-btn:hover {
-            background: #25252d;
-            border-color: rgba(255, 255, 255, 0.34);
-        }
-
-        .filter-toggle-btn.active {
-            background: rgba(229, 9, 20, 0.18);
-            border-color: #e50914;
-        }
-
-        .filter-active-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 18px;
-            height: 18px;
-            padding: 0 5px;
-            border-radius: 9999px;
-            background: #e50914;
-            color: #ffffff;
-            font-size: 11px;
-            font-weight: 800;
-        }
-
-        .filter-active-badge[hidden] {
-            display: none;
-        }
-
-        .load-more-wrap {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            padding: 32px 0 8px;
-        }
-
-        .load-more-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 9px;
-            background: #e50914;
-            color: #ffffff;
-            border: none;
-            padding: 13px 28px;
-            border-radius: 9999px;
-            font-size: 14px;
-            font-weight: 800;
-            cursor: pointer;
-            box-shadow: 0 8px 24px rgba(229, 9, 20, 0.35);
-            transition: var(--transition);
-        }
-
-        .load-more-btn:hover {
-            background: #f6121d;
-            transform: translateY(-2px);
-        }
-
-        .load-more-info {
-            font-size: 12.5px;
-            font-weight: 600;
-            color: #a1a1aa;
-            font-variant-numeric: tabular-nums;
         }
 
         .filter-row {
@@ -1970,8 +1880,8 @@
         </section>
 
         <!-- INTERACTIVE FILTERS -->
-        <section class="filter-section is-collapsed" id="filterSection" aria-label="Filtros do catálogo">
-            <div class="filter-panel is-collapsed" id="filterPanel">
+        <section class="filter-section" aria-label="Filtros do catálogo">
+            <div class="filter-panel">
                 <div class="filter-row">
                     <!-- Left filters: types, genres, years -->
                     <div class="filter-group">
@@ -2044,11 +1954,6 @@
         <section class="catalog-container" id="catalogResultsSection" aria-label="Lista de títulos">
             <div class="results-header">
                 <h2 class="results-count" id="resultsCount">Filmes e Séries <span>Carregando...</span></h2>
-                <button type="button" class="filter-toggle-btn" id="toggleFiltersBtn" onclick="toggleFilterPanel()" aria-expanded="false" aria-controls="filterPanel">
-                    <i class="fas fa-sliders-h"></i>
-                    <span id="toggleFiltersBtnText">Filtrar</span>
-                    <span class="filter-active-badge" id="filterActiveBadge" hidden>0</span>
-                </button>
             </div>
 
             <div class="results-grid" id="resultsGrid">
@@ -2064,15 +1969,6 @@
                 <div class="skeleton skeleton-card"></div>
                 <div class="skeleton skeleton-card"></div>
                 <div class="skeleton skeleton-card"></div>
-            </div>
-
-            <!-- LOAD MORE PAGINATION -->
-            <div class="load-more-wrap" id="loadMoreWrap" style="display: none;">
-                <button type="button" class="load-more-btn" id="loadMoreBtn" onclick="loadMoreResults()">
-                    <i class="fas fa-plus"></i>
-                    <span>Carregar + 100</span>
-                </button>
-                <div class="load-more-info" id="loadMoreInfo"></div>
             </div>
 
             <!-- EMPTY STATE -->
@@ -2218,43 +2114,6 @@
         let genreIdToName = new Map();
         let tmdbGenreCache = {}; // baseId -> number[]
         let activeRenderToken = 0;
-        const CATALOG_PAGE_SIZE = 100;
-        let visibleResultsLimit = CATALOG_PAGE_SIZE;
-
-        function shuffleCatalogItems(arr) {
-            if (!Array.isArray(arr) || arr.length <= 1) return arr;
-            const hasCrypto = typeof window !== 'undefined' && window.crypto && typeof window.crypto.getRandomValues === 'function';
-            const randBuf = hasCrypto ? new Uint32Array(1) : null;
-            for (let i = arr.length - 1; i > 0; i--) {
-                let r;
-                if (hasCrypto) {
-                    window.crypto.getRandomValues(randBuf);
-                    r = randBuf[0] / 4294967296;
-                } else {
-                    r = Math.random();
-                }
-                const j = Math.floor(r * (i + 1));
-                const tmp = arr[i];
-                arr[i] = arr[j];
-                arr[j] = tmp;
-            }
-            return arr;
-        }
-
-        function toggleFilterPanel(forceOpen) {
-            const panel = document.getElementById('filterPanel');
-            const section = document.getElementById('filterSection');
-            const btn = document.getElementById('toggleFiltersBtn');
-            const btnText = document.getElementById('toggleFiltersBtnText');
-            if (!panel || !btn) return;
-            const willOpen = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('is-collapsed');
-            panel.classList.toggle('is-collapsed', !willOpen);
-            if (section) section.classList.toggle('is-collapsed', !willOpen);
-            btn.classList.toggle('active', willOpen);
-            btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-            if (btnText) btnText.textContent = willOpen ? 'Ocultar filtros' : 'Filtrar';
-        }
-        window.toggleFilterPanel = toggleFilterPanel;
 
         // Genre equivalence map between Movie and TV TMDB genre IDs
         const GENRE_EQUIVALENTS = {
@@ -2796,8 +2655,6 @@
                     return true;
                 });
 
-                shuffleCatalogItems(allMovies);
-
                 const totalMoviesCount = allMovies.filter(m => !m.isSerie).length;
                 const totalSeriesCount = allMovies.filter(m => m.isSerie).length;
 
@@ -2968,7 +2825,6 @@
         function applyFilters(checkUncachedGenres = false) {
             const uncachedToResolve = [];
             const normQuery = normalizeString(filterState.query);
-            visibleResultsLimit = CATALOG_PAGE_SIZE;
 
             filteredMovies = allMovies.filter(m => {
                 if (filterState.type === 'filme' && m.isSerie) return false;
@@ -3002,7 +2858,7 @@
             });
 
             renderActiveFilterTags();
-            renderResults(false);
+            renderResults();
 
             if (checkUncachedGenres && uncachedToResolve.length > 0 && filterState.genre !== 'todos') {
                 resolveUncachedGenresInBackground(uncachedToResolve);
@@ -3012,7 +2868,6 @@
         function renderActiveFilterTags() {
             const tagsRow = document.getElementById('activeTagsRow');
             const container = document.getElementById('activeTagsContainer');
-            const badgeEl = document.getElementById('filterActiveBadge');
             if (!tagsRow || !container) return;
             container.innerHTML = '';
 
@@ -3041,10 +2896,6 @@
             }
 
             tagsRow.style.display = activeCount > 0 ? 'flex' : 'none';
-            if (badgeEl) {
-                badgeEl.textContent = String(activeCount);
-                badgeEl.hidden = activeCount === 0;
-            }
         }
 
         function createTagElement(parent, text, onRemove) {
@@ -3058,29 +2909,16 @@
             parent.appendChild(tag);
         }
 
-        /* ==================== RENDER FULL CATALOG GRID (100 PER PAGE) ==================== */
-        function loadMoreResults() {
-            if (visibleResultsLimit >= filteredMovies.length) return;
-            const prevLimit = visibleResultsLimit;
-            visibleResultsLimit += CATALOG_PAGE_SIZE;
-            renderResults(true, prevLimit);
-        }
-        window.loadMoreResults = loadMoreResults;
-
-        function renderResults(appendMode = false, appendStartIndex = 0) {
+        /* ==================== RENDER FULL CATALOG GRID ==================== */
+        function renderResults() {
             const grid = document.getElementById('resultsGrid');
             const emptyState = document.getElementById('emptyState');
             const headingEl = document.getElementById('resultsCount');
-            const loadMoreWrap = document.getElementById('loadMoreWrap');
-            const loadMoreInfo = document.getElementById('loadMoreInfo');
             if (!grid || !headingEl) return;
 
             activeRenderToken++;
             const myToken = activeRenderToken;
-
-            if (!appendMode) {
-                grid.innerHTML = '';
-            }
+            grid.innerHTML = '';
 
             const labelPrefix = filterState.genre !== 'todos'
                 ? filterState.genre
@@ -3088,37 +2926,19 @@
 
             if (filteredMovies.length === 0) {
                 if (emptyState) emptyState.style.display = 'block';
-                if (loadMoreWrap) loadMoreWrap.style.display = 'none';
                 headingEl.innerHTML = `${labelPrefix} <span>(0 títulos encontrados)</span>`;
                 return;
             }
 
             if (emptyState) emptyState.style.display = 'none';
-            const endLimit = Math.min(visibleResultsLimit, filteredMovies.length);
             const plural = filteredMovies.length > 1;
-            if (endLimit < filteredMovies.length) {
-                headingEl.innerHTML = `${labelPrefix} <span>(${endLimit.toLocaleString('pt-BR')} de ${filteredMovies.length.toLocaleString('pt-BR')} títulos)</span>`;
-            } else {
-                headingEl.innerHTML = `${labelPrefix} <span>(${filteredMovies.length.toLocaleString('pt-BR')} título${plural ? 's' : ''})</span>`;
-            }
+            headingEl.innerHTML = `${labelPrefix} <span>(${filteredMovies.length.toLocaleString('pt-BR')} título${plural ? 's' : ''})</span>`;
 
-            if (loadMoreWrap) {
-                const remaining = filteredMovies.length - endLimit;
-                if (remaining > 0) {
-                    loadMoreWrap.style.display = 'flex';
-                    if (loadMoreInfo) {
-                        loadMoreInfo.textContent = `Exibindo ${endLimit.toLocaleString('pt-BR')} de ${filteredMovies.length.toLocaleString('pt-BR')} títulos`;
-                    }
-                } else {
-                    loadMoreWrap.style.display = 'none';
-                }
-            }
-
-            let index = appendMode ? appendStartIndex : 0;
+            let index = 0;
             const renderBatch = () => {
                 if (myToken !== activeRenderToken) return;
                 const batchSize = 36;
-                const end = Math.min(index + batchSize, endLimit);
+                const end = Math.min(index + batchSize, filteredMovies.length);
                 const fragment = document.createDocumentFragment();
 
                 for (let i = index; i < end; i++) {
@@ -3139,7 +2959,7 @@
 
                 grid.appendChild(fragment);
                 index = end;
-                if (index < endLimit) {
+                if (index < filteredMovies.length) {
                     requestAnimationFrame(renderBatch);
                 }
             };

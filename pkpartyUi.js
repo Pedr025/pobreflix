@@ -98,6 +98,16 @@ export function fixMojibake(str) {
   return result.replace(/\s*-\s*PK\s*$/gi, '').trim();
 }
 
+export function extractInternalPlayPath(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m = s.match(/^(?:https?:\/\/[^/\s"'<>]+)?(\/(?:api\/)?play\/(?:movie|series|filme|serie)\/[^"'\s<>#]+)$/i);
+  if (m && m[1]) {
+    return m[1].replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
+  }
+  return '';
+}
+
 export function normalizeMediaStreamUrl(raw) {
   let s = String(raw || '')
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
@@ -118,7 +128,16 @@ export function normalizeMediaStreamUrl(raw) {
   if (s.startsWith('//') && s.length > 2) {
     s = `https:${s}`;
   }
-  if (s.startsWith('/api/stream-video')) {
+  const internalPlay = extractInternalPlayPath(s);
+  if (internalPlay) {
+    return internalPlay;
+  }
+  if (
+    s.startsWith('/api/stream-video') ||
+    s.startsWith('/api/media/stream') ||
+    s.startsWith('/api/play/') ||
+    s.startsWith('/play/')
+  ) {
     return s.replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
   }
   const vodMatch = s.match(
@@ -156,7 +175,7 @@ export function normalizeMediaStreamUrl(raw) {
 const DIRECT_HOST_PENALTY_TTL_MS = 5 * 60 * 1000;
 
 export function isDirectHostPenalized(urlStr) {
-  if (!urlStr || String(urlStr).includes('/api/stream-video')) return false;
+  if (!urlStr || String(urlStr).includes('/api/stream-video') || String(urlStr).includes('/api/media/stream')) return false;
   try {
     const host = new URL(String(urlStr)).hostname.toLowerCase();
     if (!host) return false;
@@ -169,7 +188,7 @@ export function isDirectHostPenalized(urlStr) {
 }
 
 export function markDirectHostPenalized(urlStr) {
-  if (!urlStr || String(urlStr).includes('/api/stream-video')) return;
+  if (!urlStr || String(urlStr).includes('/api/stream-video') || String(urlStr).includes('/api/media/stream')) return;
   try {
     const host = new URL(String(urlStr)).hostname.toLowerCase();
     if (!host) return;
@@ -179,7 +198,9 @@ export function markDirectHostPenalized(urlStr) {
 
 export function shouldPreferProxy(cleanUrl) {
   if (!cleanUrl) return false;
-  if (cleanUrl.includes('/api/stream-video')) return true;
+  if (cleanUrl.includes('/api/stream-video') || cleanUrl.includes('/api/media/stream')) return true;
+  if (extractInternalPlayPath(cleanUrl) || /^\/(?:api\/)?play\//i.test(cleanUrl)) return false;
+  if (/[?&](?:exp|sig)=/i.test(cleanUrl) && /\.(?:mp4|webm|mov|m4v)(\?|#|$)/i.test(cleanUrl)) return false;
   if (/redetoons\.?|redetoon/i.test(cleanUrl)) return true;
   if (/\.(?:m3u8|ts|flv|mkv)(\?|#|$)/i.test(cleanUrl)) return true;
   if (/\/(?:movie|series|live)\//i.test(cleanUrl)) return true;
@@ -190,7 +211,7 @@ export function shouldPreferProxy(cleanUrl) {
       return !/^\/vod\/[^/?#]+_media\.(?:mp4|webm|mov|m4v)$/i.test(parsed.pathname);
     }
     if (parsed.protocol === 'https:') {
-      return Boolean(parsed.port && parsed.port !== '443');
+      return Boolean((parsed.port && parsed.port !== '443') || (!/\.(?:mp4|webm|mov|m4v)(\?|#|$)/i.test(parsed.pathname)));
     }
     if (parsed.protocol === 'http:') {
       return true;
@@ -218,7 +239,15 @@ export function getMediaUrl(item) {
   if (typeof url === 'object' && url !== null) {
     url = url.url || url.embed_url || url.player || url.link || '';
   }
-  return normalizeMediaStreamUrl(url);
+  const normalized = normalizeMediaStreamUrl(url);
+  if (normalized) return normalized;
+  if (item.episode_id) {
+    return `/api/play/series/${encodeURIComponent(String(item.episode_id).trim())}?ext=${encodeURIComponent(item.ext || 'mp4')}`;
+  }
+  if (!item.isSerie && item.muvi_id) {
+    return `/api/play/movie/${encodeURIComponent(String(item.muvi_id).trim())}?ext=${encodeURIComponent(item.ext || 'mp4')}`;
+  }
+  return '';
 }
 
 export function getMediaCover(item) {
@@ -364,85 +393,55 @@ export async function updateFloatingPetUI(profile) {
 }
 
 let cachedMoviesCatalog = null;
+let catalogInFlightPromise = null;
 
 export async function fetchMoviesCatalog() {
   if (Array.isArray(cachedMoviesCatalog) && cachedMoviesCatalog.length > 0) {
-    return filterCatalogForUserIptv(cachedMoviesCatalog, getActiveUserIptvConfig());
+    return cachedMoviesCatalog;
   }
-  try {
-    const API_FILMES =
-      'https://raw.githubusercontent.com/WaveLy2308/api_pobreflix_filmes/refs/heads/main/filmes.json';
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25000);
-    const res = await fetch(API_FILMES, { signal: controller.signal }).catch(() => null);
-    clearTimeout(timeoutId);
-    if (!res || !res.ok) return [];
-    const text = await res.text();
-    const data = text && text.trim() ? JSON.parse(text.replace(/^\uFEFF/, '').trim()) : [];
-    if (!Array.isArray(data) || data.length === 0) return [];
-
-    data.forEach((m) => {
-      if (m) {
-        m.nome = fixMojibake(m.nome);
-        m.categoria = fixMojibake(m.categoria);
-      }
-    });
-
-    const processed = [];
-    const seriesMap = new Map();
-
-    data.forEach((m) => {
-      if (!m) return;
-      if (m.id && m.id.includes('_S')) {
-        const baseId = m.id.split('_')[0];
-        const baseName = m.nome.split(' - ')[0];
-        if (!seriesMap.has(baseId)) {
-          const seriesItem = {
-            id: baseId + '_S',
-            nome: baseName,
-            capa: m.capa,
-            categoria: m.categoria,
-            isSerie: true,
-            tipo: 'serie',
-            temporadas: []
-          };
-          seriesMap.set(baseId, seriesItem);
-          processed.push(seriesItem);
-        }
-        const sMatch = m.id.match(/_S(\d+)E/i);
-        const eMatch = m.id.match(/E(\d+)/i);
-        const seasonNum = sMatch ? parseInt(sMatch[1], 10) : 1;
-        const episodeNum = eMatch ? parseInt(eMatch[1], 10) : 1;
-        const seriesItem = seriesMap.get(baseId);
-        let season = seriesItem.temporadas.find((s) => s.numero === seasonNum);
-        if (!season) {
-          season = { numero: seasonNum, nome: `${seasonNum}ª Temporada`, episodios: [] };
-          seriesItem.temporadas.push(season);
-        }
-        season.episodios.push({
-          id: m.id,
-          numero: episodeNum,
-          nome: m.nome,
-          embed_url: m.embed_url || m.player || m.url || '',
-          capa: m.capa
-        });
+  if (catalogInFlightPromise) {
+    return catalogInFlightPromise;
+  }
+  catalogInFlightPromise = (async () => {
+    try {
+      let data = [];
+      if (typeof window !== 'undefined' && window.PKCatalog && typeof window.PKCatalog.fetchCatalog === 'function') {
+        data = await window.PKCatalog.fetchCatalog({ timeoutMs: 55000 });
       } else {
-        processed.push({ ...m, isSerie: false, tipo: 'filme' });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 55000);
+        const res = await fetch('/api/catalog?all=1', { signal: controller.signal }).catch(() => null);
+        clearTimeout(timeoutId);
+        if (!res || !res.ok) return [];
+        data = await res.json().catch(() => []);
       }
-    });
+      if (!Array.isArray(data) || data.length === 0) return [];
 
-    processed.forEach((m) => {
-      if (m.isSerie && m.temporadas) {
-        m.temporadas.sort((a, b) => a.numero - b.numero);
-        m.temporadas.forEach((s) => s.episodios.sort((a, b) => a.numero - b.numero));
+      const processed = data.map((m) => {
+        if (!m) return null;
+        const isSerie = Boolean(m.isSerie || String(m.id || '').includes('_S'));
+        return {
+          ...m,
+          nome: fixMojibake(m.nome),
+          categoria: fixMojibake(m.categoria),
+          isSerie,
+          tipo: isSerie ? 'serie' : 'filme',
+          embed_url: !isSerie && m.muvi_id ? `/api/play/movie/${m.muvi_id}?ext=${encodeURIComponent(m.ext || 'mp4')}` : (m.embed_url || '')
+        };
+      }).filter(Boolean);
+
+      if (processed.length > 0) {
+        cachedMoviesCatalog = processed;
       }
-    });
-    cachedMoviesCatalog = processed;
-    return filterCatalogForUserIptv(processed, getActiveUserIptvConfig());
-  } catch (err) {
-    console.error('Erro ao buscar catálogo:', err);
-    return [];
-  }
+      return processed;
+    } catch (err) {
+      console.error('Erro ao buscar catálogo:', err);
+      return [];
+    } finally {
+      catalogInFlightPromise = null;
+    }
+  })();
+  return catalogInFlightPromise;
 }
 
 export async function openUserProfilePopup(uid, lastParticipantsMap = {}, roomUuid = null) {
@@ -517,40 +516,6 @@ export async function openUserProfilePopup(uid, lastParticipantsMap = {}, roomUu
     }
 
     const name = data.display_name || 'Usuário';
-    let fullLinkEl = document.getElementById('userProfilePopupFullLink');
-    if (!fullLinkEl) {
-      const petCardEl = document.getElementById('userProfilePopupPetCard');
-      if (petCardEl && petCardEl.parentElement) {
-        fullLinkEl = document.createElement('a');
-        fullLinkEl.id = 'userProfilePopupFullLink';
-        fullLinkEl.href = '#';
-        fullLinkEl.className = 'w-full mt-3 py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition hidden';
-        fullLinkEl.innerHTML = '<i class="fas fa-user text-[11px]"></i><span>Ver Perfil Completo</span>';
-        petCardEl.parentElement.appendChild(fullLinkEl);
-      }
-    }
-    if (fullLinkEl) {
-      if (isUuid(uid)) {
-        const baseRaw = (data.username && String(data.username).trim()) || name;
-        const slug = baseRaw
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .toLowerCase()
-          .replace(/^@+/, '')
-          .replace(/[^a-z0-9._-]+/g, '-')
-          .replace(/^-+|-+$/g, '') || String(uid);
-        try {
-          const rawMap = localStorage.getItem('pk_profile_slug_uid_map');
-          const map = rawMap ? JSON.parse(rawMap) : {};
-          map[slug] = uid;
-          localStorage.setItem('pk_profile_slug_uid_map', JSON.stringify(map));
-        } catch (_) {}
-        fullLinkEl.href = `/profile/${encodeURIComponent(slug)}`;
-        fullLinkEl.classList.remove('hidden');
-      } else {
-        fullLinkEl.classList.add('hidden');
-      }
-    }
     if (nameEl) {
       nameEl.innerHTML = `${escapeHtml(name)}${
         data.vip
@@ -660,7 +625,7 @@ export function openVipRequiredModal(reason) {
   if (titleEl && descEl) {
     if (reason === 'create_room') {
       titleEl.textContent = 'Limite de 2 Salas/Dia Atingido! 👑';
-      descEl.textContent = 'Contas gratuitas podem criar até 2 salas por dia (reinicia todo dia). Assine o VIP (R$ 7,99/mês) para criar salas ilimitadas e liberar +50 mil filmes e séries!';
+      descEl.textContent = 'Contas gratuitas podem criar até 2 salas por dia (reinicia todo dia). Assine o VIP (R$ 4,99/mês) para criar salas ilimitadas!';
     } else if (reason === 'gif') {
       titleEl.textContent = 'Figurinhas Exclusivas VIP! 👑';
       descEl.textContent = 'Envie figurinhas animadas de alta qualidade no chat da sala';
@@ -682,7 +647,7 @@ export function setupMobileChatFocusLock() {
   const chatInput = document.getElementById('chatInput');
   const sideChatInput = document.getElementById('sideChatInput');
   const sendChatBtn = document.getElementById('sendChatBtn');
-  const mainChatForm = document.getElementById('mainChatForm');
+  const sendSideChatBtn = document.getElementById('sendSideChatBtn');
   const chatMsgs = document.getElementById('chatMessages');
   const sideMsgs = document.getElementById('sideChatMessages');
   const quickReactionsBar = document.getElementById('quickReactionsBar');
@@ -691,6 +656,22 @@ export function setupMobileChatFocusLock() {
 
   let rafPending = false;
   let baselineHeight = Math.max(window.innerHeight || 0, window.visualViewport?.height || 0);
+  let lastTouchWasChatSend = false;
+
+  const syncTextareaHeight = (el) => {
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    el.style.height = 'auto';
+    const maxH = 88;
+    const minH = el.id === 'sideChatInput' ? 36 : 40;
+    const nextH = Math.min(maxH, Math.max(minH, el.scrollHeight || minH));
+    el.style.height = `${nextH}px`;
+    el.style.overflowY = el.scrollHeight > maxH ? 'auto' : 'hidden';
+  };
+
+  chatInputs.forEach((inp) => {
+    inp.addEventListener('input', () => syncTextareaHeight(inp));
+    syncTextareaHeight(inp);
+  });
 
   const scrollChatToBottom = (smooth = false) => {
     const behavior = smooth ? 'smooth' : 'auto';
@@ -706,6 +687,13 @@ export function setupMobileChatFocusLock() {
     }
   };
 
+  const isCompactMobileViewport = () => {
+    const w = window.innerWidth || 0;
+    if (w <= 768) return true;
+    const isCoarse = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    return isCoarse && w <= 960;
+  };
+
   const applyViewportGeometry = () => {
     rafPending = false;
     const inRoom = document.body.classList.contains('in-room-mobile');
@@ -713,8 +701,10 @@ export function setupMobileChatFocusLock() {
     const activeView = document.getElementById('activeRoomView');
     const sideChat = document.getElementById('playerSideChat');
     const mainChatOverlay = document.getElementById('mainChatOverlay');
+    const headerEl = document.querySelector('.nf-header');
 
-    if (!inRoom || window.innerWidth > 768) {
+    if (!inRoom || !isCompactMobileViewport()) {
+      document.documentElement.classList.remove('pk-ios-room-locked');
       document.body.classList.remove('ios-keyboard-active');
       document.documentElement.style.removeProperty('--visual-viewport-height');
       document.documentElement.style.removeProperty('--vv-offset-top');
@@ -741,35 +731,45 @@ export function setupMobileChatFocusLock() {
       return;
     }
 
+    document.documentElement.classList.add('pk-ios-room-locked');
+
     const vv = window.visualViewport;
     const vvHeight = Math.max(200, Math.round(vv ? vv.height : window.innerHeight));
     const vvOffsetTop = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
     const activeEl = document.activeElement;
-    const isInputFocused = chatInputs.includes(activeEl);
+    const isChatInputFocused = chatInputs.includes(activeEl);
 
-    if (!isInputFocused && vvHeight > baselineHeight) {
+    if (!isChatInputFocused && vvHeight > baselineHeight) {
       baselineHeight = vvHeight;
     }
 
-    const heightShrank = baselineHeight > 0 && vvHeight < baselineHeight - 95;
-    const keyboardOpen = Boolean(isInputFocused || heightShrank);
+    const heightShrank = baselineHeight > 0 && vvHeight < baselineHeight - 90;
+    const keyboardOpen = Boolean(isChatInputFocused || heightShrank);
 
     document.body.classList.toggle('ios-keyboard-active', keyboardOpen);
-    document.documentElement.style.setProperty('--visual-viewport-height', `${vvHeight}px`);
-    document.documentElement.style.setProperty('--vv-offset-top', `${vvOffsetTop}px`);
+
+    const headerHeight =
+      !keyboardOpen && headerEl && window.getComputedStyle(headerEl).display !== 'none'
+        ? Math.max(0, Math.round(headerEl.getBoundingClientRect().height || 54))
+        : 0;
+    const roomTop = vvOffsetTop + headerHeight;
+    const roomHeight = Math.max(180, vvHeight - headerHeight);
+
+    document.documentElement.style.setProperty('--visual-viewport-height', `${roomHeight}px`);
+    document.documentElement.style.setProperty('--vv-offset-top', `${roomTop}px`);
 
     if (keyboardOpen) {
-      // Reserve enough vertical height so player stays fixed at top AND latest chat messages + input stay clearly visible
-      const minChatPlusInputSpace = Math.min(180, Math.round(vvHeight * 0.56));
-      const maxAllowablePlayer = Math.max(108, vvHeight - minChatPlusInputSpace);
-      const playerMaxH = Math.max(108, Math.min(185, maxAllowablePlayer, Math.round(vvHeight * 0.36)));
+      // Reserve vertical height so video stays visible at top AND latest chat messages + composer stay glued cleanly above the keyboard
+      const minChatPlusInputSpace = Math.min(188, Math.round(roomHeight * 0.58));
+      const maxAllowablePlayer = Math.max(96, roomHeight - minChatPlusInputSpace);
+      const playerMaxH = Math.max(96, Math.min(164, maxAllowablePlayer, Math.round(roomHeight * 0.34)));
       document.documentElement.style.setProperty('--mobile-player-max-h', `${playerMaxH}px`);
     } else {
       document.documentElement.style.removeProperty('--mobile-player-max-h');
     }
 
-    // Always keep typing inside the docked bottom chat on mobile so player + messages + input remain visible
-    if (keyboardOpen && sideChat && !sideChat.classList.contains('hidden')) {
+    // Always keep mobile typing inside the docked bottom chat so video + messages + composer remain visible together
+    if (isChatInputFocused && sideChat && !sideChat.classList.contains('hidden')) {
       sideChat.classList.add('hidden');
       if (mainChatOverlay) mainChatOverlay.classList.add('hidden');
       if (activeEl === sideChatInput && chatInput) {
@@ -777,31 +777,33 @@ export function setupMobileChatFocusLock() {
       }
     }
 
-    if (window.scrollY !== 0 || window.scrollX !== 0 || document.documentElement.scrollTop !== 0 || document.body.scrollTop !== 0) {
-      window.scrollTo(0, 0);
-      document.body.scrollTop = 0;
-      document.documentElement.scrollTop = 0;
+    if (window.scrollY !== 0 || window.scrollX !== 0) {
+      try {
+        window.scrollTo(0, 0);
+        document.body.scrollTop = 0;
+        document.documentElement.scrollTop = 0;
+      } catch (_) {}
     }
 
     document.body.style.height = `${vvHeight}px`;
 
     if (mainEl) {
       mainEl.style.position = 'fixed';
-      mainEl.style.top = `${vvOffsetTop}px`;
+      mainEl.style.top = `${roomTop}px`;
       mainEl.style.left = '0px';
       mainEl.style.right = '0px';
-      mainEl.style.height = `${vvHeight}px`;
-      mainEl.style.maxHeight = `${vvHeight}px`;
+      mainEl.style.height = `${roomHeight}px`;
+      mainEl.style.maxHeight = `${roomHeight}px`;
       mainEl.style.bottom = 'auto';
       mainEl.scrollTop = 0;
     }
     if (activeView) {
       activeView.style.position = 'fixed';
-      activeView.style.top = `${vvOffsetTop}px`;
+      activeView.style.top = `${roomTop}px`;
       activeView.style.left = '0px';
       activeView.style.right = '0px';
-      activeView.style.height = `${vvHeight}px`;
-      activeView.style.maxHeight = `${vvHeight}px`;
+      activeView.style.height = `${roomHeight}px`;
+      activeView.style.maxHeight = `${roomHeight}px`;
       activeView.style.bottom = 'auto';
       activeView.scrollTop = 0;
     }
@@ -832,10 +834,18 @@ export function setupMobileChatFocusLock() {
     setTimeout(() => {
       baselineHeight = Math.max(window.innerHeight || 0, window.visualViewport?.height || 0) || baselineHeight;
       scheduleViewportUpdate();
-    }, 220);
+    }, 240);
   });
 
-  // Auto-keep latest message visible when new messages arrive or container shrinks due to keyboard
+  // Watch body class changes (entering / leaving mobile room) so layout locks/unlocks immediately
+  if (typeof MutationObserver !== 'undefined') {
+    const bodyObserver = new MutationObserver(() => {
+      scheduleViewportUpdate();
+    });
+    bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // Auto-keep latest message visible when new messages arrive or container resizes due to keyboard
   if (chatMsgs && typeof MutationObserver !== 'undefined') {
     const msgObserver = new MutationObserver(() => {
       if (document.body.classList.contains('in-room-mobile')) {
@@ -860,30 +870,49 @@ export function setupMobileChatFocusLock() {
     resizeObserver.observe(chatMsgs);
   }
 
-  // WhatsApp-style: tapping Send keeps focus fluid on mobile so the keyboard stays steady while message appears immediately
+  // Mobile-friendly Send button: preserve keyboard without stealing focus on iOS/Android
   if (sendChatBtn && chatInput) {
-    const keepFocusOnSend = (e) => {
-      if (window.innerWidth <= 768 && document.activeElement === chatInput && chatInput.value.trim().length > 0) {
+    sendChatBtn.addEventListener('mousedown', (e) => {
+      if (document.activeElement === chatInput) {
         e.preventDefault();
       }
-    };
-    sendChatBtn.addEventListener('pointerdown', keepFocusOnSend);
-    sendChatBtn.addEventListener('touchstart', keepFocusOnSend, { passive: false });
+    });
+    sendChatBtn.addEventListener('pointerdown', () => {
+      lastTouchWasChatSend = document.activeElement === chatInput;
+    });
+    sendChatBtn.addEventListener('click', () => {
+      requestAnimationFrame(() => {
+        syncTextareaHeight(chatInput);
+        scrollChatToBottom(false);
+      });
+      if (isCompactMobileViewport() && lastTouchWasChatSend) {
+        try {
+          chatInput.focus({ preventScroll: true });
+        } catch (_) {
+          chatInput.focus();
+        }
+      }
+      lastTouchWasChatSend = false;
+    });
   }
 
-  if (mainChatForm) {
-    mainChatForm.addEventListener('submit', () => {
-      if (document.body.classList.contains('in-room-mobile')) {
-        requestAnimationFrame(() => scrollChatToBottom(false));
-        setTimeout(() => scrollChatToBottom(false), 30);
-        setTimeout(() => scrollChatToBottom(false), 140);
+  if (sendSideChatBtn && sideChatInput) {
+    sendSideChatBtn.addEventListener('mousedown', (e) => {
+      if (document.activeElement === sideChatInput) {
+        e.preventDefault();
       }
+    });
+    sendSideChatBtn.addEventListener('click', () => {
+      requestAnimationFrame(() => {
+        syncTextareaHeight(sideChatInput);
+        scrollChatToBottom(false);
+      });
     });
   }
 
   chatInputs.forEach((inp) => {
     const handleFocus = () => {
-      if (window.innerWidth <= 768 || document.body.classList.contains('in-room-mobile')) {
+      if (isCompactMobileViewport() || document.body.classList.contains('in-room-mobile')) {
         document.body.classList.add('ios-keyboard-active');
         if (quickReactionsBar) {
           quickReactionsBar.classList.add('hidden');
@@ -894,21 +923,23 @@ export function setupMobileChatFocusLock() {
           document.getElementById('sideToggleReactionsBtn')?.setAttribute('aria-expanded', 'false');
         }
         scheduleViewportUpdate();
-        [40, 120, 240, 420].forEach((delay) => {
+        [50, 150, 320].forEach((delay) => {
           setTimeout(() => {
-            applyViewportGeometry();
-            scrollChatToBottom(false);
+            if (chatInputs.includes(document.activeElement)) {
+              applyViewportGeometry();
+              scrollChatToBottom(false);
+            }
           }, delay);
         });
       }
     };
     const handleBlur = () => {
       setTimeout(() => {
-        if (!chatInputs.includes(document.activeElement)) {
+        if (!chatInputs.includes(document.activeElement) && !lastTouchWasChatSend) {
           document.body.classList.remove('ios-keyboard-active');
           scheduleViewportUpdate();
         }
-      }, 150);
+      }, 160);
     };
     inp.addEventListener('focus', handleFocus);
     inp.addEventListener('click', handleFocus);

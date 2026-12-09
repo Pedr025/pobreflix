@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { syncUserIptvFromAuthUser, syncUserVipStatus, purgeAllLocalIptvStorage } from './iptvConfig.js';
+import { syncUserIptvFromAuthUser, purgeAllLocalIptvStorage } from './iptvConfig.js';
 
 export const SUPABASE_URL =
   import.meta.env.VITE_SUPABASE_URL || 'https://dtqwnzdjugqsqwmfntfr.supabase.co';
@@ -95,12 +95,12 @@ export const SAFE_PROFILE_COLUMNS =
   'id, display_name, email, photo_url, bio, border_url, background_url, role, vip, premium, vip_duo, tickets, banned, movies_count, level, partner_uid, partner_name, shared_pet_id';
 
 const OWN_PROFILE_CACHE_PREFIX = 'pk_own_profile_';
-const OWN_PROFILE_CACHE_TTL_MS = 180 * 1000;
+const OWN_PROFILE_CACHE_TTL_MS = 45 * 1000;
 const ownProfileMemoryCache = new Map();
 const ownProfileInFlight = new Map();
 
 const PENDING_FR_CACHE_PREFIX = 'pk_pending_fr_';
-const PENDING_FR_CACHE_TTL_MS = 180 * 1000;
+const PENDING_FR_CACHE_TTL_MS = 45 * 1000;
 const pendingFrMemoryCache = new Map();
 const pendingFrInFlight = new Map();
 
@@ -142,7 +142,6 @@ export function writeOwnProfileCache(userId, profile) {
   try {
     sessionStorage.setItem(`${OWN_PROFILE_CACHE_PREFIX}${uid}`, JSON.stringify(entry));
   } catch (_) {}
-  syncUserVipStatus(uid, profile);
 }
 
 function readOwnProfileCache(userId) {
@@ -489,26 +488,25 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
     if (profile) {
       if (profile.display_name) name = profile.display_name;
       if (profile.photo_url) photoURL = profile.photo_url;
-      syncUserVipStatus(user.id, profile);
     }
 
-    const isVipFlag = Boolean(profile?.vip || profile?.vip_duo || profile?.premium);
     localStorage.setItem(
       'currentUserProfile',
       JSON.stringify({
         uid: user.id,
         id: user.id,
         displayName: name,
+        username: profile?.username || '',
         photoURL: photoURL,
         background_url: profile?.background_url || '',
-        email: user.email || null,
-        vip: Boolean(profile?.vip),
-        vip_duo: Boolean(profile?.vip_duo),
-        premium: Boolean(profile?.premium),
-        isVip: isVipFlag
+        email: user.email || null
       })
     );
     updateAvatarUI(name, photoURL);
+    ensureGlobalSocialRealtime(user.id);
+    if (typeof window !== 'undefined') {
+      window.PKNotifications?.refresh?.({ force: true });
+    }
     initialized = true;
     lastLoadedUserId = user.id;
     if (onUserLoaded) await onUserLoaded(user, profile);
@@ -560,6 +558,7 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
       return;
     }
     if (event === 'SIGNED_OUT') {
+      cleanupGlobalSocialRealtime();
       invalidateOwnProfileCache();
       invalidatePendingFriendRequestsCache();
       purgeAllLocalIptvStorage();
@@ -571,3 +570,186 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
     authListener?.subscription?.unsubscribe();
   };
 }
+
+const SLUG_UID_MAP_KEY = 'pk_profile_slug_uid_map';
+
+export function slugifyProfileName(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function buildMemberProfileUrl(user) {
+  if (!user) return '/perfil.html';
+  const uid = String(user.uid || user.id || '').trim();
+  const displayName = user.displayName || user.display_name || '';
+  const username = user.username || '';
+  const slug = slugifyProfileName(username || displayName || uid);
+  try {
+    if (slug && uid) {
+      const rawMap = localStorage.getItem(SLUG_UID_MAP_KEY);
+      const map = rawMap ? JSON.parse(rawMap) : {};
+      const nextMap = map && typeof map === 'object' ? map : {};
+      nextMap[slug] = uid;
+      localStorage.setItem(SLUG_UID_MAP_KEY, JSON.stringify(nextMap));
+    }
+  } catch (_) {}
+  return `/profile/${encodeURIComponent(slug || uid)}`;
+}
+
+let globalSocialChannel = null;
+let globalSocialChannelUid = null;
+
+function cleanupGlobalSocialRealtime() {
+  if (globalSocialChannel) {
+    try {
+      supabase.removeChannel(globalSocialChannel);
+    } catch (_) {}
+    globalSocialChannel = null;
+  }
+  globalSocialChannelUid = null;
+}
+
+export function ensureGlobalSocialRealtime(userId) {
+  const uid = String(userId || '').trim();
+  if (!uid) {
+    cleanupGlobalSocialRealtime();
+    return;
+  }
+  if (globalSocialChannelUid === uid && globalSocialChannel) {
+    return;
+  }
+  cleanupGlobalSocialRealtime();
+  globalSocialChannelUid = uid;
+
+  const triggerNotifRefresh = () => {
+    invalidatePendingFriendRequestsCache(uid);
+    if (typeof window !== 'undefined') {
+      window.PKNotifications?.refresh?.({ force: true });
+    }
+  };
+
+  globalSocialChannel = supabase
+    .channel(`pk_social_inbox_${uid}`)
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'friend_requests', filter: `recipient_id=eq.${uid}` },
+      (payload) => {
+        triggerNotifRefresh();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('pk:social-update', { detail: { kind: 'friend_received_db', payload } }));
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'friend_requests', filter: `sender_id=eq.${uid}` },
+      (payload) => {
+        triggerNotifRefresh();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('pk:social-update', { detail: { kind: 'friend_request_updated_db', payload } }));
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'friendships', filter: `user_id=eq.${uid}` },
+      (payload) => {
+        triggerNotifRefresh();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('pk:social-update', { detail: { kind: 'friendship_created_db', payload } }));
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'party_room_invites', filter: `recipient_id=eq.${uid}` },
+      (payload) => {
+        if (payload?.new && typeof window !== 'undefined') {
+          window.PKNotifications?.pushLivePartyInvite?.(payload.new);
+        }
+        triggerNotifRefresh();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('pk:social-update', { detail: { kind: 'party_invite_db', payload } }));
+        }
+      }
+    )
+    .on('broadcast', { event: 'social_notif' }, ({ payload }) => {
+      if (payload && typeof window !== 'undefined') {
+        if (payload.kind === 'party_invite' && payload.invite) {
+          window.PKNotifications?.pushLivePartyInvite?.(payload.invite);
+        } else {
+          window.PKNotifications?.pushLiveSocialEvent?.(payload.kind, payload.actor);
+        }
+        window.PKNotifications?.refresh?.({ force: true });
+        window.dispatchEvent(new CustomEvent('pk:social-update', { detail: payload }));
+      }
+    })
+    .subscribe();
+}
+
+export async function notifyUserSocialEvent(targetUid, kind, actorOverride = null, extraPayload = null) {
+  const cleanTarget = String(targetUid || '').trim();
+  if (!cleanTarget) return;
+
+  let actor = actorOverride;
+  if (!actor || !actor.id) {
+    try {
+      const raw = localStorage.getItem('currentUserProfile');
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && (parsed.uid || parsed.id)) {
+        actor = {
+          id: String(parsed.uid || parsed.id),
+          displayName: parsed.displayName || 'Membro PK',
+          username: parsed.username || '',
+          photoURL: parsed.photoURL || ''
+        };
+      }
+    } catch (_) {}
+  }
+  if (!actor || !actor.id) return;
+
+  try {
+    const ch = supabase.channel(`pk_social_inbox_${cleanTarget}`);
+    await new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      const timer = setTimeout(done, 1500);
+      ch.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          clearTimeout(timer);
+          done();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          clearTimeout(timer);
+          done();
+        }
+      });
+    });
+    await ch.send({
+      type: 'broadcast',
+      event: 'social_notif',
+      payload: {
+        kind,
+        actor,
+        ...(extraPayload && typeof extraPayload === 'object' ? extraPayload : {})
+      }
+    });
+    setTimeout(() => {
+      try {
+        supabase.removeChannel(ch);
+      } catch (_) {}
+    }, 300);
+  } catch (_) {}
+}
+
+if (typeof window !== 'undefined') {
+  window.__pkNotifySocialEvent = notifyUserSocialEvent;
+}
+

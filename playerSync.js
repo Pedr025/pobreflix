@@ -278,6 +278,9 @@ export function syncParticipantPlayer(playbackState) {
   if (!playbackState || !video || video.style.display === 'none') {
     return;
   }
+  if ((!video.currentSrc && !video.src) || video.error) {
+    return;
+  }
 
   isSyncingIncoming = true;
   if (syncResetTimer) clearTimeout(syncResetTimer);

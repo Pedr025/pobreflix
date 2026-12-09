@@ -5,10 +5,63 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {pkCourseBannerPlugin} from './viteCourseBannerPlugin';
+import {pkCatalogBridgePlugin} from './viteCatalogBridgePlugin';
 import {pkPlayerMp4FixPlugin} from './vitePlayerMp4FixPlugin';
 import {pkPlayerNetflixAdPlugin} from './vitePlayerNetflixAdPlugin';
 import {pkPkPartyEnhancementsPlugin} from './vitePkPartyEnhancementsPlugin';
-import {pkIptvCatalogPlugin} from './viteIptvCatalogPlugin';
+
+function pkCatalogClientPlugin() {
+  const TARGET_PAGES = new Set([
+    'index.html',
+    'catalogo.html',
+    'pesquisar.html',
+    'detalhes.html',
+    'infantil.html',
+    'player.html',
+    'perfil.html',
+    'pkparty.html',
+    'login.html',
+    'tv.html',
+    'admin.html',
+    'vip.html',
+    'amigos.html'
+  ]);
+  const NOTIF_PAGES = new Set([
+    'index.html',
+    'catalogo.html',
+    'pesquisar.html',
+    'detalhes.html',
+    'infantil.html',
+    'perfil.html',
+    'pkparty.html',
+    'vip.html',
+    'amigos.html'
+  ]);
+  return {
+    name: 'pk-catalog-client-inject',
+    transformIndexHtml: {
+      order: 'pre' as const,
+      handler(html: string, ctx: { filename?: string; path?: string }) {
+        const rawBase = path.basename(ctx?.filename || ctx?.path || '');
+        const pageName = (rawBase && rawBase !== '/' ? rawBase : 'index.html').toLowerCase();
+        if (!TARGET_PAGES.has(pageName)) {
+          return html;
+        }
+        let scriptsToInject = '';
+        if (!html.includes('src="/pkCatalogClient.js"')) {
+          scriptsToInject += `    <script src="/pkCatalogClient.js"></script>\n`;
+        }
+        if (NOTIF_PAGES.has(pageName) && !html.includes('src="/pkNotificationsClient.js"')) {
+          scriptsToInject += `    <script src="/pkNotificationsClient.js" defer></script>\n`;
+        }
+        if (scriptsToInject && html.includes('</head>')) {
+          return html.replace('</head>', `${scriptsToInject}</head>`);
+        }
+        return html;
+      },
+    },
+  };
+}
 
 // Automatically include all .html files in root directory (excluding dynamic/blocked server routes)
 const getHtmlInputs = () => {
@@ -1205,9 +1258,45 @@ function pkEnsureReplacedIndexPlugin() {
   };
 }
 
+function pkEnsureReplacedCatalogoPlugin() {
+  const OLD_CATALOGO_SHA256 = 'e8da2d70df787c35b6cbf1a7b194cb11febf93970d3d2bfc79c902d4fbd71495';
+  const sourcePath = path.resolve(__dirname, 'public/assets/aistudio/Paste_December_08__2026_-_2_28PM_3c330c5b');
+  const catalogoPath = path.resolve(__dirname, 'catalogo.html');
+  const syncIfReverted = () => {
+    try {
+      if (!fs.existsSync(sourcePath) || !fs.existsSync(catalogoPath)) return;
+      const cur = fs.readFileSync(catalogoPath, 'utf8').replace(/\r\n/g, '\n');
+      const curHash = crypto.createHash('sha256').update(cur).digest('hex');
+      if (curHash === OLD_CATALOGO_SHA256) {
+        fs.writeFileSync(catalogoPath, fs.readFileSync(sourcePath));
+      }
+    } catch {}
+  };
+  syncIfReverted();
+  return {
+    name: 'pk-ensure-replaced-catalogo',
+    transformIndexHtml: {
+      order: 'pre' as const,
+      handler(html: string, ctx: { filename?: string; path?: string }) {
+        const rawBase = path.basename(ctx?.filename || ctx?.path || '');
+        if (rawBase.toLowerCase() !== 'catalogo.html') return html;
+        const hash = crypto.createHash('sha256').update(html.replace(/\r\n/g, '\n')).digest('hex');
+        if (hash === OLD_CATALOGO_SHA256 && fs.existsSync(sourcePath)) {
+          const nextHtml = fs.readFileSync(sourcePath, 'utf8');
+          try {
+            fs.writeFileSync(catalogoPath, fs.readFileSync(sourcePath));
+          } catch {}
+          return nextHtml;
+        }
+        return html;
+      },
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [pkEnsureReplacedIndexPlugin(), pkIptvCatalogPlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
+    plugins: [pkEnsureReplacedIndexPlugin(), pkEnsureReplacedCatalogoPlugin(), pkCatalogClientPlugin(), pkCatalogBridgePlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

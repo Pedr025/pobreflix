@@ -3,7 +3,8 @@ import {
   getFallbackAvatar,
   recoverSupabaseSessionSafe,
   getPendingFriendRequestsCached,
-  invalidatePendingFriendRequestsCache
+  invalidatePendingFriendRequestsCache,
+  notifyUserSocialEvent
 } from './supabaseClient.js';
 
 const TMDB_API_KEY = 'af8b0300c48e26a8b4da9bbf571515ce';
@@ -898,6 +899,7 @@ window.handleFindFriendCardAction = async function (uid) {
 
   if (state.type === 'accept') {
     try {
+      window.PKNotifications?.markSelfAccepted?.(uid);
       const { error } = await supabase.rpc('accept_friend_request', { p_sender_id: uid });
       if (error) throw error;
       ffIncomingIds.delete(uid);
@@ -906,6 +908,8 @@ window.handleFindFriendCardAction = async function (uid) {
       writeCommunityCache(currentUser.id);
       renderFindFriendsRow();
       if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
+      notifyUserSocialEvent(uid, 'friend_accepted');
+      window.PKNotifications?.refresh?.({ force: true });
       showFindFriendToast(`Você e ${user.displayName} agora são amigos!`);
     } catch (err) {
       console.warn(err);
@@ -944,6 +948,7 @@ window.handleFindFriendCardAction = async function (uid) {
       .maybeSingle();
 
     if (incomingRow) {
+      window.PKNotifications?.markSelfAccepted?.(uid);
       const { error: accErr } = await supabase.rpc('accept_friend_request', { p_sender_id: uid });
       if (accErr) throw accErr;
       ffIncomingIds.delete(uid);
@@ -952,6 +957,8 @@ window.handleFindFriendCardAction = async function (uid) {
       writeCommunityCache(currentUser.id);
       renderFindFriendsRow();
       if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
+      notifyUserSocialEvent(uid, 'friend_accepted');
+      window.PKNotifications?.refresh?.({ force: true });
       showFindFriendToast(`Você e ${user.displayName} agora são amigos!`);
       return;
     }
@@ -968,6 +975,7 @@ window.handleFindFriendCardAction = async function (uid) {
     if (existingReq) {
       if (existingReq.status === 'pending') {
         ffSentIds.add(uid);
+        window.PKNotifications?.recordOutgoingRequest?.(uid);
         writeCommunityCache(currentUser.id);
         renderFindFriendsRow();
         if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
@@ -988,6 +996,7 @@ window.handleFindFriendCardAction = async function (uid) {
     if (insertErr) {
       if (insertErr.code === '23505') {
         ffSentIds.add(uid);
+        window.PKNotifications?.recordOutgoingRequest?.(uid);
         writeCommunityCache(currentUser.id);
         renderFindFriendsRow();
         if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
@@ -998,9 +1007,11 @@ window.handleFindFriendCardAction = async function (uid) {
     }
 
     ffSentIds.add(uid);
+    window.PKNotifications?.recordOutgoingRequest?.(uid);
     writeCommunityCache(currentUser.id);
     renderFindFriendsRow();
     if (ffPreviewUser && ffPreviewUser.uid === uid) updateFindFriendModalButton();
+    notifyUserSocialEvent(uid, 'friend_received');
     showFindFriendToast(`Pedido de amizade enviado para ${user.displayName}!`);
   } catch (err) {
     console.warn('Erro ao enviar pedido de amizade:', err);
@@ -1143,7 +1154,17 @@ function bindUserSession(user) {
     invalidateCommunityCache(user.id);
     invalidatePendingFriendRequestsCache(user.id);
     loadFindFriendsSection(user, { preserveOrder: true, forceRefresh: true });
+    window.PKNotifications?.refresh?.({ force: true });
   };
+  if (typeof window !== 'undefined' && !window.__pkFfSocialBound) {
+    window.__pkFfSocialBound = true;
+    window.addEventListener('pk:social-update', () => {
+      if (currentUser?.id) {
+        invalidateCommunityCache(currentUser.id);
+        loadFindFriendsSection(currentUser, { preserveOrder: true, forceRefresh: true });
+      }
+    });
+  }
   ffRealtimeChannel = supabase
     .channel(`find_friends_home_${user.id}`)
     .on(

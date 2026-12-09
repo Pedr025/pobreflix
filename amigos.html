@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PK FILMES - Amigos</title>
+    <title>PK FILMES - Amigos e Comunidade</title>
 
     <noscript>
         <meta http-equiv="refresh" content="0;url=login.html">
@@ -163,12 +163,16 @@
 
     <style>
         :root {
-            --bg-color: #000000;
-            --surface-card: #141418;
-            --text-color: #ffffff;
-            --accent-color: #e50914;
+            --bg-canvas: #06070a;
+            --surface-elevated: #11131a;
+            --surface-card: #151722;
+            --text-primary: #ffffff;
+            --text-secondary: #a1a1aa;
+            --netflix-red: #e50914;
             --disney-blue: #0063e5;
-            --gray-text: #b3b3b3;
+            --crunchy-orange: #f47521;
+            --vip-gold: #f5b50a;
+            --border-hairline: rgba(255, 255, 255, 0.09);
             --transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
         }
 
@@ -179,36 +183,40 @@
             overflow-x: clip !important;
             width: 100% !important;
             max-width: 100vw !important;
-            background-color: #000000;
+            background-color: var(--bg-canvas);
             scroll-behavior: smooth;
         }
 
         body {
             background:
-                radial-gradient(ellipse 80% 45% at 50% -10%, rgba(0, 99, 229, 0.16), transparent 65%),
-                radial-gradient(ellipse 60% 35% at 85% 0%, rgba(229, 9, 20, 0.12), transparent 60%),
-                #000000;
-            color: var(--text-color);
+                radial-gradient(ellipse 75% 42% at 15% -5%, rgba(0, 99, 229, 0.18), transparent 62%),
+                radial-gradient(ellipse 58% 36% at 88% 2%, rgba(244, 117, 33, 0.14), transparent 58%),
+                radial-gradient(ellipse 55% 32% at 50% 10%, rgba(229, 9, 20, 0.09), transparent 62%),
+                #06070a;
+            color: var(--text-primary);
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
             min-height: 100vh;
             -webkit-font-smoothing: antialiased;
         }
 
-        /* ==================== NETFLIX + DISNEY+ STICKY HEADER ==================== */
+        /* ==================== TOPO FIXO (NETFLIX + DISNEY+ + CRUNCHYROLL) ==================== */
         .nf-header {
-            position: sticky;
+            position: fixed;
             top: 0;
+            left: 0;
+            right: 0;
             z-index: 1000;
             width: 100%;
-            background: linear-gradient(to bottom, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.9) 70%, rgba(0, 0, 0, 0.72) 100%);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-            transition: background 0.25s ease, border-color 0.25s ease;
+            background: linear-gradient(to bottom, rgba(6, 7, 10, 0.96) 0%, rgba(6, 7, 10, 0.86) 76%, rgba(6, 7, 10, 0.72) 100%);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
         }
         .nf-header.scrolled {
-            background: rgba(0, 0, 0, 0.97);
-            border-bottom-color: rgba(255, 255, 255, 0.12);
+            background: rgba(6, 7, 10, 0.98);
+            border-bottom-color: rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
         }
         .nf-header-inner {
             max-width: 1800px;
@@ -262,7 +270,7 @@
         .nf-more-wrap { position: relative; flex-shrink: 0; }
         .nf-dropdown-menu {
             position: absolute; top: calc(100% + 10px); right: 0; min-width: 225px;
-            background: rgba(16, 16, 19, 0.98); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+            background: rgba(15, 16, 22, 0.98); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
             border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; padding: 8px;
             box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85); display: none; z-index: 1200;
         }
@@ -296,11 +304,19 @@
             font-size: 18px; cursor: pointer; transition: background 0.2s ease;
         }
         .nf-icon-btn:hover { background: rgba(255, 255, 255, 0.1); }
-        .nf-notif-badge-dot {
-            position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 9999px;
-            background: #e50914; border: 1.5px solid #000000;
+        .nf-notif-badge {
+            position: absolute; top: 3px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px;
+            border-radius: 9999px; background: #e50914; color: #ffffff; font-size: 10px; font-weight: 800;
+            display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+            border: 2px solid #06070a; font-variant-numeric: tabular-nums; pointer-events: none;
         }
-        .nf-notif-menu { width: 310px; max-width: calc(100vw - 24px); padding: 12px; }
+        .nf-notif-badge.hidden { display: none !important; }
+        .nf-notif-menu { width: 340px; max-width: calc(100vw - 24px); padding: 12px; }
+        .nf-notif-title {
+            font-size: 12px; font-weight: 800; color: #ffffff; letter-spacing: 0.2px;
+            padding: 4px 6px 8px; margin-bottom: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex; align-items: center; justify-content: space-between;
+        }
         .nf-kids-btn {
             display: inline-flex; align-items: center; gap: 8px; background: transparent; border: none;
             color: #e5e5e5; font-size: 13.5px; font-weight: 600; cursor: pointer; padding: 4px 8px;
@@ -329,73 +345,423 @@
         .nf-profile-caret { font-size: 11px; color: #d4d4d8; transition: transform 0.2s ease; }
         .nf-profile-wrap.open .nf-profile-caret { transform: rotate(180deg); }
 
-        /* MAIN WORKSPACE */
+        /* Mobile Top Navigation Buttons Strip */
+        .nf-mobile-subnav {
+            display: none;
+            width: 100%;
+            padding: 2px 14px 8px;
+            gap: 7px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .nf-mobile-subnav::-webkit-scrollbar { display: none; }
+        .nf-mobile-subnav .nf-nav-link {
+            font-size: 12.5px;
+            padding: 5px 13px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.04);
+            min-height: 32px;
+        }
+        .nf-mobile-subnav .nf-nav-link.active {
+            background: linear-gradient(135deg, rgba(0, 99, 229, 0.32), rgba(244, 117, 33, 0.24));
+            border-color: rgba(255, 255, 255, 0.5);
+            color: #ffffff;
+        }
+
+        /* MAIN WORKSPACE (Offset for fixed top header) */
         main {
             width: 100%;
             max-width: 1800px;
             margin: 0 auto;
+            padding-top: 68px;
             display: flex;
             flex-direction: column;
-            min-height: calc(100vh - 66px);
+            min-height: 100vh;
         }
 
-        /* HERO BANNER */
-        .nf-hero-stage { padding: 14px 3.5% 18px; width: 100%; }
-        .banner-wrapper {
-            position: relative; width: 100%; min-height: 215px; height: clamp(210px, 28vh, 275px);
-            border-radius: 20px; overflow: hidden;
-            background:
-                radial-gradient(ellipse at top right, rgba(0, 99, 229, 0.28), transparent 60%),
-                radial-gradient(ellipse at bottom left, rgba(229, 9, 20, 0.2), transparent 55%),
-                #0d0e14;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
-            display: flex; flex-direction: column; justify-content: flex-end;
+        /* ==================== HERO SPOTLIGHT ==================== */
+        .social-hero-stage { padding: 16px 3.5% 20px; width: 100%; }
+        .social-hero-banner {
+            position: relative;
+            width: 100%;
+            min-height: 235px;
+            border-radius: 20px;
+            overflow: hidden;
+            background: #0b0d14;
+            border: 1px solid rgba(255, 255, 255, 0.11);
+            box-shadow: 0 26px 64px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
         }
         .hero-backdrop {
-            position: absolute; inset: 0; background-size: cover; background-position: center 45%;
-            z-index: 1; opacity: 0.72;
+            position: absolute; inset: 0;
+            background-size: cover; background-position: center 42%;
+            z-index: 1; opacity: 0.62;
+            transform: scale(1.02);
         }
         .hero-overlay {
-            position: absolute; inset: 0;
+            position: absolute; inset: 0; z-index: 2; pointer-events: none;
             background:
-                linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.54) 54%, rgba(0, 0, 0, 0.22) 100%),
-                linear-gradient(to right, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.5) 52%, rgba(0, 18, 46, 0.22) 100%);
-            z-index: 2; pointer-events: none;
-        }
-        .hero-n-badge {
-            position: absolute; top: 18px; left: 22px; z-index: 4;
-            font-family: 'Antonio', sans-serif; font-size: 18px; font-weight: 700;
-            color: #ffffff; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(161, 161, 170, 0.45);
-            padding: 4px 10px; border-radius: 5px; line-height: 1; pointer-events: none;
+                linear-gradient(to top, rgba(6, 7, 10, 0.97) 0%, rgba(6, 7, 10, 0.68) 54%, rgba(6, 7, 10, 0.25) 100%),
+                linear-gradient(108deg, rgba(0, 99, 229, 0.28) 0%, transparent 45%, rgba(244, 117, 33, 0.22) 100%);
         }
         .hero-inner-row {
-            position: relative; z-index: 4; padding: 24px 28px;
-            display: flex; align-items: flex-end; justify-content: space-between; gap: 20px;
+            position: relative; z-index: 4;
+            padding: 28px 32px;
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 24px;
+            flex-wrap: wrap;
+        }
+        .hero-kicker {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11.5px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #fb923c;
         }
         .hero-title {
-            font-size: clamp(24px, 3vw, 38px);
-            font-weight: 800; line-height: 1.08; color: #ffffff; letter-spacing: -0.5px; text-wrap: balance;
+            font-size: clamp(25px, 3.2vw, 40px);
+            font-weight: 800;
+            line-height: 1.08;
+            color: #ffffff;
+            letter-spacing: -0.5px;
+            text-wrap: balance;
+        }
+        .hero-stats-line {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #d4d4d8;
+            font-variant-numeric: tabular-nums;
+            margin-top: 4px;
+        }
+        .hero-stat-sep { color: rgba(255, 255, 255, 0.28); }
+        .hero-cta-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn-disney-primary {
+            min-height: 44px;
+            padding: 0 20px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, #0063e5 0%, #0b74ff 100%);
+            color: #ffffff;
+            font-size: 13.5px;
+            font-weight: 700;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 10px 26px rgba(0, 99, 229, 0.35);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            cursor: pointer;
+            white-space: nowrap;
+            text-decoration: none;
+            transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease;
+        }
+        .btn-disney-primary:hover { transform: translateY(-1px); filter: brightness(1.08); box-shadow: 0 14px 30px rgba(0, 99, 229, 0.45); }
+        .btn-crunchy-accent {
+            min-height: 44px;
+            padding: 0 18px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, #f47521 0%, #e50914 100%);
+            color: #ffffff;
+            font-size: 13.5px;
+            font-weight: 700;
+            border: none;
+            box-shadow: 0 10px 24px rgba(244, 117, 33, 0.28);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+            white-space: nowrap;
+            text-decoration: none;
+            transition: transform 0.18s ease, filter 0.18s ease;
+        }
+        .btn-crunchy-accent:hover { transform: translateY(-1px); filter: brightness(1.08); }
+
+        /* ==================== HORIZONTAL SPOTLIGHT & REQUEST STRIPS ==================== */
+        .social-section { padding: 0 3.5% 24px; width: 100%; }
+        .section-heading-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .section-heading {
+            font-size: 18px;
+            font-weight: 800;
+            color: #ffffff;
+            letter-spacing: -0.25px;
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+        }
+        .section-meta {
+            font-size: 12.5px;
+            color: #a1a1aa;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .h-scroll-row {
+            display: flex;
+            gap: 14px;
+            overflow-x: auto;
+            padding: 4px 2px 10px;
+            scroll-behavior: smooth;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .h-scroll-row::-webkit-scrollbar { display: none; }
+
+        .incoming-req-card {
+            width: 310px;
+            flex-shrink: 0;
+            border-radius: 14px;
+            background: linear-gradient(160deg, rgba(0, 99, 229, 0.14) 0%, #12141c 58%);
+            border: 1px solid rgba(0, 99, 229, 0.34);
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            cursor: pointer;
+            transition: transform 0.2s ease, border-color 0.2s ease;
+        }
+        .incoming-req-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(96, 165, 250, 0.7);
+        }
+
+        .live-party-card {
+            width: 280px;
+            flex-shrink: 0;
+            border-radius: 14px;
+            overflow: hidden;
+            background: #13151e;
+            border: 1px solid rgba(244, 117, 33, 0.34);
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .live-party-card:hover {
+            transform: translateY(-3px);
+            border-color: rgba(244, 117, 33, 0.78);
+            box-shadow: 0 16px 34px rgba(0, 0, 0, 0.75);
+        }
+
+        /* ==================== FILTER TOOLBAR & DISCOVERY GRID ==================== */
+        .discovery-toolbar {
+            background: rgba(17, 19, 26, 0.9);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 16px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+        }
+        @media (min-width: 1024px) {
+            .discovery-toolbar {
+                flex-direction: row;
+                align-items: center;
+                justify-content: space-between;
+                gap: 16px;
+            }
+        }
+        .search-field-wrap {
+            position: relative;
+            width: 100%;
+            max-width: 440px;
+        }
+        .search-field-input {
+            width: 100%;
+            height: 44px;
+            background: rgba(6, 7, 10, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.13);
+            border-radius: 11px;
+            color: #ffffff;
+            font-size: 13.5px;
+            padding: 0 38px 0 40px;
+            outline: none;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+        .search-field-input:focus {
+            border-color: #0b74ff;
+            box-shadow: 0 0 0 3px rgba(0, 99, 229, 0.22);
+        }
+        .search-field-input::placeholder { color: #71717a; }
+
+        .filter-strip {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            padding-bottom: 1px;
+        }
+        .filter-strip::-webkit-scrollbar { display: none; }
+        .filter-chip {
+            min-height: 38px;
+            padding: 0 14px;
+            border-radius: 9px;
+            font-size: 12.5px;
+            font-weight: 700;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            color: #b4b4be;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+        }
+        .filter-chip:hover { color: #ffffff; background: rgba(255, 255, 255, 0.09); }
+        .filter-chip.active {
+            background: #ffffff;
+            color: #09090b;
+            border-color: #ffffff;
+        }
+        .filter-chip[data-filter="vip"].active {
+            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+            color: #09090b;
+            border-color: #fbbf24;
+        }
+        .filter-chip[data-filter="live"].active {
+            background: linear-gradient(135deg, #f47521 0%, #e50914 100%);
+            color: #ffffff;
+            border-color: transparent;
+        }
+        .filter-chip[data-filter="requests"].active {
+            background: linear-gradient(135deg, #0063e5 0%, #0b74ff 100%);
+            color: #ffffff;
+            border-color: transparent;
+        }
+
+        /* ==================== SOCIAL MEMBER CARDS ==================== */
+        .user-card {
+            background: linear-gradient(180deg, #161822 0%, #101219 100%);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 16px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            cursor: pointer;
+            contain: layout style paint;
+            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+        }
+        .user-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(255, 255, 255, 0.32);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
+        }
+        .user-card.is-vip {
+            background: linear-gradient(180deg, rgba(245, 181, 10, 0.09) 0%, #161411 36%, #111218 100%);
+            border-color: rgba(245, 181, 10, 0.45);
+        }
+        .user-card.is-vip:hover {
+            border-color: rgba(251, 191, 36, 0.88);
+            box-shadow: 0 18px 42px rgba(245, 181, 10, 0.16), 0 18px 36px rgba(0, 0, 0, 0.85);
+        }
+        .user-card.is-live {
+            border-color: rgba(244, 117, 33, 0.52);
+        }
+        .user-card-cover {
+            height: 112px;
+            position: relative;
+            overflow: hidden;
+            background-size: cover;
+            background-position: center;
+            background-color: #161821;
+        }
+        .user-card-cover-img {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.35s ease;
+        }
+        .user-card:hover .user-card-cover-img { transform: scale(1.05); }
+        .user-card-scrim {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(to bottom, rgba(6, 7, 10, 0.16) 0%, #141620 100%);
+            z-index: 1;
+        }
+        .user-card.is-vip .user-card-scrim {
+            background: linear-gradient(to bottom, rgba(245, 181, 10, 0.08) 0%, #161411 100%);
+        }
+        .card-corner-tag {
+            position: absolute;
+            top: 10px;
+            z-index: 2;
+            padding: 3px 8px;
+            border-radius: 5px;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .card-corner-tag.vip {
+            left: 10px;
+            background: rgba(12, 10, 6, 0.88);
+            border: 1px solid rgba(245, 181, 10, 0.65);
+            color: #fbbf24;
+        }
+        .card-corner-tag.live {
+            right: 10px;
+            background: linear-gradient(135deg, #e50914 0%, #f47521 100%);
+            color: #ffffff;
+        }
+        .user-card-avatar-ring {
+            position: relative;
+            width: 68px;
+            height: 68px;
+            flex-shrink: 0;
+        }
+        .user-card-avatar-inner {
+            width: 100%;
+            height: 100%;
+            border-radius: 9999px;
+            background: #141620;
+            padding: 2.5px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+        }
+        .user-card.is-vip .user-card-avatar-inner {
+            border-color: #f5b50a;
+            box-shadow: 0 0 18px rgba(245, 181, 10, 0.32);
+        }
+        .user-card.is-live .user-card-avatar-inner {
+            border-color: #f47521;
         }
 
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-        /* USER CARD STYLES */
-        .user-card {
-            background: #141418;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            overflow: hidden;
-            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.24s ease, box-shadow 0.24s ease;
-        }
-        .user-card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 18px 36px rgba(0, 0, 0, 0.8);
-            border-color: rgba(255, 255, 255, 0.32);
-        }
-
-        /* MOBILE BOTTOM NAV (Floating Netflix Pill - 5 items, Party centered) */
+        /* ==================== MOBILE BOTTOM NAV ==================== */
         .mobile-bottom-nav {
             display: none;
             position: fixed;
@@ -404,11 +770,11 @@
             left: 50%;
             width: calc(100% - 20px);
             max-width: 410px;
-            height: 60px;
+            height: 58px;
             padding: 5px;
             border-radius: 9999px;
             z-index: 1000;
-            background: rgba(20, 20, 24, 0.92);
+            background: rgba(16, 18, 24, 0.94);
             backdrop-filter: blur(14px);
             -webkit-backdrop-filter: blur(14px);
             border: 1px solid rgba(255, 255, 255, 0.14);
@@ -441,32 +807,34 @@
 
         @media (max-width: 960px) {
             .nf-nav { display: none; }
+            .nf-mobile-subnav { display: flex; }
             .nf-kids-label { display: none; }
+            main { padding-top: 104px; }
         }
         @media (max-width: 768px) {
-            .nf-header-inner { height: 54px; padding: 0 14px; gap: 10px; }
+            .nf-header-inner { height: 52px; padding: 0 14px; gap: 10px; }
             .nf-brand { font-size: 20px; padding: 4px 9px; }
             .nf-right-zone { gap: 6px; }
             .nf-search-btn { display: none !important; }
             .nf-kids-btn { padding: 4px; min-height: 36px; }
-            main { padding-bottom: 98px !important; }
+            main { padding-top: 94px; padding-bottom: 92px !important; }
             .mobile-bottom-nav { display: flex !important; }
-            .nf-hero-stage { padding: 10px 14px 12px; }
-            .banner-wrapper { min-height: 165px; height: auto; border-radius: 16px; }
-            .hero-n-badge { top: 12px; left: 14px; font-size: 15px; padding: 3px 8px; }
-            .hero-inner-row { padding: 46px 16px 16px; flex-direction: column; align-items: flex-start; gap: 12px; }
-            .hero-title { font-size: 22px; }
+            .social-hero-stage { padding: 10px 14px 16px; }
+            .social-section { padding: 0 14px 20px; }
+            .social-hero-banner { min-height: 185px; border-radius: 16px; }
+            .hero-inner-row { padding: 20px 16px; gap: 14px; }
+            .hero-title { font-size: 23px; }
         }
     </style>
 </head>
 
-<body class="bg-[#000000] text-white">
+<body>
     <div id="pkAuthGateOverlay" aria-hidden="true">
         <div class="pk-gate-brand">PK FILMES</div>
         <div class="pk-gate-spinner"></div>
     </div>
 
-    <!-- NETFLIX + DISNEY+ STICKY HEADER -->
+    <!-- TOPO FIXO + NAVEGAÇÃO MOBILE -->
     <header class="nf-header" id="nfHeader">
         <div class="nf-header-inner">
             <div class="nf-left-zone">
@@ -483,8 +851,9 @@
                         <div class="nf-dropdown-menu left-align" role="menu">
                             <a href="catalogo.html" class="nf-dropdown-item"><i class="fas fa-th-large"></i> Catálogo Completo</a>
                             <a href="canais.html" class="nf-dropdown-item"><i class="fas fa-tv"></i> <span>Canais ao Vivo</span></a>
-                            <a href="https://linktr.ee/filmespk" target="_blank" rel="noopener noreferrer" class="nf-dropdown-item"><i class="fas fa-plus-circle"></i> <span>Pedidos</span></a>
+                            <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
                             <a href="amigos.html" class="nf-dropdown-item active"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
+                            <a href="https://linktr.ee/filmespk" target="_blank" rel="noopener noreferrer" class="nf-dropdown-item"><i class="fas fa-plus-circle"></i> <span>Pedidos</span></a>
                         </div>
                     </div>
                 </nav>
@@ -496,21 +865,17 @@
                 </a>
 
                 <div class="nf-notif-wrap" id="nfNotifWrap">
-                    <button type="button" id="notifBellBtn" class="nf-icon-btn" onclick="toggleHeaderDropdown('nfNotifWrap', event)" aria-label="Notificações">
+                    <button type="button" class="nf-icon-btn" id="nfNotifBtn" onclick="toggleHeaderDropdown('nfNotifWrap', event)" aria-label="Notificações">
                         <i class="far fa-bell"></i>
-                        <span id="notifBadge" class="nf-notif-badge-dot"></span>
+                        <span class="nf-notif-badge hidden" id="nfNotifBadge">0</span>
                     </button>
-                    <div id="notifDropdown" class="nf-dropdown-menu nf-notif-menu">
-                        <div class="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
-                            <span class="text-xs font-bold text-white flex items-center gap-1.5">
-                                <i class="fas fa-user-friends text-sky-400"></i> Comunidade PK
-                            </span>
-                            <button type="button" id="clearNotifBtn" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold transition cursor-pointer">Fechar</button>
+                    <div class="nf-dropdown-menu nf-notif-menu" id="nfNotifMenu">
+                        <div class="nf-notif-title">
+                            <span>Notificações</span>
+                            <button type="button" id="clearNotifBtn" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer">Limpar</button>
                         </div>
-                        <div class="flex flex-col gap-2 text-xs text-gray-300 leading-snug">
-                            <div class="p-2.5 rounded-lg bg-white/5 border border-white/10">
-                                Conecte-se com outros membros e assista filmes juntos em tempo real no PK Party.
-                            </div>
+                        <div id="nfNotifList">
+                            <div style="color: #8c8c8c; font-size: 12px; padding: 12px 8px; text-align: center;">Carregando notificações...</div>
                         </div>
                     </div>
                 </div>
@@ -532,7 +897,7 @@
                         <a href="login.html?view=profiles" class="nf-dropdown-item"><i class="fas fa-users-cog"></i> Trocar Perfil</a>
                         <a href="amigos.html" class="nf-dropdown-item active"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
                         <a href="pkparty.html" class="nf-dropdown-item"><i class="fas fa-users"></i> <span>PK Party</span></a>
-                        <a href="https://linktr.ee/filmespk" target="_blank" rel="noopener noreferrer" class="nf-dropdown-item"><i class="fas fa-plus-circle"></i> <span>Pedidos</span></a>
+                        <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
                         <a href="catalogo.html" class="nf-dropdown-item"><i class="fas fa-film"></i> Catálogo</a>
                         <div class="nf-dropdown-divider"></div>
                         <button type="button" id="headerLogoutBtn" class="nf-dropdown-item" style="color: #f87171;">
@@ -542,101 +907,155 @@
                 </div>
             </div>
         </div>
+
+        <!-- BOTÕES DE NAVEGAÇÃO NO MOBILE -->
+        <nav class="nf-mobile-subnav" aria-label="Navegação rápida mobile">
+            <a href="index.html" class="nf-nav-link">Início</a>
+            <a href="catalogo.html?tipo=serie" class="nf-nav-link">Séries</a>
+            <a href="catalogo.html?tipo=filme" class="nf-nav-link">Filmes</a>
+            <a href="catalogo.html" class="nf-nav-link">Catálogo</a>
+            <a href="pkparty.html" class="nf-nav-link">PK Party</a>
+            <a href="vip.html" class="nf-nav-link">Seja VIP</a>
+            <a href="canais.html" class="nf-nav-link">Canais ao Vivo</a>
+            <a href="amigos.html" class="nf-nav-link active">Amigos</a>
+        </nav>
     </header>
 
     <main>
-        <!-- 1. HERO SPOTLIGHT -->
-        <section class="nf-hero-stage" aria-label="Comunidade e Amigos">
-            <div class="banner-wrapper">
+        <!-- 1. HERO SPOTLIGHT SOCIAL -->
+        <section class="social-hero-stage" aria-label="Comunidade e Amigos">
+            <div class="social-hero-banner">
                 <div class="hero-backdrop" id="amigosHeroBackdrop"></div>
                 <div class="hero-overlay"></div>
-                <div class="hero-n-badge" aria-hidden="true">AMIGOS</div>
                 <div class="hero-inner-row">
-                    <div class="max-w-xl flex flex-col gap-2">
-                        <div class="flex items-center gap-2 text-xs font-semibold text-gray-300">
-                            <span>Comunidade PK</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Sessões em Grupo</span>
-                        </div>
-                        <h1 class="hero-title">Encontre amigos para assistir junto</h1>
-                        <p class="text-xs md:text-sm text-gray-300 leading-relaxed max-w-lg hidden sm:block">
-                            Explore os perfis da comunidade, adicione amigos e convide a galera para maratonar no PK Party.
+                    <div class="max-w-2xl flex flex-col gap-2">
+                        <span class="hero-kicker">
+                            <i class="fas fa-clapperboard"></i> Comunidade PK Filmes
+                        </span>
+                        <h1 class="hero-title">Conecte-se e maratone com amigos</h1>
+                        <p class="text-xs sm:text-sm text-zinc-300 leading-relaxed max-w-xl">
+                            Descubra perfis, veja quem está assistindo ao vivo no PK Party e receba alertas instantâneos de pedidos aceitos.
                         </p>
+                        <div class="hero-stats-line" id="heroStatsLine">
+                            <span id="statMembers">-- membros</span>
+                            <span class="hero-stat-sep" aria-hidden="true">·</span>
+                            <span id="statLive" class="text-orange-400">0 ao vivo</span>
+                            <span class="hero-stat-sep" aria-hidden="true">·</span>
+                            <span id="statFriends" class="text-sky-400">0 amigos</span>
+                            <span class="hero-stat-sep" aria-hidden="true">·</span>
+                            <span id="statRequests">0 pedidos</span>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-3 flex-shrink-0">
-                        <button type="button" onclick="openMyFriendsModal()" class="px-5 min-h-[44px] bg-[#0063e5] hover:bg-[#0472ff] text-white font-extrabold text-xs md:text-sm rounded-full shadow-lg flex items-center gap-2.5 transition cursor-pointer whitespace-nowrap">
+                    <div class="hero-cta-row">
+                        <button type="button" onclick="openMyFriendsModal()" class="btn-disney-primary">
                             <i class="fas fa-user-friends"></i>
-                            <span>Meus Amigos</span>
-                            <span id="friendsBadgeDesktop" class="px-2 py-0.5 bg-black/30 rounded-full text-[11px] font-extrabold tabular-nums">0</span>
+                            <span>Meus Amigos (<span id="friendsBadgeDesktop" class="tabular-nums">0</span>)</span>
                         </button>
+                        <a href="pkparty.html" class="btn-crunchy-accent">
+                            <i class="fas fa-tv"></i>
+                            <span>Criar Sala</span>
+                        </a>
                     </div>
                 </div>
             </div>
         </section>
 
-        <!-- 2. MAIN CONTENT AREA -->
-        <div class="px-[14px] md:px-[3.5%] pb-10 w-full space-y-6">
+        <!-- 2. SOLICITAÇÕES RECEBIDAS (visível quando há pedidos pendentes) -->
+        <section id="incomingRequestsSection" class="social-section hidden" aria-label="Solicitações de amizade recebidas">
+            <div class="section-heading-row">
+                <h2 class="section-heading">
+                    <i class="fas fa-user-plus text-sky-400"></i>
+                    <span>Pedidos de Amizade Recebidos</span>
+                </h2>
+                <span id="incomingCountLabel" class="section-meta">0 pendentes</span>
+            </div>
+            <div id="incomingRequestsRow" class="h-scroll-row"></div>
+        </section>
 
-            <!-- SEARCH BAR & FILTERS -->
-            <div class="bg-[#141418] border border-white/10 rounded-2xl p-4 sm:p-5 shadow-xl">
-                <div class="flex flex-col md:flex-row gap-3.5 items-center justify-between">
-                    <div class="relative w-full md:max-w-xl">
-                        <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-                        <input id="searchInput" type="text" oninput="filterUsers()" placeholder="Pesquisar amigos por nome..." class="w-full h-11 bg-black/75 border border-white/15 focus:border-sky-400 text-white rounded-xl pl-11 pr-10 text-xs sm:text-sm outline-none transition placeholder-gray-500">
-                        <button id="clearSearchBtn" type="button" onclick="clearSearch()" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white hidden transition cursor-pointer">
-                            <i class="fas fa-times-circle"></i>
-                        </button>
-                    </div>
+        <!-- 3. AO VIVO AGORA NO PK PARTY -->
+        <section id="liveNowSection" class="social-section hidden" aria-label="Assistindo ao vivo no PK Party">
+            <div class="section-heading-row">
+                <h2 class="section-heading">
+                    <i class="fas fa-fire text-orange-400"></i>
+                    <span>Assistindo Agora no PK Party</span>
+                </h2>
+                <span id="liveCountLabel" class="section-meta">0 salas abertas</span>
+            </div>
+            <div id="liveNowRow" class="h-scroll-row"></div>
+        </section>
 
-                    <div class="flex items-center gap-2 overflow-x-auto w-full md:w-auto no-scrollbar pb-0.5 text-xs">
-                        <button type="button" onclick="setFilter('all')" class="filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-white text-black font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap" data-filter="all">Todos</button>
-                        <button type="button" onclick="setFilter('vip')" class="filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-black/60 border border-white/10 text-gray-300 hover:text-white font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap" data-filter="vip"><i class="fas fa-crown text-amber-400 mr-1.5"></i>VIPs</button>
-                        <button type="button" onclick="setFilter('border')" class="filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-black/60 border border-white/10 text-gray-300 hover:text-white font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap" data-filter="border"><i class="fas fa-circle-notch text-sky-400 mr-1.5"></i>Com Borda</button>
-                        <button type="button" onclick="setFilter('bg')" class="filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-black/60 border border-white/10 text-gray-300 hover:text-white font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap" data-filter="bg"><i class="fas fa-photo-video text-red-400 mr-1.5"></i>Fundo Animado</button>
-                    </div>
+        <!-- 4. EXPLORAR COMUNIDADE -->
+        <section class="social-section space-y-5" aria-label="Explorar membros da comunidade">
+            <div class="discovery-toolbar">
+                <div class="search-field-wrap">
+                    <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-sm"></i>
+                    <input id="searchInput" type="text" oninput="filterUsers()" placeholder="Buscar por nome, @usuário ou bio..." class="search-field-input">
+                    <button id="clearSearchBtn" type="button" onclick="clearSearch()" aria-label="Limpar busca" class="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white hidden transition cursor-pointer">
+                        <i class="fas fa-times-circle"></i>
+                    </button>
+                </div>
+
+                <div class="filter-strip" role="tablist" aria-label="Filtrar comunidade">
+                    <button type="button" onclick="setFilter('all')" class="filter-chip active" data-filter="all">Todos</button>
+                    <button type="button" onclick="setFilter('friends')" class="filter-chip" data-filter="friends">
+                        <i class="fas fa-user-check text-emerald-400"></i>
+                        <span>Amigos</span>
+                    </button>
+                    <button type="button" onclick="setFilter('live')" class="filter-chip" data-filter="live">
+                        <i class="fas fa-tv text-orange-400"></i>
+                        <span>Ao Vivo</span>
+                    </button>
+                    <button type="button" onclick="setFilter('requests')" class="filter-chip" data-filter="requests">
+                        <i class="fas fa-bell text-sky-400"></i>
+                        <span>Pedidos (<span id="requestsTabCount">0</span>)</span>
+                    </button>
+                    <button type="button" onclick="setFilter('vip')" class="filter-chip" data-filter="vip">
+                        <i class="fas fa-crown text-amber-400"></i>
+                        <span>VIPs</span>
+                    </button>
+                    <button type="button" onclick="setFilter('border')" class="filter-chip" data-filter="border">
+                        <i class="fas fa-circle-notch text-sky-400"></i>
+                        <span>Com Borda</span>
+                    </button>
+                    <button type="button" onclick="setFilter('bg')" class="filter-chip" data-filter="bg">
+                        <i class="fas fa-image text-orange-400"></i>
+                        <span>Com Capa</span>
+                    </button>
                 </div>
             </div>
 
-            <!-- RESULTS HEADER -->
-            <div class="flex items-center justify-between px-0.5">
-                <div class="flex items-baseline gap-2.5">
-                    <h2 class="text-lg md:text-xl font-extrabold text-white tracking-tight">Comunidade PK Filmes</h2>
-                    <span id="resultsCount" class="text-xs text-gray-400 font-medium tabular-nums">Carregando...</span>
+            <div class="section-heading-row mb-0">
+                <div class="flex items-baseline gap-2.5 flex-wrap">
+                    <h2 class="section-heading">Comunidade PK Filmes</h2>
+                    <span id="resultsCount" class="section-meta">Carregando...</span>
                 </div>
-                <div class="text-xs text-gray-400 font-medium hidden sm:block">
-                    Clique no cartão para ver o perfil completo
-                </div>
+                <span class="text-xs text-zinc-400 hidden sm:inline">Toque em qualquer cartão para abrir o perfil</span>
             </div>
 
-            <!-- USERS GRID -->
-            <div id="usersGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5">
-                <!-- Injected via JavaScript -->
-            </div>
+            <div id="usersGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5"></div>
 
-            <!-- EMPTY SEARCH STATE -->
-            <div id="emptySearchState" class="hidden flex-col items-center justify-center py-14 text-center bg-[#141418] border border-white/10 rounded-2xl p-8 space-y-4">
-                <div class="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-gray-400 text-2xl">
+            <div id="emptySearchState" class="hidden flex-col items-center justify-center py-14 text-center bg-[#11131a] border border-white/10 rounded-2xl p-8 space-y-4">
+                <div class="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-zinc-400 text-2xl">
                     <i class="fas fa-user-slash"></i>
                 </div>
                 <div>
-                    <h3 class="text-base font-extrabold text-white">Nenhum amigo encontrado</h3>
-                    <p class="text-xs text-gray-400 mt-1 max-w-sm">Não encontramos nenhum usuário com esses termos. Tente buscar por outro nome.</p>
+                    <h3 class="text-base font-extrabold text-white">Nenhum membro encontrado</h3>
+                    <p class="text-xs text-zinc-400 mt-1 max-w-sm">Ajuste os filtros ou limpe a busca para explorar todos os perfis da comunidade.</p>
                 </div>
-                <button type="button" onclick="clearSearch()" class="px-5 min-h-[40px] bg-white hover:bg-gray-200 text-black rounded-xl text-xs font-extrabold transition cursor-pointer">
-                    Ver todos os usuários
+                <button type="button" onclick="resetFiltersAndSearch()" class="px-5 min-h-[40px] bg-white hover:bg-zinc-200 text-black rounded-xl text-xs font-extrabold transition cursor-pointer">
+                    Ver todos os membros
                 </button>
             </div>
 
-            <!-- VER MAIS CONTAINER -->
-            <div id="loadMoreContainer" class="hidden justify-center pt-4 pb-2">
-                <button type="button" onclick="loadMoreUsers()" class="px-7 min-h-[44px] bg-[#141418] hover:bg-zinc-900 text-white font-extrabold text-xs rounded-xl border border-white/15 transition flex items-center gap-2 cursor-pointer">
-                    <i class="fas fa-chevron-down"></i> Ver Mais
+            <div id="loadMoreContainer" class="hidden justify-center pt-2 pb-2">
+                <button type="button" onclick="loadMoreUsers()" class="px-7 min-h-[44px] bg-[#141620] hover:bg-[#1c1f2e] text-white font-extrabold text-xs rounded-xl border border-white/15 transition flex items-center gap-2 cursor-pointer">
+                    <i class="fas fa-chevron-down"></i> Carregar Mais
                 </button>
             </div>
-        </div>
+        </section>
     </main>
 
-    <!-- MOBILE BOTTOM NAVIGATION (5 items, Party centered — Amigos accessed from top profile menu) -->
+    <!-- MOBILE BOTTOM NAVIGATION -->
     <nav class="mobile-bottom-nav" aria-label="Navegação inferior mobile">
         <a href="index.html" class="mobile-nav-item">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -675,72 +1094,9 @@
         </a>
     </nav>
 
-    <!-- MODAL: VER PERFIL COMPLETO DO USUÁRIO -->
-    <div id="userProfileModal" class="fixed inset-0 z-[2000] bg-black/85 backdrop-blur-md hidden flex items-center justify-center p-4 transition-all duration-300">
-        <div class="bg-[#141418] border border-white/15 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl relative flex flex-col max-h-[90vh]">
-            <div id="modalBanner" class="h-44 sm:h-52 bg-cover bg-center relative transition-all duration-300">
-                <div id="modalBannerOverlay" class="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-[#141418]"></div>
-                <button type="button" onclick="closeUserProfileModal()" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/60 hover:bg-black text-white flex items-center justify-center text-xs transition border border-white/10 z-10 cursor-pointer">
-                    <i class="fas fa-times"></i>
-                </button>
-                <div id="modalVipBadge" class="absolute top-4 left-4 hidden bg-amber-500 text-zinc-950 font-black text-[10px] px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-lg">
-                    <i class="fas fa-crown"></i> MEMBRO VIP
-                </div>
-            </div>
-
-            <div class="p-6 pt-0 relative flex flex-col flex-grow overflow-y-auto space-y-5 -mt-14">
-                <div class="flex items-end justify-between">
-                    <div class="relative w-24 h-24 flex-shrink-0">
-                        <div class="w-full h-full rounded-full bg-[#141418] p-1.5 overflow-hidden shadow-2xl">
-                            <img id="modalAvatar" src="" alt="Avatar do usuário" referrerpolicy="no-referrer" class="w-full h-full rounded-full object-cover">
-                        </div>
-                        <img id="modalBorder" src="" alt="" referrerpolicy="no-referrer" class="absolute -inset-[18%] w-[136%] h-[136%] object-contain pointer-events-none max-w-none z-10 hidden">
-                    </div>
-                    <div class="flex items-center gap-2 mb-2">
-                        <span id="modalOnlineStatus" class="text-xs font-semibold text-emerald-400">Comunidade PK</span>
-                    </div>
-                </div>
-
-                <div>
-                    <h3 id="modalName" class="text-xl font-extrabold text-white leading-snug"></h3>
-                    <p id="modalEmail" class="text-xs text-sky-400 font-bold hidden items-center gap-1.5 mt-0.5">
-                        <i class="fab fa-google"></i> <span></span>
-                    </p>
-                </div>
-
-                <div class="bg-black/45 border border-white/10 rounded-2xl p-3.5 space-y-1">
-                    <span class="text-[11px] font-bold text-gray-400">Biografia</span>
-                    <p id="modalBio" class="text-xs text-gray-300 leading-relaxed italic">"Apaixonado por cinema, filmes de ação e maratonas de séries!"</p>
-                </div>
-
-                <div class="grid grid-cols-3 gap-2 tabular-nums">
-                    <div class="bg-black/45 border border-white/10 rounded-xl p-2.5 text-center">
-                        <span class="block text-[10px] text-gray-400 font-bold uppercase">Filmes</span>
-                        <span id="modalStatMovies" class="text-sm font-extrabold text-white">0</span>
-                    </div>
-                    <div class="bg-black/45 border border-white/10 rounded-xl p-2.5 text-center">
-                        <span class="block text-[10px] text-gray-400 font-bold uppercase">Nível</span>
-                        <span id="modalStatLevel" class="text-sm font-extrabold text-sky-400">LVL 1</span>
-                    </div>
-                    <div class="bg-black/45 border border-white/10 rounded-xl p-2.5 text-center">
-                        <span class="block text-[10px] text-gray-400 font-bold uppercase">Vínculo</span>
-                        <span id="modalStatFriends" class="text-sm font-extrabold text-gray-200">Comunidade</span>
-                    </div>
-                </div>
-
-                <div class="pt-1">
-                    <button id="btnSendFriendRequest" type="button" onclick="handleFriendRequestAction()" class="w-full min-h-[46px] bg-[#0063e5] hover:bg-[#0472ff] text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg flex items-center justify-center gap-2.5 transition cursor-pointer">
-                        <i class="fas fa-user-plus text-base"></i>
-                        <span>Enviar Pedido de Amizade</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- MODAL: MEUS AMIGOS -->
+    <!-- MODAL: MEUS AMIGOS & SOLICITAÇÕES -->
     <div id="myFriendsModal" class="fixed inset-0 z-[2000] bg-black/85 backdrop-blur-md hidden flex items-center justify-center p-4 transition-all duration-300">
-        <div class="bg-[#141418] border border-white/15 rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl relative flex flex-col max-h-[85vh]">
+        <div class="bg-[#12141c] border border-white/15 rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl relative flex flex-col max-h-[85vh]">
             <div class="p-5 border-b border-white/10 flex items-center justify-between bg-black/40">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-xl bg-[#0063e5]/20 border border-[#0063e5]/40 flex items-center justify-center text-sky-400">
@@ -748,16 +1104,26 @@
                     </div>
                     <div>
                         <h3 class="text-base font-extrabold text-white">Meus Amigos</h3>
-                        <p class="text-[11px] text-gray-400 font-medium">Sua lista de amigos confirmados no PK FILMES</p>
+                        <p class="text-[11px] text-zinc-400 font-medium">Toque em um amigo para abrir o perfil ou convidar para assistir</p>
                     </div>
                 </div>
-                <button type="button" onclick="closeMyFriendsModal()" class="w-9 h-9 rounded-full bg-white/5 hover:bg-white/15 text-gray-300 hover:text-white flex items-center justify-center text-xs transition cursor-pointer">
+                <button type="button" onclick="closeMyFriendsModal()" aria-label="Fechar" class="w-9 h-9 rounded-full bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white flex items-center justify-center text-xs transition cursor-pointer">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
 
-            <div id="myFriendsList" class="p-5 overflow-y-auto space-y-3 flex-grow">
-                <!-- Injected via JS -->
+            <div id="myFriendsList" class="p-5 overflow-y-auto space-y-3 flex-grow"></div>
+        </div>
+    </div>
+
+    <!-- MODAL: CONFIRMAÇÃO DE REMOÇÃO DE AMIGO -->
+    <div id="confirmRemoveModal" class="fixed inset-0 z-[2100] bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-[#12141c] border border-white/15 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+            <h4 class="text-base font-extrabold text-white">Remover amigo</h4>
+            <p class="text-xs text-zinc-300 leading-relaxed" id="confirmRemoveText">Deseja realmente desfazer a amizade?</p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button type="button" onclick="closeConfirmRemoveModal()" class="px-4 min-h-[38px] rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer">Cancelar</button>
+                <button type="button" id="confirmRemoveActionBtn" class="px-4 min-h-[38px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold cursor-pointer">Remover</button>
             </div>
         </div>
     </div>
@@ -796,26 +1162,26 @@
                 nfHeader.classList.toggle('scrolled', window.scrollY > 12);
             }, { passive: true });
         }
-
-        const clearNotifBtn = document.getElementById('clearNotifBtn');
-        if (clearNotifBtn) {
-            clearNotifBtn.addEventListener('click', () => {
-                document.getElementById('notifBadge')?.classList.add('hidden');
-                document.querySelectorAll('.nf-dropdown-menu.open').forEach(m => m.classList.remove('open'));
-            });
-        }
     </script>
 
-    <!-- SUPABASE MODULE & SCRIPT (Preserves all existing friend/request logic) -->
     <script type="module">
-        import { supabase, getFallbackAvatar, initGlobalAvatarSync } from './supabaseClient.js';
+        import {
+            supabase,
+            getFallbackAvatar,
+            initGlobalAvatarSync,
+            buildMemberProfileUrl,
+            notifyUserSocialEvent
+        } from './supabaseClient.js';
         import { logout } from './auth.js';
         import { enforceProtectedAppPage } from './authGuard.js';
-        
+        import amigosHeroImg from '/src/assets/images/amigos_community_hero_1795830952536.jpg';
 
         enforceProtectedAppPage();
 
-      
+        const amigosHeroBackdrop = document.getElementById('amigosHeroBackdrop');
+        if (amigosHeroBackdrop && amigosHeroImg) {
+            amigosHeroBackdrop.style.backgroundImage = `url("${amigosHeroImg}")`;
+        }
 
         const headerLogoutBtn = document.getElementById('headerLogoutBtn');
         if (headerLogoutBtn) {
@@ -827,22 +1193,22 @@
 
         let currentUser = null;
         let currentUserProfile = null;
-        let selectedUser = null;
         let activeFilter = 'all';
-        let displayLimit = 20;
+        let displayLimit = 24;
         let allCommunityUsers = [];
         let friendsMap = {};
         let sentRequestsSet = new Set();
         let incomingRequests = [];
-        let friendReqChannel = null;
+        let liveRoomMap = new Map();
+        let pendingRemoveTargetUid = null;
 
         function safeUrl(raw) {
             const s = String(raw || '').trim();
-            return /^https?:\/\//i.test(s) ? s : '';
+            return /^https?:\/\//i.test(s) || /^\/(?!\/)/.test(s) ? s : '';
         }
 
         function escapeHtml(str) {
-            if (!str) return '';
+            if (str == null) return '';
             return String(str)
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
@@ -851,20 +1217,58 @@
                 .replace(/'/g, '&#039;');
         }
 
-        function updateFriendsBadge() {
-            const count = Object.keys(friendsMap).length;
-            const bDesktop = document.getElementById('friendsBadgeDesktop');
-            const bMobile = document.getElementById('friendsBadgeMobile');
-            if (bDesktop) bDesktop.textContent = count;
-            if (bMobile) bMobile.textContent = count;
+        function isTruthishFlag(val) {
+            return val === true || val === 1 || val === 'true' || val === 't' || val === '1';
         }
+
+        function updateHeroStats() {
+            const friendCount = Object.keys(friendsMap).length;
+            const incomingCount = incomingRequests.length;
+            const liveCount = allCommunityUsers.filter((u) => liveRoomMap.has(u.uid)).length;
+
+            const bDesktop = document.getElementById('friendsBadgeDesktop');
+            const reqTabCount = document.getElementById('requestsTabCount');
+            const sMembers = document.getElementById('statMembers');
+            const sLive = document.getElementById('statLive');
+            const sFriends = document.getElementById('statFriends');
+            const sReqs = document.getElementById('statRequests');
+
+            if (bDesktop) bDesktop.textContent = String(friendCount);
+            if (reqTabCount) reqTabCount.textContent = String(incomingCount);
+            if (sMembers) sMembers.textContent = `${allCommunityUsers.length} membros`;
+            if (sLive) sLive.textContent = `${liveCount} ao vivo`;
+            if (sFriends) sFriends.textContent = `${friendCount} ${friendCount === 1 ? 'amigo' : 'amigos'}`;
+            if (sReqs) sReqs.textContent = `${incomingCount} ${incomingCount === 1 ? 'pedido' : 'pedidos'}`;
+        }
+
+        function getProfileUrlForUid(uid) {
+            const user = allCommunityUsers.find((u) => u.uid === uid) || friendsMap[uid];
+            if (user) return buildMemberProfileUrl(user);
+            const inc = incomingRequests.find((r) => r.sender_id === uid);
+            if (inc) {
+                return buildMemberProfileUrl({
+                    uid: inc.sender_id,
+                    displayName: inc.display_name,
+                    username: inc.username || ''
+                });
+            }
+            return buildMemberProfileUrl({ uid });
+        }
+
+        window.navigateToMemberProfile = function (uid, event) {
+            if (event) {
+                const interactive = event.target.closest('button, a, input, select');
+                if (interactive && !interactive.hasAttribute('data-profile-link')) return;
+            }
+            window.location.href = getProfileUrlForUid(uid);
+        };
 
         async function loadFriendsAndRequests() {
             if (!currentUser) {
                 friendsMap = {};
                 sentRequestsSet = new Set();
                 incomingRequests = [];
-                updateFriendsBadge();
+                updateHeroStats();
                 return;
             }
 
@@ -875,10 +1279,10 @@
                     supabase.rpc('get_pending_friend_requests')
                 ]);
 
-                sentRequestsSet = new Set((sentRows || []).map(r => r.recipient_id));
+                sentRequestsSet = new Set((sentRows || []).map((r) => r.recipient_id));
                 incomingRequests = Array.isArray(pendingReqs) ? pendingReqs : [];
 
-                const friendIds = (fsRows || []).map(r => r.friend_id).filter(Boolean);
+                const friendIds = (fsRows || []).map((r) => r.friend_id).filter(Boolean);
                 const nextMap = {};
                 if (friendIds.length > 0) {
                     const { data: fProfiles } = await supabase.rpc('get_public_profiles', {
@@ -886,107 +1290,246 @@
                         p_limit: 100,
                         p_offset: 0
                     });
-                    (fProfiles || []).forEach(p => {
+                    (fProfiles || []).forEach((p) => {
                         nextMap[p.id] = {
                             uid: p.id,
                             displayName: p.display_name || 'Membro PK',
+                            username: p.username || '',
                             photoURL: safeUrl(p.photo_url) || getFallbackAvatar(p.display_name || 'Amigo'),
                             border: safeUrl(p.border_url),
                             background: safeUrl(p.background_url),
-                            bio: p.bio || 'Assistindo ótimos filmes no PK FILMES 🎬',
-                            vip: !!p.vip,
-                            moviesCount: p.movies_count || 0,
-                            level: p.level || 1
+                            bio: p.bio || 'Assistindo ótimos filmes no PK FILMES',
+                            vip: isTruthishFlag(p.vip),
+                            moviesCount: Number(p.movies_count) || 0,
+                            level: Number(p.level) || 1
                         };
                     });
                 }
                 friendsMap = nextMap;
-                updateFriendsBadge();
+                updateHeroStats();
+                renderIncomingRequestsStrip();
             } catch (e) {
                 console.warn('Erro ao sincronizar amizades:', e);
+            }
+        }
+
+        async function fetchLiveRooms() {
+            if (!currentUser) {
+                liveRoomMap = new Map();
+                return;
+            }
+            try {
+                const [{ data: liveUsers }, { data: lobbyRooms }] = await Promise.all([
+                    supabase.rpc('get_live_room_users'),
+                    supabase.rpc('get_lobby_rooms')
+                ]);
+
+                const nextLiveMap = new Map();
+                const lobbyByRoomId = new Map();
+                if (Array.isArray(lobbyRooms)) {
+                    lobbyRooms.forEach((rm) => {
+                        if (rm?.room_id) lobbyByRoomId.set(rm.room_id, rm);
+                    });
+                }
+                if (Array.isArray(liveUsers)) {
+                    liveUsers.forEach((lu) => {
+                        if (!lu?.user_id || lu.user_id === currentUser.id) return;
+                        const lobbyInfo = lobbyByRoomId.get(lu.room_id) || {};
+                        nextLiveMap.set(lu.user_id, {
+                            room_id: lu.room_id,
+                            room_code: lu.room_code || lobbyInfo.code || null,
+                            room_name: lu.room_name || lobbyInfo.name || 'PK Party',
+                            is_private: Boolean(lu.is_private),
+                            media_title: lobbyInfo.media_title || '',
+                            media_cover: safeUrl(lobbyInfo.media_cover)
+                        });
+                    });
+                }
+                liveRoomMap = nextLiveMap;
+            } catch (_) {
+                liveRoomMap = new Map();
             }
         }
 
         async function fetchCommunityUsers() {
             if (!currentUser) {
                 allCommunityUsers = [];
-                renderUsersGrid();
+                renderAllViews();
                 return;
             }
 
             try {
-                const { data, error } = await supabase.rpc('get_public_profiles', {
-                    p_ids: null,
-                    p_search: null,
-                    p_limit: 100,
-                    p_offset: 0
-                });
-                if (error) throw error;
+                const [pubRes, vipRes] = await Promise.all([
+                    supabase.rpc('get_public_profiles', {
+                        p_ids: null,
+                        p_search: null,
+                        p_limit: 100,
+                        p_offset: 0
+                    }),
+                    supabase.rpc('get_vip_public_profiles', {
+                        p_limit: 100,
+                        p_offset: 0
+                    }).catch(() => ({ data: [] }))
+                ]);
 
-                allCommunityUsers = (data || [])
-                    .filter(u => u.id !== currentUser.id)
-                    .map(u => ({
+                if (pubRes.error) throw pubRes.error;
+
+                const byId = new Map();
+                const upsertProfile = (u) => {
+                    if (!u?.id || u.id === currentUser.id) return;
+                    const existing = byId.get(u.id);
+                    const isVip = isTruthishFlag(u.vip) || isTruthishFlag(u.vip_duo) || Boolean(existing?.vip);
+                    const isVipDuo = isTruthishFlag(u.vip_duo) || Boolean(existing?.vipDuo);
+                    byId.set(u.id, {
                         uid: u.id,
-                        displayName: u.display_name || 'Membro PK',
-                        photoURL: safeUrl(u.photo_url) || getFallbackAvatar(u.display_name || 'User'),
-                        border: safeUrl(u.border_url),
-                        background: safeUrl(u.background_url),
-                        vip: !!u.vip,
-                        bio: u.bio || 'Assistindo ótimos filmes no PK FILMES 🎬',
-                        moviesCount: Number(u.movies_count) || 0,
-                        level: Number(u.level) || 1
-                    }));
+                        displayName: u.display_name || existing?.displayName || 'Membro PK',
+                        username: u.username || existing?.username || '',
+                        photoURL: safeUrl(u.photo_url) || existing?.photoURL || getFallbackAvatar(u.display_name || 'User'),
+                        border: safeUrl(u.border_url) || existing?.border || '',
+                        background: safeUrl(u.background_url) || existing?.background || '',
+                        vip: isVip,
+                        vipDuo: isVipDuo,
+                        bio: u.bio || existing?.bio || 'Assistindo ótimos filmes no PK FILMES',
+                        moviesCount: Number(u.movies_count ?? existing?.moviesCount) || 0,
+                        level: Number(u.level ?? existing?.level) || 1
+                    });
+                };
 
-                allCommunityUsers.sort((a, b) => {
-                    if (a.vip && !b.vip) return -1;
-                    if (!a.vip && b.vip) return 1;
+                (pubRes.data || []).forEach(upsertProfile);
+                (vipRes?.data || []).forEach(upsertProfile);
+
+                allCommunityUsers = Array.from(byId.values()).sort((a, b) => {
+                    const aLive = liveRoomMap.has(a.uid) ? 1 : 0;
+                    const bLive = liveRoomMap.has(b.uid) ? 1 : 0;
+                    if (aLive !== bLive) return bLive - aLive;
+                    if (a.vip !== b.vip) return a.vip ? -1 : 1;
                     return (b.moviesCount || 0) - (a.moviesCount || 0);
                 });
             } catch (e) {
                 console.warn('Erro ao buscar membros da comunidade:', e);
                 allCommunityUsers = [];
             }
+
+            updateHeroStats();
+            renderAllViews();
+        }
+
+        function renderIncomingRequestsStrip() {
+            const section = document.getElementById('incomingRequestsSection');
+            const row = document.getElementById('incomingRequestsRow');
+            const countLabel = document.getElementById('incomingCountLabel');
+            if (!section || !row) return;
+
+            if (!currentUser || incomingRequests.length === 0) {
+                section.classList.add('hidden');
+                row.innerHTML = '';
+                return;
+            }
+
+            section.classList.remove('hidden');
+            if (countLabel) {
+                countLabel.textContent = `${incomingRequests.length} ${incomingRequests.length === 1 ? 'solicitação' : 'solicitações'}`;
+            }
+
+            row.innerHTML = incomingRequests.map((req) => {
+                const name = req.display_name || 'Membro PK';
+                const photo = safeUrl(req.photo_url) || getFallbackAvatar(name);
+                const fallback = getFallbackAvatar(name);
+                const profileUrl = buildMemberProfileUrl({
+                    uid: req.sender_id,
+                    displayName: name,
+                    username: req.username || ''
+                });
+
+                return `
+                    <article onclick="navigateToMemberProfile('${escapeHtml(req.sender_id)}', event)" class="incoming-req-card">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <img src="${escapeHtml(photo)}" alt="${escapeHtml(name)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${escapeHtml(fallback)}';" class="w-12 h-12 rounded-full object-cover border border-white/20 flex-shrink-0">
+                            <div class="min-w-0 flex-1">
+                                <h3 class="text-sm font-extrabold text-white truncate">${escapeHtml(name)}</h3>
+                                <p class="text-[11.5px] text-zinc-400 truncate">${escapeHtml(req.bio || 'Quer conectar com você no PK FILMES')}</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="event.stopPropagation(); acceptIncomingFriend('${escapeHtml(req.sender_id)}')" class="flex-1 min-h-[36px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-emerald-950 text-xs font-extrabold transition cursor-pointer">
+                                Aceitar
+                            </button>
+                            <button type="button" onclick="event.stopPropagation(); declineIncomingFriend('${escapeHtml(req.sender_id)}')" class="min-h-[36px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-zinc-200 text-xs font-bold transition cursor-pointer">
+                                Recusar
+                            </button>
+                            <a href="${escapeHtml(profileUrl)}" data-profile-link onclick="event.stopPropagation()" class="min-h-[36px] px-3 rounded-xl bg-black/45 hover:bg-black/70 border border-white/15 text-zinc-200 text-xs font-bold inline-flex items-center justify-center transition" title="Ver perfil">
+                                <i class="fas fa-arrow-up-right-from-square"></i>
+                            </a>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        function renderLiveNowStrip() {
+            const section = document.getElementById('liveNowSection');
+            const row = document.getElementById('liveNowRow');
+            const countLabel = document.getElementById('liveCountLabel');
+            if (!section || !row) return;
+
+            const liveMembers = allCommunityUsers.filter((u) => liveRoomMap.has(u.uid));
+            if (!currentUser || liveMembers.length === 0) {
+                section.classList.add('hidden');
+                row.innerHTML = '';
+                return;
+            }
+
+            section.classList.remove('hidden');
+            if (countLabel) {
+                countLabel.textContent = `${liveMembers.length} ${liveMembers.length === 1 ? 'assistindo' : 'assistindo'}`;
+            }
+
+            row.innerHTML = liveMembers.map((u) => {
+                const live = liveRoomMap.get(u.uid);
+                const coverUrl = live.media_cover || u.background || '';
+                const fallback = getFallbackAvatar(u.displayName);
+                const watchingText = live.media_title || live.room_name || 'Sessão PK Party';
+                const roomHref = !live.is_private && live.room_code
+                    ? `pkparty.html?room=${encodeURIComponent(live.room_code)}`
+                    : 'pkparty.html';
+
+                return `
+                    <article onclick="navigateToMemberProfile('${escapeHtml(u.uid)}', event)" class="live-party-card">
+                        <div class="h-24 relative overflow-hidden bg-zinc-900">
+                            ${coverUrl ? `<img src="${escapeHtml(coverUrl)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover opacity-80">` : `<div class="w-full h-full bg-gradient-to-br from-orange-600/30 via-[#141620] to-red-600/30"></div>`}
+                            <div class="absolute inset-0 bg-gradient-to-t from-[#13151e] via-black/35 to-transparent"></div>
+                            <span class="card-corner-tag live"><i class="fas fa-tv"></i> Ao Vivo</span>
+                        </div>
+                        <div class="px-3.5 pb-3.5 -mt-7 relative z-10 flex flex-col gap-2.5">
+                            <div class="flex items-end gap-2.5">
+                                <img src="${escapeHtml(u.photoURL)}" alt="${escapeHtml(u.displayName)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${escapeHtml(fallback)}';" class="w-12 h-12 rounded-full object-cover border-2 border-orange-500 bg-[#13151e] flex-shrink-0">
+                                <div class="min-w-0 flex-1 pb-0.5">
+                                    <h3 class="text-sm font-extrabold text-white truncate">${escapeHtml(u.displayName)}</h3>
+                                    <p class="text-[11.5px] text-orange-300 font-semibold truncate">${escapeHtml(watchingText)}</p>
+                                </div>
+                            </div>
+                            <a href="${escapeHtml(roomHref)}" onclick="event.stopPropagation()" class="w-full min-h-[36px] rounded-xl bg-gradient-to-r from-[#f47521] to-[#e50914] hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition">
+                                <i class="fas fa-play text-[10px]"></i>
+                                <span>Entrar na Sala</span>
+                            </a>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        function renderAllViews() {
+            renderIncomingRequestsStrip();
+            renderLiveNowStrip();
             renderUsersGrid();
         }
 
-        window.loadMoreUsers = function() {
-            displayLimit += 20;
+        window.loadMoreUsers = function () {
+            displayLimit += 24;
             renderUsersGrid();
         };
 
-        initGlobalAvatarSync({
-            onUserLoaded: async (user, profile) => {
-                currentUser = user;
-                currentUserProfile = profile;
-
-                if (friendReqChannel) {
-                    supabase.removeChannel(friendReqChannel);
-                    friendReqChannel = null;
-                }
-
-                await loadFriendsAndRequests();
-                await fetchCommunityUsers();
-
-                if (user) {
-                    friendReqChannel = supabase
-                        .channel(`amigos_sync_${user.id}`)
-                        .on(
-                            'postgres_changes',
-                            { event: '*', schema: 'public', table: 'friend_requests', filter: `recipient_id=eq.${user.id}` },
-                            async () => {
-                                await loadFriendsAndRequests();
-                                if (incomingRequests.length > 0) {
-                                    showToast(`📩 ${incomingRequests[0].display_name || 'Um usuário'} enviou um pedido de amizade!`, 'info');
-                                }
-                                renderUsersGrid();
-                            }
-                        )
-                        .subscribe();
-                }
-            }
-        });
-
-        window.renderUsersGrid = function() {
+        window.renderUsersGrid = function () {
             const grid = document.getElementById('usersGrid');
             const empty = document.getElementById('emptySearchState');
             const loadMoreContainer = document.getElementById('loadMoreContainer');
@@ -998,14 +1541,14 @@
                 if (empty) empty.classList.add('hidden'), empty.classList.remove('flex');
                 if (loadMoreContainer) loadMoreContainer.classList.add('hidden');
                 grid.innerHTML = `
-                    <div class="col-span-full flex flex-col items-center justify-center text-center py-14 px-6 bg-[#141418] border border-white/10 rounded-2xl space-y-4">
+                    <div class="col-span-full flex flex-col items-center justify-center text-center py-14 px-6 bg-[#11131a] border border-white/10 rounded-2xl space-y-4">
                         <div class="w-14 h-14 rounded-2xl bg-[#0063e5]/20 border border-[#0063e5]/40 flex items-center justify-center text-sky-400 text-2xl">
                             <i class="fas fa-user-friends"></i>
                         </div>
                         <h3 class="text-lg font-extrabold text-white">Conecte-se com a Comunidade PK</h3>
-                        <p class="text-xs text-gray-400 max-w-md">Entre na sua conta para descobrir membros, aceitar solicitações e assistir filmes juntos no PK Party.</p>
+                        <p class="text-xs text-zinc-400 max-w-md">Entre na sua conta para descobrir membros, aceitar solicitações e assistir filmes juntos no PK Party.</p>
                         <div class="flex flex-wrap gap-3 justify-center">
-                            <a href="perfil.html" class="px-5 py-2.5 bg-[#0063e5] hover:bg-[#0472ff] text-white font-extrabold text-xs rounded-xl transition">Entrar / Criar Conta</a>
+                            <a href="perfil.html" class="px-5 py-2.5 bg-[#0063e5] hover:bg-[#0472ff] text-white font-extrabold text-xs rounded-xl transition">Entrar na Conta</a>
                             <a href="pkparty.html" class="px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-white font-extrabold text-xs rounded-xl transition">Ir para PK Party</a>
                         </div>
                     </div>
@@ -1013,11 +1556,16 @@
                 return;
             }
 
+            const incomingSet = new Set(incomingRequests.map((r) => r.sender_id));
             const searchVal = (document.getElementById('searchInput')?.value || '').toLowerCase().trim();
 
-            const filtered = allCommunityUsers.filter(u => {
-                const matchSearch = u.displayName.toLowerCase().includes(searchVal);
-                if (!matchSearch) return false;
+            const filtered = allCommunityUsers.filter((u) => {
+                const haystack = `${u.displayName} ${u.username ? '@' + u.username : ''} ${u.bio}`.toLowerCase();
+                if (searchVal && !haystack.includes(searchVal)) return false;
+
+                if (activeFilter === 'friends') return !!friendsMap[u.uid];
+                if (activeFilter === 'live') return liveRoomMap.has(u.uid);
+                if (activeFilter === 'requests') return incomingSet.has(u.uid);
                 if (activeFilter === 'vip') return u.vip;
                 if (activeFilter === 'border') return !!u.border;
                 if (activeFilter === 'bg') return !!u.background;
@@ -1025,7 +1573,9 @@
             });
 
             const countLabel = document.getElementById('resultsCount');
-            if (countLabel) countLabel.textContent = `· ${filtered.length} membros`;
+            if (countLabel) {
+                countLabel.textContent = `${filtered.length} ${filtered.length === 1 ? 'membro' : 'membros'}`;
+            }
 
             if (filtered.length === 0) {
                 grid.innerHTML = '';
@@ -1037,7 +1587,6 @@
             }
 
             const paginatedUsers = filtered.slice(0, displayLimit);
-
             if (loadMoreContainer) {
                 if (filtered.length > displayLimit) {
                     loadMoreContainer.classList.remove('hidden');
@@ -1047,64 +1596,109 @@
                 }
             }
 
-            grid.innerHTML = paginatedUsers.map(u => {
+            grid.innerHTML = paginatedUsers.map((u) => {
                 const isFriend = !!friendsMap[u.uid];
                 const isSent = sentRequestsSet.has(u.uid);
+                const isIncoming = incomingSet.has(u.uid);
+                const liveInfo = liveRoomMap.get(u.uid) || null;
+                const fallbackAvatar = getFallbackAvatar(u.displayName);
+                const coverUrl = liveInfo?.media_cover || u.background || '';
 
-                let actionBtnLabel = 'Pedir Amizade';
-                let actionBtnClass = 'bg-white/10 hover:bg-white text-white hover:text-black';
-                let actionIcon = 'fa-user-plus';
+                const cardClasses = ['user-card'];
+                if (u.vip) cardClasses.push('is-vip');
+                if (liveInfo) cardClasses.push('is-live');
 
-                if (isFriend) {
-                    actionBtnLabel = 'Amigos';
-                    actionBtnClass = 'bg-emerald-600/90 text-white';
-                    actionIcon = 'fa-check';
+                const metaParts = [`Nível ${u.level}`];
+                if (u.moviesCount > 0) metaParts.push(`${u.moviesCount} filmes`);
+                if (u.vip) metaParts.push(u.vipDuo ? 'VIP Duo' : 'VIP');
+
+                const statusText = liveInfo
+                    ? `Assistindo: ${liveInfo.media_title || liveInfo.room_name || 'PK Party'}`
+                    : (u.bio || 'Assistindo ótimos filmes no PK FILMES');
+
+                let footerButtonsHtml = '';
+                if (isIncoming) {
+                    footerButtonsHtml = `
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="event.stopPropagation(); acceptIncomingFriend('${escapeHtml(u.uid)}')" class="flex-1 min-h-[40px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-emerald-950 text-xs font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer">
+                                <i class="fas fa-check"></i><span>Aceitar</span>
+                            </button>
+                            <button type="button" onclick="event.stopPropagation(); declineIncomingFriend('${escapeHtml(u.uid)}')" class="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-zinc-200 text-xs font-bold transition cursor-pointer">
+                                Recusar
+                            </button>
+                        </div>
+                    `;
+                } else if (isFriend) {
+                    const roomHref = liveInfo && !liveInfo.is_private && liveInfo.room_code
+                        ? `pkparty.html?room=${encodeURIComponent(liveInfo.room_code)}`
+                        : 'pkparty.html';
+                    footerButtonsHtml = `
+                        <div class="flex items-center gap-2">
+                            <a href="${escapeHtml(roomHref)}" onclick="event.stopPropagation()" class="flex-1 min-h-[40px] rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-extrabold transition flex items-center justify-center gap-2">
+                                <i class="fas ${liveInfo ? 'fa-play' : 'fa-user-check'}"></i>
+                                <span>${liveInfo ? 'Assistir Junto' : 'Amigos'}</span>
+                            </a>
+                            <button type="button" onclick="event.stopPropagation(); askRemoveFriend('${escapeHtml(u.uid)}')" title="Remover amigo" aria-label="Remover amigo" class="w-10 h-10 rounded-xl bg-white/5 hover:bg-red-500/20 border border-white/10 hover:border-red-500/40 text-zinc-400 hover:text-red-300 flex items-center justify-center text-xs transition cursor-pointer">
+                                <i class="fas fa-user-minus"></i>
+                            </button>
+                        </div>
+                    `;
                 } else if (isSent) {
-                    actionBtnLabel = 'Enviado';
-                    actionBtnClass = 'bg-zinc-800 text-gray-300 border border-white/10';
-                    actionIcon = 'fa-clock';
+                    footerButtonsHtml = `
+                        <button type="button" onclick="event.stopPropagation(); cancelOutgoingFriendRequest('${escapeHtml(u.uid)}')" class="w-full min-h-[40px] rounded-xl bg-white/5 hover:bg-red-500/15 border border-white/10 hover:border-red-500/35 text-zinc-300 hover:text-red-300 text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fas fa-clock text-amber-400"></i>
+                            <span>Pedido Enviado · Cancelar</span>
+                        </button>
+                    `;
+                } else {
+                    const addBtnStyle = u.vip
+                        ? 'bg-amber-400/15 hover:bg-amber-400 border border-amber-400/45 text-amber-300 hover:text-black'
+                        : 'bg-[#0063e5]/20 hover:bg-[#0063e5] border border-[#0063e5]/45 text-sky-200 hover:text-white';
+                    footerButtonsHtml = `
+                        <button type="button" onclick="event.stopPropagation(); sendFriendRequestToUser('${escapeHtml(u.uid)}')" class="w-full min-h-[40px] rounded-xl ${addBtnStyle} text-xs font-extrabold transition flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fas fa-user-plus"></i>
+                            <span>Pedir Amizade</span>
+                        </button>
+                    `;
                 }
 
-                const bgCss = u.background
-                    ? `background-image: url('${escapeHtml(u.background)}');`
-                    : 'background: linear-gradient(135deg, rgba(0, 99, 229, 0.25) 0%, #141418 55%, rgba(229, 9, 20, 0.2) 100%);';
-
                 return `
-                    <article onclick="openUserProfileModal('${escapeHtml(u.uid)}')" class="user-card shadow-xl cursor-pointer relative group flex flex-col justify-between">
-                        <div class="h-28 bg-cover bg-center relative transition-transform duration-300 group-hover:scale-105" style="${bgCss}">
-                            <div class="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-[#141418]"></div>
-                            ${u.vip ? `
-                                <span class="absolute top-3 left-3 bg-amber-400 text-black text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1 shadow">
-                                    <i class="fas fa-crown"></i> VIP
-                                </span>
-                            ` : ''}
+                    <article onclick="navigateToMemberProfile('${escapeHtml(u.uid)}', event)" class="${cardClasses.join(' ')} group">
+                        <div class="user-card-cover">
+                            ${coverUrl
+                                ? `<img src="${escapeHtml(coverUrl)}" alt="" referrerpolicy="no-referrer" class="user-card-cover-img">`
+                                : `<div class="w-full h-full" style="background: linear-gradient(135deg, rgba(0,99,229,0.28) 0%, #141620 55%, rgba(244,117,33,0.22) 100%);"></div>`
+                            }
+                            <div class="user-card-scrim"></div>
+                            ${u.vip ? `<span class="card-corner-tag vip"><i class="fas fa-crown"></i> VIP</span>` : ''}
+                            ${liveInfo ? `<span class="card-corner-tag live"><i class="fas fa-tv"></i> Ao Vivo</span>` : ''}
                         </div>
 
-                        <div class="p-4 pt-0 relative flex flex-col flex-grow -mt-10">
-                            <div class="flex items-end justify-between mb-3 px-1">
-                                <div class="relative w-16 h-16 flex-shrink-0">
-                                    <div class="w-full h-full rounded-full bg-[#141418] p-1 overflow-hidden shadow-xl">
-                                        <img src="${escapeHtml(u.photoURL)}" alt="${escapeHtml(u.displayName)}" referrerpolicy="no-referrer" class="w-full h-full rounded-full object-cover">
+                        <div class="px-4 pb-4 relative z-10 flex flex-col flex-grow -mt-9">
+                            <div class="flex items-end justify-between gap-2 mb-3">
+                                <div class="user-card-avatar-ring">
+                                    <div class="user-card-avatar-inner">
+                                        <img src="${escapeHtml(u.photoURL)}" alt="${escapeHtml(u.displayName)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${escapeHtml(fallbackAvatar)}';" class="w-full h-full rounded-full object-cover">
                                     </div>
                                     ${u.border ? `<img src="${escapeHtml(u.border)}" alt="" referrerpolicy="no-referrer" class="absolute -inset-[18%] w-[136%] h-[136%] object-contain pointer-events-none max-w-none z-10">` : ''}
                                 </div>
-                                <span class="text-xs font-bold text-gray-300 tabular-nums">
-                                    Nível ${u.level}
+                                <span class="text-[11.5px] font-semibold text-zinc-400 tabular-nums truncate">
+                                    ${escapeHtml(metaParts.join(' · '))}
                                 </span>
                             </div>
 
-                            <div class="space-y-0.5 px-1 flex-grow">
-                                <h3 class="text-sm font-extrabold text-white transition truncate">${escapeHtml(u.displayName)}</h3>
-                                <p class="text-xs text-gray-400 font-medium truncate">
-                                    ${escapeHtml(u.bio || 'Assistindo ótimos filmes no PK FILMES')}
+                            <div class="space-y-1 flex-grow">
+                                <div class="flex items-baseline gap-1.5 min-w-0">
+                                    <h3 class="text-[15px] font-extrabold text-white truncate">${escapeHtml(u.displayName)}</h3>
+                                    ${u.username ? `<span class="text-[11.5px] text-zinc-400 font-medium truncate">@${escapeHtml(u.username)}</span>` : ''}
+                                </div>
+                                <p class="text-xs ${liveInfo ? 'text-orange-300 font-semibold' : 'text-zinc-400'} line-clamp-2 min-h-[34px] leading-relaxed">
+                                    ${escapeHtml(statusText)}
                                 </p>
                             </div>
 
-                            <div class="pt-4 mt-2 border-t border-white/10">
-                                <button type="button" class="w-full min-h-[40px] ${actionBtnClass} text-xs font-extrabold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer">
-                                    <i class="fas ${actionIcon}"></i>
-                                    <span>${actionBtnLabel}</span>
-                                </button>
+                            <div class="pt-3.5 mt-3 border-t border-white/10">
+                                ${footerButtonsHtml}
                             </div>
                         </div>
                     </article>
@@ -1112,185 +1706,157 @@
             }).join('');
         };
 
-        window.setFilter = function(filter) {
+        window.setFilter = function (filter) {
             activeFilter = filter;
-            document.querySelectorAll('.filter-chip').forEach(btn => {
-                if (btn.dataset.filter === filter) {
-                    btn.className = 'filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-white text-black font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap';
-                } else {
-                    btn.className = 'filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-black/60 border border-white/10 text-gray-300 hover:text-white font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap';
-                }
+            displayLimit = 24;
+            document.querySelectorAll('.filter-chip').forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.filter === filter);
             });
             renderUsersGrid();
         };
 
-        window.filterUsers = function() {
+        window.filterUsers = function () {
             const searchVal = (document.getElementById('searchInput')?.value || '').trim();
             const clearBtn = document.getElementById('clearSearchBtn');
-            if (clearBtn) {
-                if (searchVal.length > 0) clearBtn.classList.remove('hidden');
-                else clearBtn.classList.add('hidden');
-            }
+            if (clearBtn) clearBtn.classList.toggle('hidden', searchVal.length === 0);
             renderUsersGrid();
         };
 
-        window.clearSearch = function() {
+        window.clearSearch = function () {
             const input = document.getElementById('searchInput');
             if (input) input.value = '';
             document.getElementById('clearSearchBtn')?.classList.add('hidden');
             renderUsersGrid();
         };
 
-        window.openUserProfileModal = function(uid) {
-            const user = allCommunityUsers.find(u => u.uid === uid);
-            if (!user) return;
-
-            selectedUser = user;
-            const modal = document.getElementById('userProfileModal');
-            if (!modal) return;
-
-            const banner = document.getElementById('modalBanner');
-            if (banner) {
-                if (user.background) {
-                    banner.style.backgroundImage = `url('${user.background}')`;
-                } else {
-                    banner.style.background = 'linear-gradient(135deg, rgba(0, 99, 229, 0.35) 0%, #141418 100%)';
-                }
-            }
-
-            const vipBadge = document.getElementById('modalVipBadge');
-            if (vipBadge) {
-                if (user.vip) vipBadge.classList.remove('hidden');
-                else vipBadge.classList.add('hidden');
-            }
-
-            const avatarImg = document.getElementById('modalAvatar');
-            if (avatarImg) avatarImg.src = user.photoURL;
-
-            const borderImg = document.getElementById('modalBorder');
-            if (borderImg) {
-                if (user.border) {
-                    borderImg.src = user.border;
-                    borderImg.classList.remove('hidden');
-                } else {
-                    borderImg.classList.add('hidden');
-                }
-            }
-
-            document.getElementById('modalName').textContent = user.displayName;
-            document.getElementById('modalBio').textContent = `"${user.bio}"`;
-            document.getElementById('modalStatMovies').textContent = user.moviesCount;
-            document.getElementById('modalStatLevel').textContent = `LVL ${user.level}`;
-            const friendsStatEl = document.getElementById('modalStatFriends');
-            if (friendsStatEl) friendsStatEl.textContent = friendsMap[user.uid] ? 'Amigo' : 'Comunidade';
-
-            updateModalActionButton();
-            modal.classList.remove('hidden');
+        window.resetFiltersAndSearch = function () {
+            clearSearch();
+            setFilter('all');
         };
 
-        window.closeUserProfileModal = function() {
-            document.getElementById('userProfileModal')?.classList.add('hidden');
-            selectedUser = null;
+        window.sendFriendRequestToUser = async function (targetUid) {
+            if (!currentUser || !targetUid) return;
+            const user = allCommunityUsers.find((u) => u.uid === targetUid);
+            const targetName = user?.displayName || 'Membro PK';
+
+            try {
+                // 1. Check if already friends
+                const { data: existingFs } = await supabase
+                    .from('friendships')
+                    .select('id')
+                    .eq('user_id', currentUser.id)
+                    .eq('friend_id', targetUid)
+                    .maybeSingle();
+
+                if (existingFs) {
+                    sentRequestsSet.delete(targetUid);
+                    await loadFriendsAndRequests();
+                    renderAllViews();
+                    showToast(`Você e ${targetName} já são amigos!`, 'info');
+                    return;
+                }
+
+                // 2. Check if target already sent an incoming request -> accept immediately
+                const { data: incomingRow } = await supabase
+                    .from('friend_requests')
+                    .select('id, status')
+                    .eq('sender_id', targetUid)
+                    .eq('recipient_id', currentUser.id)
+                    .eq('status', 'pending')
+                    .maybeSingle();
+
+                if (incomingRow) {
+                    await window.acceptIncomingFriend(targetUid);
+                    return;
+                }
+
+                // 3. Clean stale non-pending row if present, then insert fresh pending row
+                const { data: existingReq } = await supabase
+                    .from('friend_requests')
+                    .select('id, status')
+                    .eq('sender_id', currentUser.id)
+                    .eq('recipient_id', targetUid)
+                    .maybeSingle();
+
+                if (existingReq) {
+                    if (existingReq.status === 'pending') {
+                        sentRequestsSet.add(targetUid);
+                        renderUsersGrid();
+                        showToast(`Pedido para ${targetName} já está pendente.`, 'info');
+                        return;
+                    }
+                    await supabase.from('friend_requests').delete().eq('id', existingReq.id);
+                }
+
+                const { error: insertErr } = await supabase.from('friend_requests').insert({
+                    sender_id: currentUser.id,
+                    recipient_id: targetUid,
+                    status: 'pending'
+                });
+                if (insertErr && insertErr.code !== '23505') throw insertErr;
+
+                sentRequestsSet.add(targetUid);
+                window.PKNotifications?.recordOutgoingRequest?.(targetUid);
+                notifyUserSocialEvent(targetUid, 'friend_received');
+                renderUsersGrid();
+                showToast(`Pedido de amizade enviado para ${targetName}!`, 'success');
+            } catch (e) {
+                console.warn('Erro ao enviar pedido:', e);
+                showToast('Não foi possível enviar o pedido de amizade.', 'warning');
+            }
         };
 
-        function updateModalActionButton() {
-            if (!selectedUser) return;
-            const btn = document.getElementById('btnSendFriendRequest');
-            if (!btn) return;
-
-            const isFriend = !!friendsMap[selectedUser.uid];
-            const isSent = sentRequestsSet.has(selectedUser.uid);
-
-            if (isFriend) {
-                btn.disabled = true;
-                btn.className = "w-full min-h-[46px] bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 font-extrabold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-default";
-                btn.innerHTML = `<i class="fas fa-heart text-emerald-400"></i> Vocês são Amigos`;
-            } else if (isSent) {
-                btn.disabled = true;
-                btn.className = "w-full min-h-[46px] bg-zinc-800 border border-white/10 text-gray-300 font-extrabold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-default";
-                btn.innerHTML = `<i class="fas fa-clock text-amber-400"></i> Pedido Enviado`;
-            } else {
-                btn.disabled = false;
-                btn.className = "w-full min-h-[46px] bg-[#0063e5] hover:bg-[#0472ff] text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg flex items-center justify-center gap-2.5 transition cursor-pointer";
-                btn.innerHTML = `<i class="fas fa-user-plus text-base"></i> Enviar Pedido de Amizade`;
-            }
-        }
-
-        window.handleFriendRequestAction = async function() {
-            if (!selectedUser) return;
-
-            if (!currentUser) {
-                showToast("Faça login no PK FILMES para enviar pedidos de amizade!", "warning");
-                return;
-            }
-
-            if (friendsMap[selectedUser.uid]) {
-                showToast(`Você e ${selectedUser.displayName} já são amigos! ❤️`, "info");
-                return;
-            }
-
-            if (sentRequestsSet.has(selectedUser.uid)) {
-                showToast(`Pedido de amizade para ${selectedUser.displayName} já foi enviado!`, "info");
-                return;
-            }
-
-            const btn = document.getElementById('btnSendFriendRequest');
-            if (btn) {
-                btn.disabled = true;
-                btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Enviando...`;
-            }
-
+        window.cancelOutgoingFriendRequest = async function (targetUid) {
+            if (!currentUser || !targetUid) return;
             try {
                 const { error } = await supabase
                     .from('friend_requests')
-                    .upsert(
-                        {
-                            sender_id: currentUser.id,
-                            recipient_id: selectedUser.uid,
-                            status: 'pending'
-                        },
-                        { onConflict: 'sender_id,recipient_id' }
-                    );
-
+                    .delete()
+                    .eq('sender_id', currentUser.id)
+                    .eq('recipient_id', targetUid);
                 if (error) throw error;
-
-                sentRequestsSet.add(selectedUser.uid);
-                showToast(`Pedido de amizade enviado para ${selectedUser.displayName}!`, "success");
-                updateModalActionButton();
+                sentRequestsSet.delete(targetUid);
                 renderUsersGrid();
-            } catch (err) {
-                console.error("Error sending request:", err);
-                showToast("Não foi possível enviar o pedido de amizade.", "warning");
-                if (btn) btn.disabled = false;
-                updateModalActionButton();
+                showToast('Pedido de amizade cancelado.', 'info');
+            } catch (_) {
+                showToast('Não foi possível cancelar o pedido.', 'warning');
             }
         };
 
-        window.acceptIncomingFriend = async function(senderId) {
+        window.acceptIncomingFriend = async function (senderId) {
+            if (!currentUser || !senderId) return;
             try {
+                window.PKNotifications?.markSelfAccepted?.(senderId);
                 const { error } = await supabase.rpc('accept_friend_request', { p_sender_id: senderId });
                 if (error) throw error;
-                showToast("Amizade confirmada!", "success");
+                notifyUserSocialEvent(senderId, 'friend_accepted');
+                window.PKNotifications?.refresh?.({ force: true });
                 await loadFriendsAndRequests();
-                openMyFriendsModal();
-                renderUsersGrid();
-            } catch (e) {
-                showToast("Erro ao aceitar solicitação.", "warning");
+                renderAllViews();
+                const modal = document.getElementById('myFriendsModal');
+                if (modal && !modal.classList.contains('hidden')) openMyFriendsModal();
+                showToast('Amizade confirmada!', 'success');
+            } catch (_) {
+                showToast('Erro ao aceitar solicitação.', 'warning');
             }
         };
 
-        window.declineIncomingFriend = async function(senderId) {
+        window.declineIncomingFriend = async function (senderId) {
+            if (!currentUser || !senderId) return;
             try {
                 await supabase.rpc('decline_friend_request', { p_sender_id: senderId });
-                showToast("Solicitação recusada.", "info");
+                window.PKNotifications?.refresh?.({ force: true });
                 await loadFriendsAndRequests();
-                openMyFriendsModal();
-            } catch (e) {
-                showToast("Erro ao recusar solicitação.", "warning");
+                renderAllViews();
+                const modal = document.getElementById('myFriendsModal');
+                if (modal && !modal.classList.contains('hidden')) openMyFriendsModal();
+                showToast('Solicitação recusada.', 'info');
+            } catch (_) {
+                showToast('Erro ao recusar solicitação.', 'warning');
             }
         };
 
-        window.openMyFriendsModal = function() {
+        window.openMyFriendsModal = function () {
             const modal = document.getElementById('myFriendsModal');
             const listContainer = document.getElementById('myFriendsList');
             if (!modal || !listContainer) return;
@@ -1300,21 +1866,23 @@
 
             if (incomingRequests.length > 0) {
                 html += `<div class="space-y-2 pb-3 mb-3 border-b border-white/10">
-                    <div class="text-[11px] font-black uppercase tracking-wider text-amber-400">Solicitações Pendentes (${incomingRequests.length})</div>`;
-                html += incomingRequests.map(req => {
-                    const photo = safeUrl(req.photo_url) || getFallbackAvatar(req.display_name || 'User');
+                    <div class="text-[11px] font-black uppercase tracking-wider text-sky-400">Solicitações Recebidas (${incomingRequests.length})</div>`;
+                html += incomingRequests.map((req) => {
+                    const name = req.display_name || 'Membro PK';
+                    const photo = safeUrl(req.photo_url) || getFallbackAvatar(name);
+                    const fallback = getFallbackAvatar(name);
                     return `
-                        <div class="flex items-center justify-between p-3 bg-black/50 border border-white/10 rounded-2xl">
+                        <div onclick="navigateToMemberProfile('${escapeHtml(req.sender_id)}', event)" class="flex items-center justify-between p-3 bg-black/50 border border-white/10 hover:border-white/25 rounded-2xl cursor-pointer transition">
                             <div class="flex items-center gap-3 min-w-0">
-                                <img src="${escapeHtml(photo)}" alt="" referrerpolicy="no-referrer" class="w-10 h-10 rounded-full object-cover flex-shrink-0">
+                                <img src="${escapeHtml(photo)}" alt="" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${escapeHtml(fallback)}';" class="w-10 h-10 rounded-full object-cover flex-shrink-0">
                                 <div class="min-w-0">
-                                    <h4 class="text-xs font-extrabold text-white truncate">${escapeHtml(req.display_name || 'Membro PK')}</h4>
-                                    <p class="text-[10px] text-gray-400 truncate">${escapeHtml(req.bio || 'Quer ser seu amigo no PK FILMES')}</p>
+                                    <h4 class="text-xs font-extrabold text-white truncate">${escapeHtml(name)}</h4>
+                                    <p class="text-[10.5px] text-zinc-400 truncate">${escapeHtml(req.bio || 'Quer ser seu amigo no PK FILMES')}</p>
                                 </div>
                             </div>
                             <div class="flex items-center gap-1.5 flex-shrink-0">
-                                <button type="button" onclick="acceptIncomingFriend('${escapeHtml(req.sender_id)}')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[10px] font-extrabold cursor-pointer">Aceitar</button>
-                                <button type="button" onclick="declineIncomingFriend('${escapeHtml(req.sender_id)}')" class="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-gray-300 rounded-xl text-[10px] font-bold cursor-pointer">Recusar</button>
+                                <button type="button" onclick="event.stopPropagation(); acceptIncomingFriend('${escapeHtml(req.sender_id)}')" class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-emerald-950 rounded-xl text-[10.5px] font-extrabold cursor-pointer">Aceitar</button>
+                                <button type="button" onclick="event.stopPropagation(); declineIncomingFriend('${escapeHtml(req.sender_id)}')" class="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-[10.5px] font-bold cursor-pointer">Recusar</button>
                             </div>
                         </div>
                     `;
@@ -1329,32 +1897,33 @@
                             <i class="fas fa-user-friends"></i>
                         </div>
                         <h4 class="text-sm font-extrabold text-white">Sua lista de amigos está vazia</h4>
-                        <p class="text-xs text-gray-400 max-w-xs mx-auto">Explore os membros da comunidade e envie pedidos de amizade para assistir junto no PK Party!</p>
+                        <p class="text-xs text-zinc-400 max-w-xs mx-auto">Explore os perfis da comunidade e envie pedidos de amizade para assistir junto no PK Party!</p>
                     </div>
                 `;
             } else {
-                html += friendUids.map(uid => {
+                html += friendUids.map((uid) => {
                     const f = friendsMap[uid];
                     const photo = safeUrl(f.photoURL) || getFallbackAvatar(f.displayName || 'Amigo');
+                    const fallback = getFallbackAvatar(f.displayName || 'Amigo');
                     return `
-                        <div class="flex items-center justify-between p-3.5 bg-black/50 border border-white/10 rounded-2xl hover:border-white/25 transition">
-                            <div class="flex items-center gap-3">
+                        <div onclick="navigateToMemberProfile('${escapeHtml(uid)}', event)" class="flex items-center justify-between p-3.5 bg-black/50 border border-white/10 rounded-2xl hover:border-white/25 transition cursor-pointer">
+                            <div class="flex items-center gap-3 min-w-0">
                                 <div class="relative w-11 h-11 flex-shrink-0">
-                                    <div class="w-full h-full rounded-full bg-[#141418] p-0.5 overflow-hidden">
-                                        <img src="${escapeHtml(photo)}" alt="${escapeHtml(f.displayName)}" referrerpolicy="no-referrer" class="w-full h-full rounded-full object-cover">
+                                    <div class="w-full h-full rounded-full bg-[#141620] p-0.5 overflow-hidden">
+                                        <img src="${escapeHtml(photo)}" alt="${escapeHtml(f.displayName)}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${escapeHtml(fallback)}';" class="w-full h-full rounded-full object-cover">
                                     </div>
                                     ${f.border ? `<img src="${escapeHtml(f.border)}" alt="" referrerpolicy="no-referrer" class="absolute -inset-[18%] w-[136%] h-[136%] object-contain pointer-events-none max-w-none z-10">` : ''}
                                 </div>
-                                <div>
-                                    <h4 class="text-xs font-extrabold text-white">${escapeHtml(f.displayName)}</h4>
-                                    <p class="text-[10px] text-gray-400 font-medium truncate max-w-[150px]">${escapeHtml(f.bio || 'Assistindo ótimos filmes no PK FILMES')}</p>
+                                <div class="min-w-0">
+                                    <h4 class="text-xs font-extrabold text-white truncate">${escapeHtml(f.displayName)}</h4>
+                                    <p class="text-[10.5px] text-zinc-400 font-medium truncate max-w-[180px]">${escapeHtml(f.bio || 'Assistindo ótimos filmes no PK FILMES')}</p>
                                 </div>
                             </div>
-                            <div class="flex items-center gap-2">
-                                <a href="pkparty.html" class="px-3 py-1.5 bg-[#0063e5] hover:bg-[#0472ff] text-white rounded-xl text-[10px] font-extrabold transition flex items-center gap-1 cursor-pointer">
+                            <div class="flex items-center gap-2 flex-shrink-0">
+                                <a href="pkparty.html" onclick="event.stopPropagation()" class="px-3 py-1.5 bg-[#0063e5] hover:bg-[#0472ff] text-white rounded-xl text-[10.5px] font-extrabold transition flex items-center gap-1 cursor-pointer">
                                     <i class="fas fa-play"></i> PK Party
                                 </a>
-                                <button type="button" onclick="removeFriend('${escapeHtml(uid)}')" class="w-8 h-8 rounded-xl bg-zinc-800 hover:bg-red-600/20 text-gray-400 hover:text-red-400 border border-white/10 flex items-center justify-center text-xs transition cursor-pointer">
+                                <button type="button" onclick="event.stopPropagation(); askRemoveFriend('${escapeHtml(uid)}')" aria-label="Remover amigo" class="w-8 h-8 rounded-xl bg-zinc-800 hover:bg-red-600/20 text-zinc-400 hover:text-red-400 border border-white/10 flex items-center justify-center text-xs transition cursor-pointer">
                                     <i class="fas fa-trash"></i>
                                 </button>
                             </div>
@@ -1367,34 +1936,52 @@
             modal.classList.remove('hidden');
         };
 
-        window.closeMyFriendsModal = function() {
+        window.closeMyFriendsModal = function () {
             document.getElementById('myFriendsModal')?.classList.add('hidden');
         };
 
-        window.removeFriend = async function(uid) {
-            if (!confirm("Deseja mesmo remover este usuário da sua lista de amigos?")) return;
+        window.askRemoveFriend = function (uid) {
+            const friend = friendsMap[uid] || allCommunityUsers.find((u) => u.uid === uid);
+            pendingRemoveTargetUid = uid;
+            const textEl = document.getElementById('confirmRemoveText');
+            if (textEl) {
+                textEl.textContent = `Deseja remover ${friend?.displayName || 'este membro'} da sua lista de amigos?`;
+            }
+            document.getElementById('confirmRemoveModal')?.classList.remove('hidden');
+        };
+
+        window.closeConfirmRemoveModal = function () {
+            pendingRemoveTargetUid = null;
+            document.getElementById('confirmRemoveModal')?.classList.add('hidden');
+        };
+
+        document.getElementById('confirmRemoveActionBtn')?.addEventListener('click', async () => {
+            const uid = pendingRemoveTargetUid;
+            closeConfirmRemoveModal();
+            if (!uid) return;
             try {
                 const { error } = await supabase.rpc('remove_friendship', { p_friend_id: uid });
                 if (error) throw error;
                 delete friendsMap[uid];
-                updateFriendsBadge();
-                openMyFriendsModal();
+                updateHeroStats();
+                const modal = document.getElementById('myFriendsModal');
+                if (modal && !modal.classList.contains('hidden')) openMyFriendsModal();
                 renderUsersGrid();
-                showToast("Amigo removido da lista.", "info");
+                showToast('Amigo removido da lista.', 'info');
             } catch (e) {
                 console.warn(e);
-                showToast("Não foi possível remover este amigo.", "warning");
+                showToast('Não foi possível remover este amigo.', 'warning');
             }
-        };
+        });
 
-        window.showToast = function(msg, type = "info") {
+        window.showToast = function (msg, type = 'info') {
             const container = document.getElementById('toastContainer');
             if (!container) return;
 
             const toast = document.createElement('div');
-            let bgClass = "bg-[#141418]/95 border-white/15 text-white";
-            if (type === "success") bgClass = "bg-emerald-950/95 border-emerald-500/40 text-white";
-            if (type === "warning") bgClass = "bg-amber-950/95 border-amber-500/40 text-white";
+            let bgClass = 'bg-[#12141c]/95 border-white/15 text-white';
+            if (type === 'success') bgClass = 'bg-emerald-950/95 border-emerald-500/40 text-white';
+            if (type === 'warning') bgClass = 'bg-amber-950/95 border-amber-500/40 text-white';
 
             toast.className = `p-3.5 px-4 rounded-xl border backdrop-blur-md shadow-2xl text-xs font-bold flex items-center gap-2.5 transition transform translate-y-2 opacity-0 pointer-events-auto max-w-sm ${bgClass}`;
             const span = document.createElement('span');
@@ -1408,6 +1995,22 @@
                 setTimeout(() => toast.remove(), 300);
             }, 3500);
         };
+
+        window.addEventListener('pk:social-update', async () => {
+            if (!currentUser) return;
+            await Promise.all([loadFriendsAndRequests(), fetchLiveRooms()]);
+            renderAllViews();
+        });
+
+        initGlobalAvatarSync({
+            onUserLoaded: async (user, profile) => {
+                currentUser = user;
+                currentUserProfile = profile;
+                await Promise.all([loadFriendsAndRequests(), fetchLiveRooms()]);
+                await fetchCommunityUsers();
+                window.PKNotifications?.refresh?.({ force: true });
+            }
+        });
     </script>
 </body>
 </html>

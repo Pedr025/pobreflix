@@ -54,12 +54,42 @@ export function pkPlayerNetflixAdPlugin() {
             padding: 0 40px 26px 40px;
             gap: 14px;
         }
+        .player-top-bar {
+            gap: 16px;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        .player-top-bar > div:first-child {
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+        .player-top-bar > div:last-child,
+        .back-btn,
+        .brand-logo-pk {
+            flex-shrink: 0;
+        }
+        .meta-info {
+            min-width: 0;
+            flex: 1 1 auto;
+            max-width: min(68vw, 720px);
+            overflow: hidden;
+        }
+        .meta-title {
+            display: block;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
         .controls-row {
             justify-content: flex-start !important;
             margin-bottom: 4px;
             gap: 12px;
         }
         @media (max-width: 768px) {
+            .meta-info {
+                max-width: calc(100vw - 140px);
+            }
             .player-bottom-wrapper {
                 padding: 0 18px 18px 18px !important;
                 gap: 10px;
@@ -822,21 +852,13 @@ export function pkPlayerNetflixAdPlugin() {
         body.ad-playing #adLearnBtn {
             display: inline-flex !important;
         }
-        body.ad-playing.ad-step-iptv #adLearnBtn {
-            display: none !important;
-        }
         body.ad-playing #adSkipBtn {
             display: none !important;
         }
         body.ad-playing.ad-step-academy #adSkipBtn.visible {
             display: inline-flex !important;
         }
-        body.ad-playing.ad-step-iptv #pkIptvVideoAdOverlay {
-            display: flex !important;
-        }
-        body.ad-playing.ad-step-iptv #playerAdOverlay {
-            display: none !important;
-        }
+        body.ad-playing #playerAdOverlay,
         body.ad-playing.ad-step-academy #playerAdOverlay {
             display: flex !important;
         }
@@ -1036,25 +1058,7 @@ export function pkPlayerNetflixAdPlugin() {
                 </span>
             </div>`;
 
-  const iptvVideoAdOverlayHtml = `<!-- PK IPTV VIDEO COMMERCIAL OVERLAY (ANÚNCIO 1 DE 2) -->
-            <div id="pkIptvVideoAdOverlay" class="pk-video-ad-overlay" role="dialog" aria-label="Anúncio PK IPTV">
-                <video id="pkIptvAdVideo" class="pk-video-ad-el" playsinline webkit-playsinline x5-playsinline preload="auto" referrerpolicy="no-referrer"></video>
-                <div class="pk-video-ad-top-scrim" aria-hidden="true"></div>
-                <div class="pk-video-ad-bottom-scrim" aria-hidden="true"></div>
-                <div class="pk-ad-topbar">
-                    <div class="pk-ad-brand">
-                        <span class="pk-ad-brand-box">PK FILMES</span>
-                        <span class="pk-ad-brand-sub" id="pkIptvAdBadge">Anúncio 1 de 2 · PK IPTV</span>
-                    </div>
-                    <div class="pk-ad-countdown" id="pkIptvAdCountdownText">Próximo anúncio em <strong>--s</strong></div>
-                </div>
-                <button type="button" id="pkIptvAdUnmuteBtn" class="pk-video-ad-unmute-btn">
-                    <i class="fas fa-volume-mute" aria-hidden="true"></i>
-                    <span>Ativar som</span>
-                </button>
-            </div>`;
-
-  const adOverlayHtml = `<!-- PK ACADEMY VIDEO COMMERCIAL OVERLAY (ANÚNCIO 2 DE 2) -->
+  const adOverlayHtml = `<!-- PK ACADEMY VIDEO COMMERCIAL OVERLAY -->
             <div id="playerAdOverlay" class="pk-video-ad-overlay" role="dialog" aria-label="Anúncio PK Academy">
                 <video id="pkAcademyAdVideo" class="pk-video-ad-el" playsinline webkit-playsinline x5-playsinline preload="auto" referrerpolicy="no-referrer"></video>
                 <div class="pk-video-ad-top-scrim" aria-hidden="true"></div>
@@ -1062,7 +1066,7 @@ export function pkPlayerNetflixAdPlugin() {
                 <div class="pk-ad-topbar">
                     <div class="pk-ad-brand">
                         <span class="pk-ad-brand-box">PK FILMES</span>
-                        <span class="pk-ad-brand-sub">Anúncio 2 de 2 · Academy</span>
+                        <span class="pk-ad-brand-sub">Anúncio · PK Academy</span>
                     </div>
                     <div class="pk-ad-countdown" id="pkAdCountdownText">O vídeo continua em <strong>34s</strong></div>
                 </div>
@@ -1126,10 +1130,10 @@ export function pkPlayerNetflixAdPlugin() {
           `${playerFixedAndAdCss}\n        @media (max-width: 600px) {`
         );
 
-        // 3. Replace placeholder removed ad overlay with YouTube-style 2-ad sequence overlays
+        // 3. Replace placeholder removed ad overlay with single PK Academy commercial overlay
         out = out.replace(
           /<!-- AD OVERLAY REMOVED[\s\S]*?<div id="playerAdOverlay"[^>]*><\/div>/,
-          `${iptvVideoAdOverlayHtml}\n\n            ${adOverlayHtml}`
+          `${adOverlayHtml}`
         );
 
         // 4. Inject Top-Left Pre-Ad Countdown Notice directly inside #playerViewport (outside #playerOverlay)

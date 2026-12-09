@@ -1,7 +1,7 @@
 import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
 import QRCode from 'qrcode';
-import { supabase, extractSrcIfIframe, formatEmbedUrl } from './supabaseClient.js';
+import { supabase, extractSrcIfIframe, formatEmbedUrl, recoverSupabaseSessionSafe } from './supabaseClient.js';
 import { selectRoomMedia, sendPlaybackCommand } from './room.js';
 import {
   initializePlayerSync,
@@ -14,6 +14,7 @@ import {
   DEFAULT_MOVIE_COVER,
   escapeHtml,
   safeHttpUrl,
+  extractInternalPlayPath,
   normalizeMediaStreamUrl,
   shouldPreferProxy,
   isDirectHostPenalized,
@@ -23,13 +24,11 @@ import {
   getMediaUrl,
   getMediaCover,
   getMediaName,
+  fetchMoviesCatalog,
   openVipRequiredModal,
-  closeVipRequiredModal,
-  fetchMoviesCatalog
+  closeVipRequiredModal
 } from './pkpartyUi.js';
 import {
-  IPTV_USER_PLACEHOLDER,
-  IPTV_PASS_PLACEHOLDER,
   getActiveUserIptvConfig,
   isIptvStreamUrl,
   applyIptvCredentialsToUrl,
@@ -67,6 +66,61 @@ let mpegtsTriedForSeq = -1;
 let lastOriginalMediaUrl = '';
 let videoRecoveryInFlight = false;
 let isMiniPopupActive = false;
+let lastVodSessionAt = 0;
+let lastVodSessionToken = '';
+let vodSessionInFlight = null;
+
+async function getSupabaseAccessTokenSafe(forceRefresh = false) {
+  if (!forceRefresh) {
+    try {
+      const sessRes = await supabase.auth.getSession();
+      if (sessRes?.data?.session?.access_token) {
+        return sessRes.data.session.access_token;
+      }
+    } catch (_) {}
+    try {
+      const rawAuth = localStorage.getItem('pkfilmes_supabase_auth');
+      if (rawAuth) {
+        const parsed = JSON.parse(rawAuth);
+        const sess = parsed?.currentSession || parsed;
+        if (sess?.access_token) return String(sess.access_token);
+      }
+    } catch (_) {}
+  }
+  try {
+    const recovered = await recoverSupabaseSessionSafe();
+    if (recovered?.access_token) return recovered.access_token;
+  } catch (_) {}
+  return '';
+}
+
+async function ensureVodGateSession(force = false) {
+  const token = await getSupabaseAccessTokenSafe(force);
+  if (!token) return '';
+  if (!force && lastVodSessionToken === token && Date.now() - lastVodSessionAt < 5 * 60 * 1000) {
+    return token;
+  }
+  if (vodSessionInFlight && !force) return vodSessionInFlight;
+  vodSessionInFlight = (async () => {
+    try {
+      const resp = await fetch('/api/media/session', {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (resp.ok) {
+        lastVodSessionToken = token;
+        lastVodSessionAt = Date.now();
+      }
+    } catch (_) {
+    } finally {
+      vodSessionInFlight = null;
+    }
+    return token;
+  })();
+  return vodSessionInFlight;
+}
 
 // Real-Time TV Cast state
 let tvPairCode = null;
@@ -551,6 +605,9 @@ function isManagedPartyProxyUrl(url) {
 function getProxyStreamUrl(url, cacheBust = false) {
   const raw = String(url || '').trim();
   if (!raw) return '';
+  if (raw.includes('/api/media/stream')) {
+    return raw;
+  }
   const isPriv = isIptvStreamUrl(raw);
   const bustToken = cacheBust === true ? `${Date.now()}` : cacheBust ? `${Date.now()}_${cacheBust}` : '';
   if (isManagedPartyProxyUrl(raw)) {
@@ -570,12 +627,33 @@ async function probeStreamKind(probeUrl, timeoutMs = 4500) {
     const target = probeUrl.includes('/api/stream-video') && !probeUrl.includes('_r=')
       ? getProxyStreamUrl(probeUrl, 'probe')
       : probeUrl;
+    const isInternalApi = target.startsWith('/') || target.includes('/api/');
+    const token = isInternalApi ? await getSupabaseAccessTokenSafe() : '';
+    const baseHeaders = {
+      Range: 'bytes=0-31',
+      ...(isInternalApi && token ? { Authorization: `Bearer ${token}` } : {})
+    };
     let res = await fetch(target, {
       method: 'GET',
       cache: 'no-store',
-      headers: { Range: 'bytes=0-31' },
+      credentials: isInternalApi ? 'same-origin' : 'omit',
+      headers: baseHeaders,
       signal: controller.signal
     });
+    if ((res.status === 401 || res.status === 403) && isInternalApi) {
+      try { await res.body?.cancel?.(); } catch (_) {}
+      const freshToken = await ensureVodGateSession(true);
+      res = await fetch(target, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: {
+          Range: 'bytes=0-31',
+          ...(freshToken ? { Authorization: `Bearer ${freshToken}` } : {})
+        },
+        signal: controller.signal
+      });
+    }
     if (res.status === 416 || res.status === 501 || res.status >= 500) {
       try { await res.body?.cancel?.(); } catch (_) {}
       if (res.status >= 500) {
@@ -584,9 +662,12 @@ async function probeStreamKind(probeUrl, timeoutMs = 4500) {
       const retryTarget = probeUrl.includes('/api/stream-video')
         ? getProxyStreamUrl(probeUrl, 'probe2')
         : probeUrl;
+      const retryToken = isInternalApi ? await getSupabaseAccessTokenSafe() : '';
       res = await fetch(retryTarget, {
         method: 'GET',
         cache: 'no-store',
+        credentials: isInternalApi ? 'same-origin' : 'omit',
+        headers: isInternalApi && retryToken ? { Authorization: `Bearer ${retryToken}` } : {},
         signal: controller.signal
       });
     }
@@ -687,7 +768,7 @@ function getCrossHostHttpsFallbackUrl(cleanUrl) {
 }
 
 function isLikelyIptvVodUrl(cleanUrl) {
-  return /\/(?:movie|series|live)\//i.test(String(cleanUrl || '')) || /\.mkv(\?|#|$)/i.test(String(cleanUrl || ''));
+  return /\.mkv(\?|#|$)/i.test(String(cleanUrl || ''));
 }
 
 function getPreferredDirectHttpsUrl(cleanUrl) {
@@ -811,20 +892,40 @@ async function diagnoseVideoProxyFailure(rawOriginalUrl, mediaError = null) {
     const diagAbort = new AbortController();
     const diagTimer = setTimeout(() => diagAbort.abort(), 7000);
     try {
+      const diagToken = await getSupabaseAccessTokenSafe();
+      const diagAuthHeaders = diagToken ? { Authorization: `Bearer ${diagToken}` } : {};
       let resp = await fetch(getProxyStreamUrl(baseTarget, i === 0 ? 'diag1' : 'diag_alt'), {
         method: 'GET',
         cache: 'no-store',
-        headers: { Range: 'bytes=0-63' },
+        credentials: 'same-origin',
+        headers: { Range: 'bytes=0-63', ...diagAuthHeaders },
         signal: diagAbort.signal
       });
+      if (resp.status === 401 || resp.status === 403) {
+        try { await resp.body?.cancel?.(); } catch (_) {}
+        const freshToken = await ensureVodGateSession(true);
+        resp = await fetch(getProxyStreamUrl(baseTarget, 'diag_auth'), {
+          method: 'GET',
+          cache: 'no-store',
+          credentials: 'same-origin',
+          headers: {
+            Range: 'bytes=0-63',
+            ...(freshToken ? { Authorization: `Bearer ${freshToken}` } : {})
+          },
+          signal: diagAbort.signal
+        });
+      }
       if (resp.status === 416 || resp.status === 501 || resp.status === 404 || resp.status >= 500) {
         try { await resp.body?.cancel?.(); } catch (_) {}
         if (resp.status >= 500) {
           await new Promise((r) => setTimeout(r, 450));
         }
+        const retryToken = await getSupabaseAccessTokenSafe();
         resp = await fetch(getProxyStreamUrl(baseTarget, 'diag2'), {
           method: 'GET',
           cache: 'no-store',
+          credentials: 'same-origin',
+          headers: retryToken ? { Authorization: `Bearer ${retryToken}` } : {},
           signal: diagAbort.signal
         });
         if (resp.status === 416 || resp.status === 501 || resp.status === 404) {
@@ -832,6 +933,8 @@ async function diagnoseVideoProxyFailure(rawOriginalUrl, mediaError = null) {
           resp = await fetch(getProxyStreamUrl(baseTarget, 'diag3'), {
             method: 'HEAD',
             cache: 'no-store',
+            credentials: 'same-origin',
+            headers: retryToken ? { Authorization: `Bearer ${retryToken}` } : {},
             signal: diagAbort.signal
           });
         }
@@ -885,10 +988,13 @@ async function diagnoseVideoProxyFailure(rawOriginalUrl, mediaError = null) {
     }
   }
 
-  if (sawHtml || lastStatus === 403 || lastStatus >= 500) {
+  if ((sawHtml || lastStatus === 403 || lastStatus >= 500) && !cleanOriginal.includes('/api/media/stream')) {
     try {
+      const resolveToken = await getSupabaseAccessTokenSafe();
       const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(cleanOriginal)}`, {
-        cache: 'no-store'
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: resolveToken ? { Authorization: `Bearer ${resolveToken}` } : {}
       });
       if (resolveRes.ok) {
         const resolveData = await resolveRes.json();
@@ -997,7 +1103,7 @@ function isDirectStreamUrl(url) {
   const clean = String(url).trim();
   const isDirectExt = /\.(mp4|webm|m3u8|ogv|ogg|mov|m4v|mkv|ts|flv)(\?|#|$)/i.test(clean);
   if (isDirectExt) return true;
-  if (clean.includes('/api/stream-video')) return true;
+  if (clean.includes('/api/stream-video') || clean.includes('/api/media/stream') || extractInternalPlayPath(clean) || /^\/(?:api\/)?play\//i.test(clean)) return true;
   if (clean.includes('youtube.com') || clean.includes('youtu.be')) return false;
   // Match player.html logic: only known iframe/embed players use <iframe>; all other streams (including http:// without SSL & extensionless CDNs) use resilient <video>
   const isKnownEmbed =
@@ -1019,7 +1125,7 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
   try {
     videoPlayer.setAttribute('playsinline', '');
     videoPlayer.setAttribute('webkit-playsinline', '');
-    videoPlayer.setAttribute('referrerpolicy', 'no-referrer');
+    videoPlayer.removeAttribute('referrerpolicy');
     videoPlayer.removeAttribute('crossorigin');
   } catch (_) {}
 
@@ -1059,12 +1165,12 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
       if (seq !== mediaLoadSeq) return;
       const latest = window._lastRoomState || roomState;
       const intentionallyPaused = latest?.is_playing === false || hasHostManuallyPaused;
-      if (intentionallyPaused && videoPlayer.readyState >= 1) {
+      if (videoPlayer.readyState >= 1 && !videoPlayer.error && (videoPlayer.paused || intentionallyPaused)) {
         hideBufferingSpinner();
         return;
       }
       const blockedEl = document.getElementById('autoplayPlayOverlay');
-      if (videoPlayer.readyState >= 1 && blockedEl && !blockedEl.classList.contains('hidden')) {
+      if (!videoPlayer.error && blockedEl && !blockedEl.classList.contains('hidden')) {
         hideBufferingSpinner();
         return;
       }
@@ -1131,9 +1237,19 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
     showVideoRetryOverlay(msg, () => {
       if (seq !== mediaLoadSeq) return;
       const latest = window._lastRoomState || roomState;
+      const internalPlayPath = extractInternalPlayPath(latest?.media_url || lastOriginalMediaUrl);
+      if (internalPlayPath) {
+        currentLoadedMediaId = null;
+        currentLoadedMediaUrl = null;
+        applyRoomMediaState(latest, roomUuid, getCtx().isAdmin, channel);
+        return;
+      }
       const adminNow = getCtx().isAdmin;
       const retrySrc = getProxyStreamUrl(normalizedOriginal || rawOriginalUrl, 'manual');
-      attachNativeOrHlsSource(videoPlayer, retrySrc, rawOriginalUrl, latest, adminNow, seq);
+      ensureVodGateSession(true).finally(() => {
+        if (seq !== mediaLoadSeq) return;
+        attachNativeOrHlsSource(videoPlayer, retrySrc, rawOriginalUrl, latest, adminNow, seq);
+      });
     });
   };
 
@@ -1296,9 +1412,9 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
       const shouldProbeFailing =
         rawOriginalUrl &&
         !fromWatchdog &&
-        failingUrl.includes('/api/stream-video') &&
+        isManagedPartyProxyUrl(failingUrl) &&
         !failingUrl.includes('_r=') &&
-        errCode === 3;
+        (errCode === 3 || errCode === 4 || failingUrl.includes('/api/media/stream'));
 
       if (shouldProbeFailing) {
         const probeTimeout = !hasMoreCandidates ? 4500 : 2500;
@@ -1317,8 +1433,11 @@ function attachNativeOrHlsSource(videoPlayer, srcToLoad, rawOriginalUrl, roomSta
       ) {
         probedUrls.add('__resolved_https_redirect__');
         try {
+          const resolveToken = await getSupabaseAccessTokenSafe();
           const resolveRes = await fetch(`/api/stream-video?mode=resolve&url=${encodeURIComponent(normalizedOriginal)}`, {
-            cache: 'no-store'
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: resolveToken ? { Authorization: `Bearer ${resolveToken}` } : {}
           });
           if (resolveRes.ok) {
             const resolveData = await resolveRes.json();
@@ -1532,143 +1651,7 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
     safeHttpUrl(extractSrcIfIframe(roomState.media_url), '');
   if (!storedRawUrl) return;
 
-  const extractCandidateUrl = (item) => {
-    if (!item || typeof item !== 'object') return '';
-    return String(
-      item.embed_url ||
-        item.player ||
-        item.url ||
-        item.video ||
-        item.link ||
-        item.stream ||
-        item.stream_url ||
-        ''
-    ).trim();
-  };
-
-  const resolveVipRedactedMediaUrlSync = (redactedUrl, mediaId) => {
-    const rawTarget = String(redactedUrl || '').trim();
-    if (!rawTarget) return '';
-    const isRedacted =
-      rawTarget.includes(IPTV_USER_PLACEHOLDER) || rawTarget.includes(IPTV_PASS_PLACEHOLDER);
-    if (!isRedacted) return rawTarget;
-
-    const tailMatch = rawTarget.match(/\/(\d+(?:\.[a-z0-9]{2,5})?)(?:[?#].*)?$/i);
-    const tailToken = tailMatch ? tailMatch[1].toLowerCase() : '';
-    const idTarget = mediaId ? String(mediaId).trim() : '';
-
-    const searchList = (items) => {
-      if (!Array.isArray(items)) return '';
-      for (let i = 0; i < items.length; i++) {
-        const it = items[i];
-        if (!it || typeof it !== 'object') continue;
-        const cand = extractCandidateUrl(it);
-        if (cand && !cand.includes(IPTV_USER_PLACEHOLDER) && !cand.includes(IPTV_PASS_PLACEHOLDER)) {
-          if (idTarget && String(it.id || '') === idTarget) return cand;
-          if (tailToken && cand.toLowerCase().includes(`/${tailToken}`)) return cand;
-        }
-        if (Array.isArray(it.temporadas)) {
-          for (let s = 0; s < it.temporadas.length; s++) {
-            const foundEp = searchList(it.temporadas[s]?.episodios);
-            if (foundEp) return foundEp;
-          }
-        }
-        if (Array.isArray(it.episodios)) {
-          const foundEp = searchList(it.episodios);
-          if (foundEp) return foundEp;
-        }
-      }
-      return '';
-    };
-
-    const inMem = searchList(getCtx().allMovies);
-    if (inMem) return inMem;
-
-    try {
-      const rawCache = localStorage.getItem('cached_filmes_db');
-      if (rawCache) {
-        const parsed = JSON.parse(rawCache);
-        const fromLocal = searchList(parsed);
-        if (fromLocal) return fromLocal;
-      }
-    } catch (_) {}
-
-    return '';
-  };
-
-  let originalRawUrl = storedRawUrl;
-  if (isIptvStreamUrl(storedRawUrl)) {
-    const viewerIptvCfg = getActiveUserIptvConfig();
-    if (!viewerIptvCfg) {
-      mediaLoadSeq += 1;
-      currentLoadedMediaId = null;
-      currentLoadedMediaUrl = null;
-      currentLoadedPlayerType = null;
-      lastOriginalMediaUrl = '';
-      destroyHlsPlayer();
-      hideBufferingSpinner();
-      hideVideoRetryOverlay();
-      updateAutoplayOverlayUi('hidden');
-      setIframeHoverZonesInteractive(false);
-      destroyPlayerSync();
-      destroyYtPlayer();
-      if (videoPlayer) {
-        videoPlayer.onerror = null;
-        videoPlayer.style.display = 'none';
-        videoPlayer.pause();
-        videoPlayer.removeAttribute('src');
-        videoPlayer.load();
-      }
-      if (iframePlayer) {
-        iframePlayer.style.display = 'none';
-        try { iframePlayer.src = 'about:blank'; } catch (_) {}
-        iframePlayer.removeAttribute('src');
-      }
-      if (iframeOverlay) iframeOverlay.classList.add('hidden');
-      if (customControls) customControls.style.display = 'none';
-      if (playerPlaceholder) {
-        playerPlaceholder.innerHTML = `
-          <i class="fas fa-crown text-4xl md:text-5xl text-amber-400 mb-2 md:mb-3"></i>
-          <h3 class="text-base md:text-lg font-bold mb-1 text-white">Conteúdo VIP &amp; PKIPTV (+50 mil títulos)</h3>
-          <p class="text-gray-300 text-[11px] md:text-xs max-w-sm mb-3">Assine o VIP (R$ 7,99/mês) para liberar automaticamente sem configurar nada, ou cadastre seu acesso PKIPTV em Meu Perfil.</p>
-          <div class="flex flex-wrap items-center justify-center gap-2">
-            <a href="/vip" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-extrabold transition inline-flex items-center gap-2"><i class="fas fa-crown"></i> Assinar VIP (R$ 7,99/mês)</a>
-            <a href="/perfil?tab=iptv" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition inline-flex items-center gap-2"><i class="fas fa-key"></i> Configurar Meu IPTV</a>
-          </div>
-        `;
-        playerPlaceholder.classList.remove('hidden');
-      }
-      syncTvRemoteOverlayUi();
-      return;
-    }
-
-    if (viewerIptvCfg.isVipAuto) {
-      if (storedRawUrl.includes(IPTV_USER_PLACEHOLDER) || storedRawUrl.includes(IPTV_PASS_PLACEHOLDER)) {
-        const resolvedUrl = resolveVipRedactedMediaUrlSync(storedRawUrl, roomState.media_id);
-        if (resolvedUrl) {
-          originalRawUrl = resolvedUrl;
-        } else {
-          if (!window.__pkVipCatalogResolvePromise) {
-            window.__pkVipCatalogResolvePromise = fetchMoviesCatalog()
-              .finally(() => {
-                window.__pkVipCatalogResolvePromise = null;
-              });
-          }
-          window.__pkVipCatalogResolvePromise.then((items) => {
-            if (Array.isArray(items) && window._lastRoomState?.media_url === roomState.media_url) {
-              const retryRes = resolveVipRedactedMediaUrlSync(storedRawUrl, roomState.media_id);
-              if (retryRes) {
-                applyRoomMediaState(window._lastRoomState, roomUuid, isAdminNow, channel);
-              }
-            }
-          }).catch(() => {});
-          return;
-        }
-      }
-    } else {
-      originalRawUrl = applyIptvCredentialsToUrl(storedRawUrl, viewerIptvCfg);
-    }
-  }
+  const originalRawUrl = storedRawUrl;
   lastOriginalMediaUrl = originalRawUrl;
 
   let cleanUrl = formatEmbedUrl(originalRawUrl);
@@ -1741,7 +1724,75 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
       if (videoPlayer) {
         if (playBtn) playBtn.innerHTML = '<i class="fas fa-play text-xs"></i>';
         videoPlayer.style.display = 'block';
-        attachNativeOrHlsSource(videoPlayer, cleanUrl, originalRawUrl, roomState, isAdminNow, thisLoadSeq);
+        const playPath = extractInternalPlayPath(originalRawUrl) || (/^\/(?:api\/)?play\//i.test(originalRawUrl) ? originalRawUrl : '');
+        if (playPath) {
+          showBufferingSpinner();
+          const sep = playPath.includes('?') ? '&' : '?';
+          const ridParam = roomUuid && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(roomUuid))
+            ? `&rid=${encodeURIComponent(roomUuid)}`
+            : '';
+          const playEndpoint = `${playPath}${sep}mode=json${ridParam}`;
+          Promise.resolve()
+            .then(async () => {
+              let token = await getSupabaseAccessTokenSafe(false);
+              if (!token) {
+                await new Promise((r) => setTimeout(r, 280));
+                token = await getSupabaseAccessTokenSafe(true);
+              }
+              const makeHeaders = (t) => (t ? { Authorization: `Bearer ${t}` } : {});
+              let resp = await fetch(playEndpoint, {
+                cache: 'no-store',
+                credentials: 'same-origin',
+                headers: makeHeaders(token)
+              });
+              if (resp.status === 401) {
+                const freshToken = await getSupabaseAccessTokenSafe(true);
+                if (freshToken && freshToken !== token) {
+                  resp = await fetch(playEndpoint, {
+                    cache: 'no-store',
+                    credentials: 'same-origin',
+                    headers: makeHeaders(freshToken)
+                  });
+                }
+              }
+              return resp;
+            })
+            .then(async (r) => {
+              const data = await r.json().catch(() => ({}));
+              if (!r.ok) {
+                throw new Error(data?.error || `Erro HTTP ${r.status}`);
+              }
+              return data;
+            })
+            .then((data) => {
+              if (thisLoadSeq !== mediaLoadSeq) return;
+              if (data?.ok && data?.url) {
+                attachNativeOrHlsSource(videoPlayer, data.url, data.url, roomState, isAdminNow, thisLoadSeq);
+              } else {
+                throw new Error(data?.error || 'Link de reprodução indisponível.');
+              }
+            })
+            .catch((err) => {
+              if (thisLoadSeq !== mediaLoadSeq) return;
+              hideBufferingSpinner();
+              const msg = err?.message || 'Erro ao carregar vídeo.';
+              showToast(msg);
+              showVideoRetryOverlay(msg, () => {
+                if (thisLoadSeq !== mediaLoadSeq) return;
+                currentLoadedMediaId = null;
+                currentLoadedMediaUrl = null;
+                applyRoomMediaState(window._lastRoomState || roomState, roomUuid, getCtx().isAdmin, channel);
+              });
+            });
+        } else {
+          showBufferingSpinner();
+          ensureVodGateSession(false)
+            .catch(() => {})
+            .finally(() => {
+              if (thisLoadSeq !== mediaLoadSeq) return;
+              attachNativeOrHlsSource(videoPlayer, cleanUrl, originalRawUrl, roomState, isAdminNow, thisLoadSeq);
+            });
+        }
       }
       if (syncIndicator && isAdminNow) {
         syncIndicator.innerHTML =
@@ -1866,7 +1917,7 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
       }
     }
   } else {
-    if (videoPlayer && videoPlayer.style.display !== 'none') {
+    if (videoPlayer && videoPlayer.style.display !== 'none' && (videoPlayer.currentSrc || videoPlayer.src)) {
       syncParticipantPlayer(roomState);
     } else if (youtubePlayerWrapper && youtubePlayerWrapper.style.display !== 'none') {
       syncYtParticipantPlayer(roomState);
@@ -2041,12 +2092,16 @@ export async function sendChatMessageText(text, forcedType = null) {
   }
 }
 
-export async function handleSendChatMessage() {
+export async function handleSendChatMessage(preferredSource = null) {
   const mainInput = document.getElementById('chatInput');
   const sideInput = document.getElementById('sideChatInput');
 
   let text = '';
-  if (sideInput && document.activeElement === sideInput) {
+  if (preferredSource === 'side' && sideInput && sideInput.value.trim()) {
+    text = sideInput.value.trim();
+  } else if (preferredSource === 'main' && mainInput && mainInput.value.trim()) {
+    text = mainInput.value.trim();
+  } else if (sideInput && document.activeElement === sideInput) {
     text = sideInput.value.trim();
   } else if (mainInput && document.activeElement === mainInput) {
     text = mainInput.value.trim();
@@ -2057,8 +2112,16 @@ export async function handleSendChatMessage() {
   }
 
   if (!text) return;
-  if (mainInput) mainInput.value = '';
-  if (sideInput) sideInput.value = '';
+  if (mainInput) {
+    mainInput.value = '';
+    mainInput.style.height = '';
+    mainInput.style.overflowY = 'hidden';
+  }
+  if (sideInput) {
+    sideInput.value = '';
+    sideInput.style.height = '';
+    sideInput.style.overflowY = 'hidden';
+  }
 
   await sendChatMessageText(text);
 }
@@ -2483,11 +2546,13 @@ function renderNextCatalogChunk() {
     card.className =
       'cursor-pointer text-left group relative bg-[#141418] border border-white/10 rounded-xl overflow-hidden hover:border-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition duration-300 shadow-lg flex flex-col justify-between';
 
-    const isSeries =
+    const isSeries = Boolean(
+      movie.isSerie ||
       (movie.temporadas && movie.temporadas.length > 0) ||
       (movie.episodios && movie.episodios.length > 0) ||
       (movie.categoria && movie.categoria.toLowerCase().includes('série')) ||
-      movie.tipo === 'serie';
+      movie.tipo === 'serie'
+    );
 
     const cover = getMediaCover(movie);
     const title = getMediaName(movie);
@@ -2515,11 +2580,51 @@ function renderNextCatalogChunk() {
         </span>
       </div>`;
 
-    card.onclick = () => {
-      if (isSeries && (movie.temporadas || movie.episodios)) {
-        renderSeriesEpisodes(movie);
+    card.onclick = async () => {
+      if (isSeries) {
+        if ((!movie.temporadas || movie.temporadas.length === 0) && (movie.muvi_id || movie.tmdb_id)) {
+          const episodesGrid = document.getElementById('episodesGrid');
+          const seriesEpisodesContainer = document.getElementById('seriesEpisodesContainer');
+          const episodesTitle = document.getElementById('episodesTitle');
+          const seasonsSelector = document.getElementById('seasonsSelector');
+          catalogGrid.classList.add('hidden');
+          if (seriesEpisodesContainer) seriesEpisodesContainer.classList.remove('hidden');
+          if (episodesTitle) episodesTitle.textContent = title;
+          if (seasonsSelector) seasonsSelector.innerHTML = '';
+          if (episodesGrid) {
+            episodesGrid.innerHTML = '<div class="col-span-full py-8 text-center text-xs text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Carregando temporadas e episódios...</div>';
+          }
+          try {
+            const qs = new URLSearchParams();
+            if (movie.tmdb_id) qs.set('tmdb_id', String(movie.tmdb_id));
+            if (movie.muvi_id) qs.set('series_id', String(movie.muvi_id));
+            const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
+            const data = await res.json();
+            if (data?.ok && Array.isArray(data.seasons) && data.seasons.length > 0) {
+              movie.temporadas = data.seasons.map((s) => ({
+                numero: s.season_num,
+                nome: `${s.season_num}ª Temporada`,
+                episodios: (s.episodes || []).map((ep) => ({
+                  id: ep.id,
+                  episode_id: ep.episode_id,
+                  numero: ep.episode_num,
+                  nome: ep.title || `Episódio ${ep.episode_num}`,
+                  embed_url: `/api/play/series/${ep.episode_id}?ext=${encodeURIComponent(ep.ext || 'mp4')}`,
+                  capa: ep.capa || cover
+                }))
+              }));
+            }
+          } catch (_) {}
+        }
+        if (movie.temporadas && movie.temporadas.length > 0) {
+          renderSeriesEpisodes(movie);
+        } else {
+          showToast('Nenhum episódio encontrado para esta série.');
+          if (seriesEpisodesContainer) seriesEpisodesContainer.classList.add('hidden');
+          catalogGrid.classList.remove('hidden');
+        }
       } else {
-        const mediaUrl = getMediaUrl(movie);
+        const mediaUrl = getMediaUrl(movie) || (movie.muvi_id ? `/api/play/movie/${movie.muvi_id}?ext=${encodeURIComponent(movie.ext || 'mp4')}` : '');
         if (!mediaUrl) {
           showToast('Este item não possui um link de reprodução válido.');
           return;
@@ -2575,7 +2680,10 @@ function renderEpisodesList(season, seriesItem) {
   }
 
   episodes.forEach((ep, idx) => {
-    const epUrl = getMediaUrl(ep) || getMediaUrl(seriesItem);
+    const epUrl =
+      getMediaUrl(ep) ||
+      (ep.episode_id ? `/api/play/series/${ep.episode_id}?ext=${encodeURIComponent(ep.ext || 'mp4')}` : '') ||
+      getMediaUrl(seriesItem);
     const epName = ep.nome || ep.titulo || `Episódio ${ep.numero || idx + 1}`;
     const seriesName = getMediaName(seriesItem);
     const seasonNum = season.numero || 1;
@@ -2774,7 +2882,7 @@ export function closeCreatePollModal() {
   document.getElementById('createPollModal')?.classList.add('hidden');
 }
 
-function renderCreateRoomSeriesEpisodePicker(seriesItem) {
+async function renderCreateRoomSeriesEpisodePicker(seriesItem) {
   const list = document.getElementById('pollMovieListContainer');
   if (!list) return;
   list.innerHTML = '';
@@ -2796,13 +2904,45 @@ function renderCreateRoomSeriesEpisodePicker(seriesItem) {
     renderPollMovieSelectionList(getCtx().allMovies);
   });
 
+  if ((!seriesItem.temporadas || !seriesItem.temporadas.length) && (seriesItem.muvi_id || seriesItem.tmdb_id)) {
+    const loader = document.createElement('div');
+    loader.className = 'text-center py-6 text-xs text-gray-400';
+    loader.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Carregando temporadas e episódios...';
+    list.appendChild(loader);
+    try {
+      const qs = new URLSearchParams();
+      if (seriesItem.tmdb_id) qs.set('tmdb_id', String(seriesItem.tmdb_id));
+      if (seriesItem.muvi_id) qs.set('series_id', String(seriesItem.muvi_id));
+      const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
+      const data = await res.json();
+      if (data?.ok && Array.isArray(data.seasons) && data.seasons.length > 0) {
+        seriesItem.temporadas = data.seasons.map((s) => ({
+          numero: s.season_num,
+          nome: `${s.season_num}ª Temporada`,
+          episodios: (s.episodes || []).map((ep) => ({
+            id: ep.id,
+            episode_id: ep.episode_id,
+            numero: ep.episode_num,
+            nome: ep.title || `Episódio ${ep.episode_num}`,
+            embed_url: `/api/play/series/${ep.episode_id}?ext=${encodeURIComponent(ep.ext || 'mp4')}`,
+            capa: ep.capa || seriesCover
+          }))
+        }));
+      }
+    } catch (_) {}
+    loader.remove();
+  }
+
   let seasons = seriesItem.temporadas || [];
   if (!seasons.length && seriesItem.episodios) {
     seasons = [{ numero: 1, nome: '1ª Temporada', episodios: seriesItem.episodios }];
   }
 
   if (!seasons.length) {
-    list.innerHTML += '<div class="text-center py-6 text-xs text-gray-400">Nenhum episódio disponível para esta série.</div>';
+    const emptyDiv = document.createElement('div');
+    emptyDiv.className = 'text-center py-6 text-xs text-gray-400';
+    emptyDiv.textContent = 'Nenhum episódio disponível para esta série.';
+    list.appendChild(emptyDiv);
     return;
   }
 
@@ -2900,7 +3040,7 @@ function renderPollMovieSelectionList(movies) {
           renderCreateRoomSeriesEpisodePicker(m);
           return;
         }
-        const resolvedUrl = getMediaUrl(m);
+        const resolvedUrl = getMediaUrl(m) || (m.muvi_id ? `/api/play/movie/${m.muvi_id}?ext=${encodeURIComponent(m.ext || 'mp4')}` : '');
         if (!resolvedUrl) {
           showToast('Este título não possui um link de reprodução válido.');
           return;
@@ -2951,15 +3091,22 @@ export function setMovieSelectorTarget(target) {
   movieSelectorTarget = target;
 }
 
-export function openPollMovieSelector() {
+async function ensureMoviesLoadedForModal() {
+  const existing = getCtx().allMovies;
+  if (Array.isArray(existing) && existing.length > 0) return existing;
+  if (typeof callbacks.ensureMoviesCatalog === 'function') {
+    const loaded = await callbacks.ensureMoviesCatalog();
+    if (Array.isArray(loaded) && loaded.length > 0) return loaded;
+  }
+  return await fetchMoviesCatalog();
+}
+
+export async function openPollMovieSelector() {
   movieSelectorTarget = 'poll';
   const titleEl = document.getElementById('movieSelectorTitle');
   if (titleEl) titleEl.textContent = 'Escolher Filme para a Enquete';
   document.getElementById('pollMovieSelectorModal')?.classList.remove('hidden');
 
-  const movies = getCtx().allMovies;
-  renderPollMovieSelectionList(movies);
-
   const searchInput = document.getElementById('pollMovieSearchInput');
   if (searchInput) {
     searchInput.value = '';
@@ -2973,17 +3120,24 @@ export function openPollMovieSelector() {
       renderPollMovieSelectionList(filtered);
     }, 180);
   }
+
+  let movies = getCtx().allMovies;
+  if (!movies || movies.length === 0) {
+    const list = document.getElementById('pollMovieListContainer');
+    if (list) {
+      list.innerHTML = '<div class="text-center py-8 text-xs text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Carregando catálogo...</div>';
+    }
+    movies = await ensureMoviesLoadedForModal();
+  }
+  renderPollMovieSelectionList(movies);
 }
 
-export function openCreateRoomMovieSelector() {
+export async function openCreateRoomMovieSelector() {
   movieSelectorTarget = 'create_room';
   const titleEl = document.getElementById('movieSelectorTitle');
   if (titleEl) titleEl.textContent = 'Escolher Filme Inicial da Sala';
   document.getElementById('pollMovieSelectorModal')?.classList.remove('hidden');
 
-  const movies = getCtx().allMovies;
-  renderPollMovieSelectionList(movies);
-
   const searchInput = document.getElementById('pollMovieSearchInput');
   if (searchInput) {
     searchInput.value = '';
@@ -2997,6 +3151,16 @@ export function openCreateRoomMovieSelector() {
       renderPollMovieSelectionList(filtered);
     }, 180);
   }
+
+  let movies = getCtx().allMovies;
+  if (!movies || movies.length === 0) {
+    const list = document.getElementById('pollMovieListContainer');
+    if (list) {
+      list.innerHTML = '<div class="text-center py-8 text-xs text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Carregando catálogo...</div>';
+    }
+    movies = await ensureMoviesLoadedForModal();
+  }
+  renderPollMovieSelectionList(movies);
 }
 
 export function closePollMovieSelector() {
@@ -3715,7 +3879,7 @@ function setupControlsAndChatDOM() {
   });
   document.getElementById('tvCastCopyLinkBtn')?.addEventListener('click', async () => {
     if (!tvPairCode) return;
-    const tvUrl = `${window.location.origin}/tv?code=${encodeURIComponent(tvPairCode)}`;
+    const tvUrl = `${window.location.origin}/tv.html?code=${encodeURIComponent(tvPairCode)}`;
     try {
       await navigator.clipboard.writeText(tvUrl);
       showToast('Link da TV copiado!');
@@ -3936,45 +4100,44 @@ function setupControlsAndChatDOM() {
           showToast('Áudio mutado!');
         }
       }
-    } else if (key === 'v') {
-      e.preventDefault();
-      window.voiceChat?.toggleMicrophone?.();
     }
   });
 
-  // Chat forms & inputs
+  // Chat composer containers, send buttons & textarea inputs (form-free for mobile autofill safety)
   const mainChatForm = document.getElementById('mainChatForm');
   const sideChatForm = document.getElementById('sideChatForm');
   const sendChatBtn = document.getElementById('sendChatBtn');
+  const sendSideChatBtn = document.getElementById('sendSideChatBtn');
   const chatInput = document.getElementById('chatInput');
   const sideChatInput = document.getElementById('sideChatInput');
 
-  if (mainChatForm) {
+  if (mainChatForm && mainChatForm.tagName === 'FORM') {
     mainChatForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      handleSendChatMessage();
+      handleSendChatMessage('main');
     });
   }
-  if (sideChatForm) {
+  if (sideChatForm && sideChatForm.tagName === 'FORM') {
     sideChatForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      handleSendChatMessage();
+      handleSendChatMessage('side');
     });
   }
-  if (sendChatBtn) sendChatBtn.addEventListener('click', handleSendChatMessage);
+  if (sendChatBtn) sendChatBtn.addEventListener('click', () => handleSendChatMessage('main'));
+  if (sendSideChatBtn) sendSideChatBtn.addEventListener('click', () => handleSendChatMessage('side'));
   if (chatInput) {
-    chatInput.addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') {
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        handleSendChatMessage();
+        handleSendChatMessage('main');
       }
     });
   }
   if (sideChatInput) {
-    sideChatInput.addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') {
+    sideChatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        handleSendChatMessage();
+        handleSendChatMessage('side');
       }
     });
   }
@@ -4098,9 +4261,19 @@ function setupControlsAndChatDOM() {
   const catalogScrollContainer = document.getElementById('catalogScrollContainer');
 
   if (selectMediaBtn) {
-    selectMediaBtn.addEventListener('click', () => {
+    selectMediaBtn.addEventListener('click', async () => {
       if (catalogModal) catalogModal.classList.remove('hidden');
-      renderCatalog(getCtx().allMovies);
+      if (seriesEpisodesContainer) seriesEpisodesContainer.classList.add('hidden');
+      if (catalogGrid) catalogGrid.classList.remove('hidden');
+      let movies = getCtx().allMovies;
+      if (!movies || movies.length === 0) {
+        if (catalogGrid) {
+          catalogGrid.innerHTML =
+            '<div class="col-span-full py-12 text-center text-gray-400 text-xs"><i class="fas fa-spinner fa-spin mr-2"></i>Carregando catálogo...</div>';
+        }
+        movies = await ensureMoviesLoadedForModal();
+      }
+      renderCatalog(movies);
     });
   }
   if (closeCatalogBtn) {
@@ -4555,7 +4728,7 @@ async function triggerNativeBrowserCast() {
   }
   if (typeof window.PresentationRequest === 'function' && tvPairCode) {
     try {
-      const req = new window.PresentationRequest([`${window.location.origin}/tv?code=${encodeURIComponent(tvPairCode)}`]);
+      const req = new window.PresentationRequest([`${window.location.origin}/tv.html?code=${encodeURIComponent(tvPairCode)}`]);
       await req.start();
       return;
     } catch (_) {}
@@ -4608,10 +4781,10 @@ export async function openTvCastModal() {
 
     tvPairCode = json.pairCode;
     tvConnectedCount = Number(json.tvConnected) || 0;
-    const tvUrl = `${window.location.origin}/tv?code=${encodeURIComponent(tvPairCode)}`;
+    const tvUrl = `${window.location.origin}/tv.html?code=${encodeURIComponent(tvPairCode)}`;
 
     if (codeDisplay) codeDisplay.textContent = tvPairCode;
-    if (linkDisplay) linkDisplay.textContent = `${window.location.host}/tv`;
+    if (linkDisplay) linkDisplay.textContent = `${window.location.host}/tv.html`;
     if (openTvBtn) openTvBtn.href = tvUrl;
     if (qrCanvas) {
       await QRCode.toCanvas(qrCanvas, tvUrl, {

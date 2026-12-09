@@ -1,18 +1,14 @@
 import { supabase } from './supabaseClient.js';
 
 const AD_CHECKPOINTS_SEC = [600, 2400]; // 10 minutes and 40 minutes
-const IPTV_AD_VIDEO_URL =
-    'https://res.cloudinary.com/dsp0wwibk/video/upload/v1796552117/pk_filmes_comercial_fnfzsm.mp4';
 const ACADEMY_AD_VIDEO_URL =
     'https://res.cloudinary.com/dsp0wwibk/video/upload/v1796640712/pkacademy-trailer-filme3-final_gsp1cb.mp4';
 const PRE_AD_LEAD_MS = 5000; // 5 seconds silent wait after crossing checkpoint
 const PRE_AD_COUNTDOWN_SEC = 5; // 5 seconds visible top-left countdown
 const AD_DURATION_SEC = 34; // 34 seconds PK Academy video spot
-const AD_SKIP_AFTER_SEC = 15; // Show skip button at 15 seconds of Ad 2
-const IPTV_AD_STALL_TIMEOUT_MS = 12000; // Fallback to Ad 2 if video ad stalls before playing
-const IPTV_AD_MAX_TIMEOUT_MS = 120000; // Hard safety cap for video ad step
-const ACADEMY_AD_STALL_TIMEOUT_MS = 12000; // Fallback to resume movie if Ad 2 video stalls
-const ACADEMY_AD_MAX_TIMEOUT_MS = 120000; // Hard safety cap for Ad 2 video step
+const AD_SKIP_AFTER_SEC = 15; // Show skip button at 15 seconds of ad
+const ACADEMY_AD_STALL_TIMEOUT_MS = 12000; // Fallback to resume movie if ad video stalls
+const ACADEMY_AD_MAX_TIMEOUT_MS = 120000; // Hard safety cap for ad video step
 const RING_CIRCUMFERENCE = 2 * Math.PI * 11; // ~69.115 for r="11"
 
 const TMDB_READ_TOKEN =
@@ -21,7 +17,7 @@ const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_STILL_BASE = 'https://image.tmdb.org/t/p/w300';
 
 let adPlaying = false;
-let adStep = null; // 'iptv' | 'academy' | null
+let adStep = null; // 'academy' | null
 let shownCheckpoints = new Set();
 let pendingCheckpointSec = null;
 let adLeadPending = false;
@@ -30,11 +26,6 @@ let preCountdownActive = false;
 let preCountdownStartedAtMs = 0;
 let preCountdownRafId = null;
 let preCountdownIntervalId = null;
-
-let iptvAdRafId = null;
-let iptvAdStallTimer = null;
-let iptvAdMaxTimer = null;
-let iptvAdCleanupFns = [];
 
 let academyAdRafId = null;
 let academyAdStallTimer = null;
@@ -119,10 +110,6 @@ function getNativeVideoEl() {
     return document.getElementById('nativeVideo');
 }
 
-function getIptvAdVideoEl() {
-    return document.getElementById('pkIptvAdVideo');
-}
-
 function getAcademyAdVideoEl() {
     return document.getElementById('pkAcademyAdVideo');
 }
@@ -185,17 +172,6 @@ function hasRemainingCheckpoints() {
     return shownCheckpoints.size < AD_CHECKPOINTS_SEC.length;
 }
 
-function preloadIptvAdVideo() {
-    const adVid = getIptvAdVideoEl();
-    if (!adVid) return;
-    if (adVid.getAttribute('src') !== IPTV_AD_VIDEO_URL) {
-        adVid.src = IPTV_AD_VIDEO_URL;
-        try {
-            adVid.load();
-        } catch (_) {}
-    }
-}
-
 function preloadAcademyAdVideo() {
     const adVid = getAcademyAdVideoEl();
     if (!adVid) return;
@@ -205,40 +181,6 @@ function preloadAcademyAdVideo() {
             adVid.load();
         } catch (_) {}
     }
-}
-
-function cleanupIptvAdVideo() {
-    if (iptvAdRafId) {
-        cancelAnimationFrame(iptvAdRafId);
-        iptvAdRafId = null;
-    }
-    if (iptvAdStallTimer) {
-        clearTimeout(iptvAdStallTimer);
-        iptvAdStallTimer = null;
-    }
-    if (iptvAdMaxTimer) {
-        clearTimeout(iptvAdMaxTimer);
-        iptvAdMaxTimer = null;
-    }
-    while (iptvAdCleanupFns.length > 0) {
-        const fn = iptvAdCleanupFns.pop();
-        try {
-            fn();
-        } catch (_) {}
-    }
-    const adVid = getIptvAdVideoEl();
-    if (adVid) {
-        try {
-            adVid.pause();
-        } catch (_) {}
-        try {
-            adVid.currentTime = 0;
-        } catch (_) {}
-    }
-    const unmuteBtn = document.getElementById('pkIptvAdUnmuteBtn');
-    if (unmuteBtn) unmuteBtn.style.display = 'none';
-    const iptvOverlay = document.getElementById('pkIptvVideoAdOverlay');
-    if (iptvOverlay) iptvOverlay.style.display = 'none';
 }
 
 function cleanupAcademyAdVideo() {
@@ -304,7 +246,6 @@ function stopAdTimers() {
 
 function resetAdState({ isLive = false } = {}) {
     clearPendingDelay();
-    cleanupIptvAdVideo();
     cleanupAcademyAdVideo();
     stopAdTimers();
     adPlaying = false;
@@ -316,9 +257,7 @@ function resetAdState({ isLive = false } = {}) {
     iframeWatchSec = 0;
     currentAdScene = 0;
 
-    document.body.classList.remove('ad-playing', 'ad-step-iptv', 'ad-step-academy');
-    const iptvOverlay = document.getElementById('pkIptvVideoAdOverlay');
-    if (iptvOverlay) iptvOverlay.style.display = 'none';
+    document.body.classList.remove('ad-playing', 'ad-step-academy');
     const adOverlay = document.getElementById('playerAdOverlay');
     if (adOverlay) {
         adOverlay.style.display = 'none';
@@ -341,7 +280,6 @@ function startPreCountdownNotice() {
 
     preCountdownActive = true;
     document.body.classList.add('ad-countdown-active');
-    preloadIptvAdVideo();
     preloadAcademyAdVideo();
 
     const notice = document.getElementById('pkAdPreNotice');
@@ -462,7 +400,6 @@ function restartAdVisualAnimations(adOverlay) {
 function startAdBreak(checkpointSec = AD_CHECKPOINTS_SEC[0]) {
     if (adPlaying || detectLiveFromUrlOrDom()) return;
     clearPendingDelay();
-    cleanupIptvAdVideo();
     cleanupAcademyAdVideo();
     stopAdTimers();
     setEpisodesGalleryOpen(false);
@@ -502,140 +439,12 @@ function startAdBreak(checkpointSec = AD_CHECKPOINTS_SEC[0]) {
     const timelineContainer = document.getElementById('timelineContainer');
     if (timelineContainer) timelineContainer.style.display = 'flex';
 
-    // YouTube-style sequence: Anúncio 1 (PK IPTV video) -> Anúncio 2 (PK Academy)
-    startIptvVideoAdStep();
-}
-
-function startIptvVideoAdStep() {
-    if (!adPlaying) return;
-    const adVid = getIptvAdVideoEl();
-    const iptvOverlay = document.getElementById('pkIptvVideoAdOverlay');
-    if (!adVid || !iptvOverlay) {
-        startAcademyAdStep();
-        return;
-    }
-
-    adStep = 'iptv';
-    document.body.classList.add('ad-step-iptv');
-    document.body.classList.remove('ad-step-academy');
-    preloadAcademyAdVideo();
-
-    const adOverlay = document.getElementById('playerAdOverlay');
-    if (adOverlay) adOverlay.style.display = 'none';
-    iptvOverlay.style.display = 'flex';
-
-    const timelineProgress = document.getElementById('timelineProgress');
-    const timeDisplay = document.getElementById('timeDisplay');
-    const countdownEl = document.getElementById('pkIptvAdCountdownText');
-    const unmuteBtn = document.getElementById('pkIptvAdUnmuteBtn');
-
-    if (timelineProgress) timelineProgress.style.width = '0%';
-    if (timeDisplay) timeDisplay.textContent = '00:00 / 00:00';
-    if (countdownEl) countdownEl.innerHTML = 'Próximo anúncio em <strong>--s</strong>';
-    if (unmuteBtn) unmuteBtn.style.display = 'none';
-
-    let transitioned = false;
-    const goNextAd = () => {
-        if (transitioned || !adPlaying || adStep !== 'iptv') return;
-        transitioned = true;
-        cleanupIptvAdVideo();
-        startAcademyAdStep();
-    };
-
-    const syncIptvProgress = () => {
-        if (!adPlaying || adStep !== 'iptv' || transitioned) return;
-        const dur = Number.isFinite(adVid.duration) && adVid.duration > 0 ? adVid.duration : 0;
-        const cur = Number(adVid.currentTime || 0);
-        const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
-
-        if (timelineProgress) {
-            timelineProgress.style.width = `${pct.toFixed(2)}%`;
-        }
-        if (timeDisplay) {
-            timeDisplay.textContent = dur > 0
-                ? `${formatAdTime(cur)} / ${formatAdTime(dur)}`
-                : `${formatAdTime(cur)} / --:--`;
-        }
-        if (countdownEl) {
-            if (dur > 0) {
-                const rem = Math.max(0, Math.ceil(dur - cur));
-                countdownEl.innerHTML = `Próximo anúncio em <strong>${rem}s</strong>`;
-            } else {
-                countdownEl.innerHTML = 'Anúncio <strong>1 de 2</strong>';
-            }
-        }
-    };
-
-    const onEnded = () => goNextAd();
-    const onError = () => goNextAd();
-    const onTimeUpdate = () => {
-        syncIptvProgress();
-        if (adVid.currentTime > 0.25 && iptvAdStallTimer) {
-            clearTimeout(iptvAdStallTimer);
-            iptvAdStallTimer = null;
-        }
-    };
-    const onLoadedMeta = () => syncIptvProgress();
-
-    adVid.addEventListener('ended', onEnded);
-    adVid.addEventListener('error', onError);
-    adVid.addEventListener('timeupdate', onTimeUpdate);
-    adVid.addEventListener('loadedmetadata', onLoadedMeta);
-    iptvAdCleanupFns.push(() => {
-        adVid.removeEventListener('ended', onEnded);
-        adVid.removeEventListener('error', onError);
-        adVid.removeEventListener('timeupdate', onTimeUpdate);
-        adVid.removeEventListener('loadedmetadata', onLoadedMeta);
-    });
-
-    const tickProgress = () => {
-        if (!adPlaying || adStep !== 'iptv' || transitioned) return;
-        syncIptvProgress();
-        iptvAdRafId = requestAnimationFrame(tickProgress);
-    };
-    tickProgress();
-
-    iptvAdStallTimer = setTimeout(() => {
-        if (!transitioned && adPlaying && adStep === 'iptv' && adVid.currentTime < 0.2) {
-            goNextAd();
-        }
-    }, IPTV_AD_STALL_TIMEOUT_MS);
-
-    iptvAdMaxTimer = setTimeout(() => {
-        goNextAd();
-    }, IPTV_AD_MAX_TIMEOUT_MS);
-
-    if (adVid.getAttribute('src') !== IPTV_AD_VIDEO_URL) {
-        adVid.src = IPTV_AD_VIDEO_URL;
-        try {
-            adVid.load();
-        } catch (_) {}
-    } else {
-        try {
-            adVid.currentTime = 0;
-        } catch (_) {}
-    }
-
-    const mainVideo = getNativeVideoEl();
-    adVid.volume = mainVideo && Number.isFinite(mainVideo.volume) ? mainVideo.volume : 1;
-    adVid.muted = Boolean(mainVideo && mainVideo.muted);
-
-    const playPromise = adVid.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-            if (transitioned || !adPlaying || adStep !== 'iptv') return;
-            adVid.muted = true;
-            if (unmuteBtn) unmuteBtn.style.display = 'inline-flex';
-            adVid.play().catch(() => {
-                goNextAd();
-            });
-        });
-    }
+    // Single commercial spot: PK Academy
+    startAcademyAdStep();
 }
 
 function startAcademyAdStep() {
     if (!adPlaying) return;
-    cleanupIptvAdVideo();
     cleanupAcademyAdVideo();
     stopAdTimers();
 
@@ -648,7 +457,6 @@ function startAcademyAdStep() {
 
     adStep = 'academy';
     academyAdCanSkip = false;
-    document.body.classList.remove('ad-step-iptv');
     document.body.classList.add('ad-step-academy');
 
     adOverlay.style.display = 'flex';
@@ -773,7 +581,6 @@ function startAcademyAdStep() {
 }
 
 function finishAdBreak() {
-    cleanupIptvAdVideo();
     cleanupAcademyAdVideo();
     stopAdTimers();
     if (!adPlaying) return;
@@ -781,10 +588,8 @@ function finishAdBreak() {
     adPlaying = false;
     adStep = null;
     window.__pkAdPlaying = false;
-    document.body.classList.remove('ad-playing', 'ad-step-iptv', 'ad-step-academy');
+    document.body.classList.remove('ad-playing', 'ad-step-academy');
 
-    const iptvOverlay = document.getElementById('pkIptvVideoAdOverlay');
-    if (iptvOverlay) iptvOverlay.style.display = 'none';
     const adOverlay = document.getElementById('playerAdOverlay');
     if (adOverlay) adOverlay.style.display = 'none';
 
@@ -1038,7 +843,10 @@ function renderEpisodesGallerySeason(seasonNum) {
             try {
                 localStorage.setItem('playingNow', JSON.stringify(ep));
             } catch (_) {}
-            window.location.href = `player.html?id=${encodeURIComponent(ep.id)}`;
+            const epQuery = ep.episode_id
+                ? `&muvi_id=${encodeURIComponent(ep.episode_id)}&type=series&tmdb_id=${encodeURIComponent(ep.tmdb_id || activeSeriesBaseId)}&series_id=${encodeURIComponent(ep.series_id || '')}&s=${encodeURIComponent(ep.season_num || activeGallerySeason)}&e=${encodeURIComponent(epNum)}`
+                : '';
+            window.location.href = `player.html?id=${encodeURIComponent(ep.id)}${epQuery}`;
         });
 
         listEl.appendChild(row);
@@ -1072,13 +880,34 @@ function renderEpisodesGallerySeason(seasonNum) {
     }
 }
 
+async function fetchMuviSeriesEpisodesForGallery(baseId, seriesId) {
+    try {
+        const qs = new URLSearchParams();
+        if (baseId) qs.set('tmdb_id', baseId);
+        if (seriesId) qs.set('series_id', seriesId);
+        const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const seasons = Array.isArray(data?.seasons) ? data.seasons : [];
+        const flat = [];
+        seasons.forEach((sec) => {
+            if (Array.isArray(sec?.episodes)) {
+                sec.episodes.forEach((ep) => flat.push(ep));
+            }
+        });
+        return flat;
+    } catch (_) {
+        return [];
+    }
+}
+
 function updateEpisodesGalleryForMedia(opts = {}) {
     const wrap = document.getElementById('episodesGalleryWrap');
     if (!wrap) return;
 
     const mediaId = String(opts.id || opts.movie?.id || '');
     const isLive = Boolean(opts.isLive) || mediaId.startsWith('live_');
-    const isSerie = !isLive && mediaId.includes('_S');
+    const isSerie = !isLive && (Boolean(opts.movie?.isSerie) || Boolean(opts.movie?.episode_id) || mediaId.includes('_S'));
 
     if (!isSerie) {
         activeSeriesBaseId = '';
@@ -1089,40 +918,61 @@ function updateEpisodesGalleryForMedia(opts = {}) {
         return;
     }
 
-    const baseId = mediaId.split('_')[0];
+    const baseId = String(opts.movie?.tmdb_id || mediaId.split('_')[0] || '');
+    const preloadedSeriesEps = Array.isArray(window.__pkSeriesEpisodes)
+        ? window.__pkSeriesEpisodes.filter((m) => m && (String(m.tmdb_id || '') === baseId || String(m.id || '').startsWith(`${baseId}_S`)))
+        : [];
     const catalog = getCatalogMovies(opts);
-    const episodes = catalog.filter((m) => m && String(m.id || '').startsWith(`${baseId}_`));
+    let episodes = preloadedSeriesEps.length > 0
+        ? preloadedSeriesEps
+        : catalog.filter((m) => m && String(m.id || '').startsWith(`${baseId}_S`) && /_S\d+E\d+/i.test(String(m.id)));
 
-    if (episodes.length === 0) {
-        wrap.style.display = 'none';
+    const applyEpisodesToGallery = (epList) => {
+        if (!Array.isArray(epList) || epList.length === 0) {
+            wrap.style.display = 'none';
+            return;
+        }
+        const seasonsMap = {};
+        epList.forEach((ep) => {
+            const m = String(ep.id || '').match(/_S(\d+)E/);
+            const sNum = Number(ep.season_num) || (m ? parseInt(m[1], 10) : 1);
+            if (!seasonsMap[sNum]) seasonsMap[sNum] = [];
+            seasonsMap[sNum].push(ep);
+        });
+
+        const sMatch = mediaId.match(/_S(\d+)E/);
+        const currentSeason = Number(opts.season) || Number(opts.movie?.season_num) || (sMatch ? parseInt(sMatch[1], 10) : 1);
+
+        activeSeriesBaseId = baseId;
+        activeEpisodeId = mediaId;
+        activeSeasonsMap = seasonsMap;
+
+        const cachedSeries = tmdbSeriesCache.get(baseId);
+        const domTitle = String(document.getElementById('playerTitle')?.getAttribute('title') || document.getElementById('playerTitle')?.textContent || '').trim();
+        const candidateTitles = [cachedSeries?.name, opts.movie?.series_name, opts.movie?.nome, domTitle];
+        const rawName = candidateTitles.find((t) => {
+            const s = String(t || '').trim();
+            return s && !/^carregando(?:\s*\.{0,3})?$/i.test(s);
+        }) || 'Série';
+        activeSeriesTitle = String(rawName).replace(/\s*[·•\-–—]?\s*(T\d+\s*:?\s*E\d+|S\d+E\d+).*$/i, '').trim() || rawName;
+
+        wrap.style.display = 'inline-flex';
+        renderEpisodesGallerySeason(currentSeason);
+    };
+
+    if (episodes.length > 0) {
+        applyEpisodesToGallery(episodes);
         return;
     }
 
-    const seasonsMap = {};
-    episodes.forEach((ep) => {
-        const m = String(ep.id || '').match(/_S(\d+)E/);
-        const sNum = m ? parseInt(m[1], 10) : 1;
-        if (!seasonsMap[sNum]) seasonsMap[sNum] = [];
-        seasonsMap[sNum].push(ep);
+    wrap.style.display = 'none';
+    const seriesId = String(opts.movie?.series_id || (!opts.movie?.episode_id ? opts.movie?.muvi_id : '') || '');
+    fetchMuviSeriesEpisodesForGallery(baseId, seriesId).then((fetchedEps) => {
+        if (fetchedEps.length > 0) {
+            window.__pkSeriesEpisodes = fetchedEps;
+            applyEpisodesToGallery(fetchedEps);
+        }
     });
-
-    const sMatch = mediaId.match(/_S(\d+)E/);
-    const currentSeason = Number(opts.season) || (sMatch ? parseInt(sMatch[1], 10) : 1);
-
-    activeSeriesBaseId = baseId;
-    activeEpisodeId = mediaId;
-    activeSeasonsMap = seasonsMap;
-
-    const cachedSeries = tmdbSeriesCache.get(baseId);
-    const rawName =
-        cachedSeries?.name ||
-        opts.movie?.nome ||
-        document.getElementById('playerTitle')?.textContent ||
-        'Série';
-    activeSeriesTitle = String(rawName).replace(/\s*[-–—]?\s*(T\d+\s*:?\s*E\d+|S\d+E\d+).*$/i, '').trim() || rawName;
-
-    wrap.style.display = 'inline-flex';
-    renderEpisodesGallerySeason(currentSeason);
 }
 
 function bindEpisodesGalleryEvents() {
@@ -1213,34 +1063,11 @@ function bindOverlayAndInputGuards() {
         });
     }
 
-    const iptvOverlay = document.getElementById('pkIptvVideoAdOverlay');
-    if (iptvOverlay && iptvOverlay.dataset.pkBound !== '1') {
-        iptvOverlay.dataset.pkBound = '1';
-        iptvOverlay.addEventListener('click', (e) => {
-            e.stopPropagation();
-        });
-    }
-
     const academyOverlay = document.getElementById('playerAdOverlay');
     if (academyOverlay && academyOverlay.dataset.pkBound !== '1') {
         academyOverlay.dataset.pkBound = '1';
         academyOverlay.addEventListener('click', (e) => {
             e.stopPropagation();
-        });
-    }
-
-    const iptvUnmuteBtn = document.getElementById('pkIptvAdUnmuteBtn');
-    if (iptvUnmuteBtn && iptvUnmuteBtn.dataset.pkBound !== '1') {
-        iptvUnmuteBtn.dataset.pkBound = '1';
-        iptvUnmuteBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const adVid = getIptvAdVideoEl();
-            if (adVid) {
-                adVid.muted = false;
-                if (adVid.volume === 0) adVid.volume = 1;
-                adVid.play().catch(() => {});
-            }
-            iptvUnmuteBtn.style.display = 'none';
         });
     }
 
@@ -1265,7 +1092,7 @@ function bindOverlayAndInputGuards() {
         if (
             target &&
             target.closest &&
-            target.closest('#adLearnBtn, #adSkipBtn, #pkIptvAdUnmuteBtn, #pkAcademyAdUnmuteBtn')
+            target.closest('#adLearnBtn, #adSkipBtn, #pkAcademyAdUnmuteBtn')
         ) {
             return;
         }
@@ -1305,7 +1132,6 @@ function bindOverlayAndInputGuards() {
                 active &&
                 (active.id === 'adLearnBtn' ||
                     active.id === 'adSkipBtn' ||
-                    active.id === 'pkIptvAdUnmuteBtn' ||
                     active.id === 'pkAcademyAdUnmuteBtn')
             ) {
                 return;

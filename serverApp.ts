@@ -15,9 +15,23 @@ import {
   getSharedMediaStore,
   handleIssueMediaTokenFetch
 } from "./media/nodeMediaGateway.ts";
+import {
+  buildVodGateSetCookieHeader,
+  extractClientIp,
+  getMediaSigningSecret,
+  parseCookiesFromHeader,
+  signVodGateToken,
+  SlidingWindowRateLimiter,
+  validateMediaRequestOrigin,
+  verifyMediaToken,
+  verifyVodGateToken,
+  VOD_GATE_COOKIE_NAME
+} from "./media/mediaSecurity.ts";
+import { buildSignedMediaUrl } from "./media/sharedMediaCache.ts";
 import { runMediaCacheGc } from "./media/r2RestStore.ts";
 import type { VideoProxyTransport } from "./streamVideoProxy.ts";
 import { createLocalMemoryTvCastStore, type TvCastStore } from "./src/tvCastStore.ts";
+import { MuviService } from "./muviService.ts";
 
 export interface ApiAppOptions {
   tvCastStore?: TvCastStore;
@@ -64,13 +78,70 @@ export function createApiApp(options: ApiAppOptions = {}): express.Express {
     const val = options.getEnv?.(key) ?? (typeof process !== "undefined" ? process.env?.[key] : undefined);
     return String(val || "").trim();
   };
+  const muviService = new MuviService(readEnv);
 
   app.use(express.json({ limit: "1mb" }));
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    delete req.headers["x-pk-verified-uid"];
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    if (req.path.startsWith("/api/") || req.path.startsWith("/play/")) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    }
     next();
   });
+
+  const previewRateLimiter = new SlidingWindowRateLimiter({ maxPerWindow: 40, windowMs: 60_000 });
+  const catalogRateLimiter = new SlidingWindowRateLimiter({ maxPerWindow: 90, windowMs: 60_000 });
+  const metaRateLimiter = new SlidingWindowRateLimiter({ maxPerWindow: 180, windowMs: 60_000 });
+  const playRateLimiter = new SlidingWindowRateLimiter({ maxPerWindow: 35, windowMs: 60_000 });
+
+  const toFetchHeaders = (req: express.Request): Headers => {
+    const h = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (v !== undefined) {
+        try {
+          h.set(k, Array.isArray(v) ? v.join(", ") : String(v));
+        } catch {}
+      }
+    }
+    return h;
+  };
+
+  const buildExternalReqUrl = (req: express.Request): string => {
+    const rawProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+    const proto = req.secure || rawProto === "https" ? "https" : "http";
+    const rawHost = String(req.headers["x-forwarded-host"] || req.headers.host || "localhost")
+      .split(",")[0]
+      .trim();
+    const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "localhost";
+    const reqPath = req.originalUrl || req.url || "/";
+    return `${proto}://${safeHost}${reqPath.startsWith("/") ? reqPath : `/${reqPath}`}`;
+  };
+
+  const checkRequestOrigin = (req: express.Request) =>
+    validateMediaRequestOrigin(buildExternalReqUrl(req), toFetchHeaders(req));
+
+  const issueVodGateCookie = async (req: express.Request, res: express.Response, uid: string) => {
+    try {
+      const secret = getMediaSigningSecret();
+      const gate = await signVodGateToken(secret, uid, 14400);
+      const rawProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+      const isHttps = Boolean(req.secure || rawProto === "https");
+      res.append("Set-Cookie", buildVodGateSetCookieHeader(gate.token, 14400, isHttps));
+    } catch {}
+  };
+
+  const hasValidVodGateCookie = async (req: express.Request): Promise<{ uid: string; exp: number } | null> => {
+    try {
+      const cookies = parseCookiesFromHeader(String(req.headers.cookie || ""));
+      const rawGate = cookies[VOD_GATE_COOKIE_NAME] || "";
+      if (!rawGate) return null;
+      return await verifyVodGateToken(getMediaSigningSecret(), rawGate);
+    } catch {
+      return null;
+    }
+  };
 
   const getSupabasePublicConfig = () => {
     const supabaseUrl =
@@ -198,67 +269,139 @@ ${ldJson}
   });
 
   app.get("/api/health", (_req, res) => {
-    res.json({ status: "ok", timestamp: new Date().toISOString() });
+    res.json({
+      status: "ok",
+      timestamp: new Date().toISOString(),
+      catalog: muviService.getStatus()
+    });
   });
 
-  // Video Streaming Proxy (Express/Node path; shared cache + coalescing with legacy fallback)
+  // Video Streaming Proxy (Express/Node path; protected against hotlinking/cross-site scraping)
   app.options("/api/stream-video", (req, res) => {
+    const originCheck = checkRequestOrigin(req);
+    if (!originCheck.ok) {
+      return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+    }
     void handleStreamVideoRequest(req, res, options.mediaTransport);
   });
-  app.head("/api/stream-video", (req, res) => {
+  app.head("/api/stream-video", async (req, res) => {
+    const originCheck = checkRequestOrigin(req);
+    if (!originCheck.ok) {
+      return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+    }
+    const authHeader = String(req.headers.authorization || "");
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    let authorized = Boolean(await hasValidVodGateCookie(req));
+    if (!authorized && bearer) {
+      try {
+        const { supabaseUrl, anonKey } = getSupabasePublicConfig();
+        const c = createClient(supabaseUrl, anonKey, {
+          global: { headers: { Authorization: `Bearer ${bearer}` } },
+          auth: { persistSession: false, autoRefreshToken: false }
+        });
+        const { user } = await verifySupabaseAccessTokenCached(c, bearer);
+        if (user?.id) authorized = true;
+      } catch {}
+    }
+    if (!authorized) {
+      return res.status(401).json({ error: "Autenticação obrigatória para streaming." });
+    }
     void handleStreamVideoRequest(req, res, options.mediaTransport);
   });
-  app.get("/api/stream-video", (req, res) => {
+  app.get("/api/stream-video", async (req, res) => {
+    const originCheck = checkRequestOrigin(req);
+    if (!originCheck.ok) {
+      return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+    }
+    const authHeader = String(req.headers.authorization || "");
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    let authorized = Boolean(await hasValidVodGateCookie(req));
+    if (!authorized && bearer) {
+      try {
+        const { supabaseUrl, anonKey } = getSupabasePublicConfig();
+        const c = createClient(supabaseUrl, anonKey, {
+          global: { headers: { Authorization: `Bearer ${bearer}` } },
+          auth: { persistSession: false, autoRefreshToken: false }
+        });
+        const { user } = await verifySupabaseAccessTokenCached(c, bearer);
+        if (user?.id) authorized = true;
+      } catch {}
+    }
+    if (!authorized) {
+      return res.status(401).json({ error: "Autenticação obrigatória para streaming." });
+    }
     void handleStreamVideoRequest(req, res, options.mediaTransport);
   });
 
   // Signed Shared-Cache Media Endpoint (/api/media/stream)
+  const attachVerifiedUidIfPresent = async (req: express.Request) => {
+    const authHeader = String(req.headers.authorization || "");
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!bearer) return;
+    try {
+      const { supabaseUrl, anonKey } = getSupabasePublicConfig();
+      const c = createClient(supabaseUrl, anonKey, {
+        global: { headers: { Authorization: `Bearer ${bearer}` } },
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+      const { user } = await verifySupabaseAccessTokenCached(c, bearer);
+      if (user?.id) {
+        req.headers["x-pk-verified-uid"] = user.id;
+      }
+    } catch {}
+  };
+
   app.options("/api/media/stream", (req, res) => {
     void handleSignedMediaStreamNodeRequest(req, res, options.mediaTransport);
   });
-  app.head("/api/media/stream", (req, res) => {
+  app.head("/api/media/stream", async (req, res) => {
+    await attachVerifiedUidIfPresent(req);
     void handleSignedMediaStreamNodeRequest(req, res, options.mediaTransport);
   });
-  app.get("/api/media/stream", (req, res) => {
+  app.get("/api/media/stream", async (req, res) => {
+    await attachVerifiedUidIfPresent(req);
     void handleSignedMediaStreamNodeRequest(req, res, options.mediaTransport);
+  });
+
+  app.all("/api/media/session", async (req, res) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+      }
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      await issueVodGateCookie(req, res, auth.user.id);
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.json({ ok: true, uid: auth.user.id });
+    } catch {
+      return res.status(500).json({ error: "Falha ao iniciar sessão de mídia." });
+    }
   });
 
   // Signed Media URL Token Issuer (/api/media-token)
   app.all("/api/media-token", async (req, res) => {
     try {
-      const headers = new Headers();
-      for (const [k, v] of Object.entries(req.headers)) {
-        if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : String(v));
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
       }
-      let verifiedUid = "";
-      const authHeader = String(req.headers.authorization || "");
-      const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-      if (bearer) {
-        try {
-          const { supabaseUrl, anonKey } = getSupabasePublicConfig();
-          const c = createClient(supabaseUrl, anonKey, {
-            global: { headers: { Authorization: `Bearer ${bearer}` } },
-            auth: { persistSession: false, autoRefreshToken: false }
-          });
-          const { user } = await verifySupabaseAccessTokenCached(c, bearer);
-          if (user?.id) verifiedUid = user.id;
-        } catch {}
-      }
-      if (readEnv("MEDIA_REQUIRE_AUTH") === "1" && !verifiedUid) {
-        return res.status(401).json({ error: "Autenticação obrigatória para gerar token de mídia." });
-      }
-      const reqPath = req.originalUrl || req.url || "/api/media-token";
-      const webReq = new Request(`http://localhost${reqPath.startsWith("/") ? reqPath : `/${reqPath}`}`, {
+      const headers = toFetchHeaders(req);
+      const externalUrl = buildExternalReqUrl(req);
+      const webReq = new Request(externalUrl, {
         method: req.method,
         headers,
         ...(req.method === "POST" ? { body: JSON.stringify(req.body || {}) } : {})
       });
       const webRes = await handleIssueMediaTokenFetch(webReq, {
-        uid: verifiedUid || undefined,
+        uid: auth.user.id,
         dnsLookup: options.mediaTransport?.dnsLookup || nodeDnsLookup
       });
       res.status(webRes.status);
       webRes.headers.forEach((v, k) => res.setHeader(k, v));
+      await issueVodGateCookie(req, res, auth.user.id);
       const text = await webRes.text();
       return res.send(text);
     } catch {
@@ -344,21 +487,50 @@ ${ldJson}
     let profile = cachedProf && cachedProf.expiresAt > now ? cachedProf.profile : null;
 
     if (!profile) {
-      const { data: fetchedProfile } = await callerClient
+      let { data: fetchedProfile, error: profileErr } = await callerClient
         .from("profiles")
         .select("id, display_name, banned, movies_count, level")
         .eq("id", user.id)
         .maybeSingle();
-      profile = fetchedProfile || null;
-      if (profile) {
-        if (verifiedUserProfileCache.size >= TOKEN_VERIFY_CACHE_MAX) {
-          verifiedUserProfileCache.clear();
+
+      if (profileErr || !fetchedProfile) {
+        const svcClient = getServiceRoleClient();
+        if (svcClient) {
+          const svcRes = await svcClient
+            .from("profiles")
+            .select("id, display_name, banned, movies_count, level")
+            .eq("id", user.id)
+            .maybeSingle();
+          if (!svcRes.error) {
+            fetchedProfile = svcRes.data;
+            profileErr = null;
+          }
         }
-        verifiedUserProfileCache.set(user.id, { profile, expiresAt: now + TOKEN_VERIFY_CACHE_TTL_MS });
       }
+
+      if (profileErr) {
+        return { errorStatus: 503, error: "Falha ao validar perfil do usuário." } as const;
+      }
+
+      if (fetchedProfile?.banned) {
+        return { errorStatus: 403, error: "Usuário não autorizado." } as const;
+      }
+
+      profile = fetchedProfile || {
+        id: user.id,
+        display_name: user.email?.split("@")[0] || "Usuário PK",
+        banned: false,
+        movies_count: 0,
+        level: 1
+      };
+
+      if (verifiedUserProfileCache.size >= TOKEN_VERIFY_CACHE_MAX) {
+        verifiedUserProfileCache.clear();
+      }
+      verifiedUserProfileCache.set(user.id, { profile, expiresAt: now + TOKEN_VERIFY_CACHE_TTL_MS });
     }
 
-    if (!profile || profile.banned) {
+    if (profile.banned) {
       return { errorStatus: 403, error: "Usuário não autorizado." } as const;
     }
     return { user, profile, callerClient } as const;
@@ -552,11 +724,108 @@ ${ldJson}
     return out;
   };
 
-  const sanitizeTvMediaState = (raw: unknown): any => {
+  const sealTvMediaUrl = async (rawUrl: string, ownerUserId: string, roomCode: string): Promise<string> => {
+    const clean = String(rawUrl || "").trim();
+    if (!clean) return "";
+    const secret = getMediaSigningSecret();
+    const safeRoom = String(roomCode || "TV").slice(0, 64);
+
+    // 1. RedeMuvi on-demand play URL -> resolve & seal with watchparty scope
+    const playMatch = clean.match(/^\/(?:api\/)?play\/(movie|filme|series|serie)\/(\d{1,12})(?:\.(mp4|mkv|m3u8|ts))?(?:\?([^#]*))?/i);
+    if (playMatch) {
+      try {
+        const type = playMatch[1].toLowerCase().startsWith("seri") ? "series" : "movie";
+        const id = playMatch[2];
+        const qs = new URLSearchParams(playMatch[4] || "");
+        const ext = String(qs.get("ext") || playMatch[3] || "mp4").toLowerCase();
+        const resolved = await muviService.resolvePlayLink({ type, id, ext });
+        const issued = await buildSignedMediaUrl({
+          basePathOrOrigin: "",
+          secret,
+          sourceUrl: resolved.url,
+          scope: "watchparty",
+          rid: safeRoom,
+          ttlSeconds: 14400
+        });
+        return issued.url;
+      } catch {
+        return "";
+      }
+    }
+
+    // 2. Existing user-scoped /api/media/stream URL -> verify & re-seal for watchparty TV room
+    if (clean.startsWith("/api/media/stream")) {
+      try {
+        const u = new URL(clean, "http://localhost");
+        const tok = u.searchParams.get("t") || u.searchParams.get("token") || "";
+        if (!tok) return "";
+        const verified = await verifyMediaToken(secret, tok);
+        if (verified.payload.uid && verified.payload.uid !== ownerUserId) {
+          return "";
+        }
+        const issued = await buildSignedMediaUrl({
+          basePathOrOrigin: "",
+          secret,
+          sourceUrl: verified.sourceUrl,
+          scope: "watchparty",
+          rid: safeRoom,
+          ttlSeconds: 14400
+        });
+        return issued.url;
+      } catch {
+        return "";
+      }
+    }
+
+    // 3. Direct /api/stream-video?url=... -> extract & seal for watchparty TV room
+    if (clean.startsWith("/api/stream-video")) {
+      try {
+        const u = new URL(clean, "http://localhost");
+        const inner = u.searchParams.get("url") || u.searchParams.get("src") || "";
+        if (inner && /^https?:\/\//i.test(inner)) {
+          const issued = await buildSignedMediaUrl({
+            basePathOrOrigin: "",
+            secret,
+            sourceUrl: inner,
+            scope: "watchparty",
+            rid: safeRoom,
+            ttlSeconds: 14400
+          });
+          return issued.url;
+        }
+      } catch {}
+      return "";
+    }
+
+    const safeExt = safeHttpUrlServer(clean, "");
+    if (!safeExt) return "";
+    if (/youtu\.?be|vimeo|dailymotion|twitch|redetoons\.|\/embed\//i.test(safeExt)) {
+      return safeExt;
+    }
+    try {
+      const issued = await buildSignedMediaUrl({
+        basePathOrOrigin: "",
+        secret,
+        sourceUrl: safeExt,
+        scope: "watchparty",
+        rid: safeRoom,
+        ttlSeconds: 14400
+      });
+      return issued.url;
+    } catch {
+      return "";
+    }
+  };
+
+  const sanitizeTvMediaState = async (
+    raw: unknown,
+    ownerUserId = "",
+    roomCode = "TV"
+  ): Promise<any> => {
     if (!raw || typeof raw !== "object") return null;
     const s = raw as Record<string, any>;
     const rawUrl = String(s.media_url || "").trim();
-    const safeUrl = rawUrl ? safeHttpUrlServer(rawUrl, "") : "";
+    const safeUrl = rawUrl ? await sealTvMediaUrl(rawUrl, ownerUserId, roomCode) : "";
     return {
       media_id: s.media_id ? String(s.media_id).slice(0, 120) : null,
       media_title: String(s.media_title || "Nenhum filme ativo").slice(0, 200),
@@ -651,12 +920,13 @@ ${ldJson}
       }
       const { user, roomRow } = authResult;
 
+      const roomCodeUpper = String(roomRow.code || "TV").toUpperCase();
       const result = await tvCastStore.upsertSession({
         ownerUserId: user.id,
         roomId: roomRow.id,
-        roomCode: String(roomRow.code || "").toUpperCase(),
+        roomCode: roomCodeUpper,
         roomName: String(req.body?.roomName || roomRow.name || `Sala ${roomRow.code}`).slice(0, 120),
-        mediaState: sanitizeTvMediaState(req.body?.mediaState),
+        mediaState: await sanitizeTvMediaState(req.body?.mediaState, user.id, roomCodeUpper),
         messages: sanitizeTvMessages(req.body?.messages),
         pollVotesByMsg: sanitizePollVotesByMsg(req.body?.pollVotesByMsg),
         hasMessagesArray: Array.isArray(req.body?.messages)
@@ -697,7 +967,10 @@ ${ldJson}
         callerUserId: tvUser.id,
         roomName: req.body?.roomName ? String(req.body.roomName).slice(0, 120) : undefined,
         hasMediaState: req.body?.mediaState !== undefined,
-        mediaState: req.body?.mediaState !== undefined ? sanitizeTvMediaState(req.body.mediaState) : undefined,
+        mediaState:
+          req.body?.mediaState !== undefined
+            ? await sanitizeTvMediaState(req.body.mediaState, tvUser.id, pairCode)
+            : undefined,
         hasMessages: Array.isArray(req.body?.messages),
         messages: Array.isArray(req.body?.messages) ? sanitizeTvMessages(req.body.messages) : undefined,
         hasPollVotes: Boolean(req.body?.pollVotesByMsg && typeof req.body.pollVotesByMsg === "object"),
@@ -2137,6 +2410,16 @@ ${ldJson}
     return safeHttpUrlServer(s, "");
   };
 
+  const isMissingNotifTableError = (err: any) => {
+    const code = String(err?.code || "");
+    const msg = String(err?.message || "").toLowerCase();
+    return (
+      code === "42P01" ||
+      code === "PGRST205" ||
+      (msg.includes("site_notifications") && (msg.includes("does not exist") || msg.includes("could not find the table")))
+    );
+  };
+
   app.get("/api/notifications", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     try {
@@ -2153,14 +2436,15 @@ ${ldJson}
         .order("created_at", { ascending: false })
         .limit(30);
       if (!error && Array.isArray(data)) {
-        const mergedMap = new Map<string, SiteNotification>();
-        normalizeNotifList(data).forEach((n) => mergedMap.set(n.id, n));
-        readLocalNotifications().forEach((n) => {
-          if (!mergedMap.has(n.id)) mergedMap.set(n.id, n);
-        });
-        return res.json({ notifications: normalizeNotifList(Array.from(mergedMap.values())) });
+        const cleaned = writeLocalNotifications(data);
+        return res.json({ notifications: cleaned });
       }
-    } catch {}
+      if (error && !isMissingNotifTableError(error)) {
+        console.warn("[Public Notifications Query Warning]:", error.message || error);
+      }
+    } catch (err: any) {
+      console.warn("[Public Notifications Exception]:", err?.message || err);
+    }
     return res.json({ notifications: readLocalNotifications() });
   });
 
@@ -2178,14 +2462,15 @@ ${ldJson}
           .order("created_at", { ascending: false })
           .limit(30);
         if (!error && Array.isArray(data)) {
-          const mergedMap = new Map<string, SiteNotification>();
-          normalizeNotifList(data).forEach((n) => mergedMap.set(n.id, n));
-          readLocalNotifications().forEach((n) => {
-            if (!mergedMap.has(n.id)) mergedMap.set(n.id, n);
-          });
-          return res.json({ notifications: normalizeNotifList(Array.from(mergedMap.values())) });
+          const cleaned = writeLocalNotifications(data);
+          return res.json({ notifications: cleaned });
         }
-      } catch {}
+        if (error && !isMissingNotifTableError(error)) {
+          console.warn("[Admin Notifications Query Warning]:", error.message || error);
+        }
+      } catch (err: any) {
+        console.warn("[Admin Notifications Exception]:", err?.message || err);
+      }
       return res.json({ notifications: readLocalNotifications() });
     } catch {
       return res.status(500).json({ error: "Erro ao listar notificações." });
@@ -2220,10 +2505,10 @@ ${ldJson}
         created_by: auth.user.id
       };
 
-      const updated = writeLocalNotifications([notif, ...readLocalNotifications()]);
       const db = auth.serviceClient || auth.callerClient;
+      let insertErr: any = null;
       try {
-        await db.from("site_notifications").insert({
+        const firstTry = await db.from("site_notifications").insert({
           id: notif.id,
           type: notif.type,
           title: notif.title,
@@ -2233,8 +2518,44 @@ ${ldJson}
           created_by: auth.user.id,
           created_at: notif.created_at
         });
-      } catch {}
+        insertErr = firstTry.error;
 
+        if (insertErr && String(insertErr.code || "") === "23503") {
+          notif.created_by = null;
+          const retryTry = await db.from("site_notifications").insert({
+            id: notif.id,
+            type: notif.type,
+            title: notif.title,
+            message: notif.message,
+            link: notif.link,
+            cover: notif.cover,
+            created_by: null,
+            created_at: notif.created_at
+          });
+          insertErr = retryTry.error;
+        }
+      } catch (ex: any) {
+        insertErr = ex;
+      }
+
+      if (insertErr && !isMissingNotifTableError(insertErr)) {
+        console.error("[Admin Notifications Insert Error]:", insertErr.message || insertErr);
+        return res.status(500).json({ error: formatAdminDbError(insertErr) });
+      }
+
+      if (!insertErr) {
+        const { data: latestRows, error: fetchErr } = await db
+          .from("site_notifications")
+          .select("id, type, title, message, link, cover, created_at, created_by")
+          .order("created_at", { ascending: false })
+          .limit(30);
+        if (!fetchErr && Array.isArray(latestRows)) {
+          const synced = writeLocalNotifications(latestRows);
+          return res.json({ ok: true, notification: notif, notifications: synced });
+        }
+      }
+
+      const updated = writeLocalNotifications([notif, ...readLocalNotifications()]);
       return res.json({ ok: true, notification: notif, notifications: updated });
     } catch {
       return res.status(500).json({ error: "Erro ao enviar notificação." });
@@ -2251,14 +2572,723 @@ ${ldJson}
       if (!id) {
         return res.status(400).json({ error: "ID de notificação inválido." });
       }
-      const updated = writeLocalNotifications(readLocalNotifications().filter((n) => n.id !== id));
       const db = auth.serviceClient || auth.callerClient;
+      let deleteErr: any = null;
       try {
-        await db.from("site_notifications").delete().eq("id", id);
-      } catch {}
+        const delRes = await db.from("site_notifications").delete().eq("id", id);
+        deleteErr = delRes.error;
+      } catch (ex: any) {
+        deleteErr = ex;
+      }
+
+      if (deleteErr && !isMissingNotifTableError(deleteErr)) {
+        console.error("[Admin Notifications Delete Error]:", deleteErr.message || deleteErr);
+        return res.status(500).json({ error: formatAdminDbError(deleteErr) });
+      }
+
+      if (!deleteErr) {
+        const { data: latestRows, error: fetchErr } = await db
+          .from("site_notifications")
+          .select("id, type, title, message, link, cover, created_at, created_by")
+          .order("created_at", { ascending: false })
+          .limit(30);
+        if (!fetchErr && Array.isArray(latestRows)) {
+          const synced = writeLocalNotifications(latestRows);
+          return res.json({ ok: true, notifications: synced });
+        }
+      }
+
+      const updated = writeLocalNotifications(readLocalNotifications().filter((n) => n.id !== id));
       return res.json({ ok: true, notifications: updated });
     } catch {
       return res.status(500).json({ error: "Erro ao remover notificação." });
+    }
+  });
+
+  // ==================== PK PARTY ROOM INVITES ====================
+  interface PartyRoomInviteRecord {
+    id: string;
+    room_id: string | null;
+    room_code: string;
+    room_name: string;
+    media_title: string;
+    media_cover: string;
+    sender_id: string;
+    sender_name: string;
+    sender_username: string;
+    sender_photo: string;
+    recipient_id: string;
+    status: "pending" | "accepted" | "dismissed";
+    created_at: string;
+    expires_at: string;
+  }
+
+  const getPartyInviteStorePaths = () => [
+    path.join(process.cwd(), ".pk_party_invites.json"),
+    path.join(os.tmpdir(), "pk_party_invites.json")
+  ];
+
+  let memoryPartyInvites: PartyRoomInviteRecord[] | null = null;
+
+  const normalizePartyInviteList = (raw: unknown): PartyRoomInviteRecord[] => {
+    if (!Array.isArray(raw)) return [];
+    const nowMs = Date.now();
+    return raw
+      .filter((item: any) => {
+        if (!item || typeof item !== "object" || !item.id || !item.room_code || !item.sender_id || !item.recipient_id) {
+          return false;
+        }
+        const expMs = Date.parse(String(item.expires_at || ""));
+        return !Number.isFinite(expMs) || expMs > nowMs;
+      })
+      .map((item: any) => ({
+        id: String(item.id).slice(0, 120),
+        room_id: item.room_id && UUID_RE.test(String(item.room_id)) ? String(item.room_id) : null,
+        room_code: String(item.room_code).trim().toUpperCase().slice(0, 32),
+        room_name: String(item.room_name || "").trim().slice(0, 120),
+        media_title: String(item.media_title || "").trim().slice(0, 160),
+        media_cover: safeHttpUrlServer(item.media_cover, ""),
+        sender_id: String(item.sender_id),
+        sender_name: String(item.sender_name || "Membro PK").trim().slice(0, 80),
+        sender_username: String(item.sender_username || "").trim().slice(0, 60),
+        sender_photo: safeHttpUrlServer(item.sender_photo, ""),
+        recipient_id: String(item.recipient_id),
+        status: (item.status === "accepted" || item.status === "dismissed" ? item.status : "pending") as "pending" | "accepted" | "dismissed",
+        created_at: String(item.created_at || new Date().toISOString()),
+        expires_at: String(item.expires_at || new Date(nowMs + 6 * 3600 * 1000).toISOString())
+      }))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, 250);
+  };
+
+  const readLocalPartyInvites = (): PartyRoomInviteRecord[] => {
+    if (memoryPartyInvites) {
+      memoryPartyInvites = normalizePartyInviteList(memoryPartyInvites);
+      return memoryPartyInvites;
+    }
+    for (const filePath of getPartyInviteStorePaths()) {
+      try {
+        if (fs.existsSync(filePath)) {
+          const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+          memoryPartyInvites = normalizePartyInviteList(parsed);
+          return memoryPartyInvites;
+        }
+      } catch {}
+    }
+    memoryPartyInvites = [];
+    return memoryPartyInvites;
+  };
+
+  const writeLocalPartyInvites = (list: PartyRoomInviteRecord[]) => {
+    const cleaned = normalizePartyInviteList(list);
+    memoryPartyInvites = cleaned;
+    const serialized = JSON.stringify(cleaned, null, 2);
+    for (const filePath of getPartyInviteStorePaths()) {
+      try {
+        fs.writeFileSync(filePath, serialized, "utf8");
+        break;
+      } catch {}
+    }
+    return cleaned;
+  };
+
+  const isMissingInviteTableError = (err: any) => {
+    const code = String(err?.code || "");
+    const msg = String(err?.message || "").toLowerCase();
+    return (
+      code === "42P01" ||
+      code === "PGRST205" ||
+      (msg.includes("party_room_invites") && (msg.includes("does not exist") || msg.includes("could not find the table")))
+    );
+  };
+
+  app.get("/api/party-invites", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const uid = auth.user.id;
+      const db = getServiceRoleClient() || auth.callerClient;
+      let dbInvites: PartyRoomInviteRecord[] = [];
+      let dbWorked = false;
+
+      try {
+        const nowIso = new Date().toISOString();
+        const { data, error } = await db
+          .from("party_room_invites")
+          .select("id, room_id, room_code, room_name, media_title, media_cover, sender_id, sender_name, sender_username, sender_photo, recipient_id, status, created_at, expires_at")
+          .eq("recipient_id", uid)
+          .eq("status", "pending")
+          .gt("expires_at", nowIso)
+          .order("created_at", { ascending: false })
+          .limit(25);
+        if (!error && Array.isArray(data)) {
+          dbInvites = normalizePartyInviteList(data);
+          dbWorked = true;
+        } else if (error && !isMissingInviteTableError(error)) {
+          console.warn("[Party Invites Query Warning]:", error.message || error);
+        }
+      } catch {}
+
+      const localInvites = readLocalPartyInvites().filter(
+        (inv) => inv.recipient_id === uid && inv.status === "pending"
+      );
+
+      let merged = (dbWorked ? dbInvites : localInvites).sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+
+      // Filter out invites whose room was closed/deactivated if rooms are readable
+      const roomCodes = Array.from(new Set(merged.map((i) => i.room_code).filter(Boolean)));
+      if (roomCodes.length > 0) {
+        try {
+          const { data: activeRooms } = await db
+            .from("rooms")
+            .select("code, is_active")
+            .in("code", roomCodes);
+          if (Array.isArray(activeRooms) && activeRooms.length > 0) {
+            const inactiveCodes = new Set(
+              activeRooms.filter((r: any) => r && r.is_active === false).map((r: any) => String(r.code).toUpperCase())
+            );
+            if (inactiveCodes.size > 0) {
+              merged = merged.filter((inv) => !inactiveCodes.has(inv.room_code.toUpperCase()));
+            }
+          }
+        } catch {}
+      }
+
+      return res.json({ invites: merged.slice(0, 20), persistentSource: dbWorked ? "supabase" : "server" });
+    } catch {
+      return res.status(500).json({ error: "Erro ao consultar convites." });
+    }
+  });
+
+  app.post("/api/party-invites", async (req, res) => {
+    try {
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const senderId = auth.user.id;
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const roomCode = String(body.roomCode || "").trim().toUpperCase().slice(0, 32);
+      const roomId = body.roomId && UUID_RE.test(String(body.roomId)) ? String(body.roomId) : null;
+      const roomName = String(body.roomName || `Sala ${roomCode}`).trim().slice(0, 120);
+      const mediaTitle = String(body.mediaTitle || "").trim().slice(0, 160);
+      const mediaCover = safeHttpUrlServer(body.mediaCover, "");
+      const rawRecipients: unknown[] = Array.isArray(body.recipientIds) ? body.recipientIds : [];
+      const recipientIds: string[] = Array.from(
+        new Set<string>(
+          rawRecipients
+            .map((id) => String(id || "").trim())
+            .filter((id) => UUID_RE.test(id) && id !== senderId)
+        )
+      ).slice(0, 20);
+
+      if (!roomCode || recipientIds.length === 0) {
+        return res.status(400).json({ error: "Sala ou destinatários inválidos." });
+      }
+
+      const db = getServiceRoleClient() || auth.callerClient;
+      let senderName = String(body.senderName || "").trim().slice(0, 80);
+      let senderUsername = String(body.senderUsername || "").trim().slice(0, 60);
+      let senderPhoto = safeHttpUrlServer(body.senderPhoto, "");
+
+      try {
+        const { data: senderProf } = await db
+          .from("profiles")
+          .select("display_name, username, photo_url")
+          .eq("id", senderId)
+          .maybeSingle();
+        if (senderProf) {
+          senderName = senderProf.display_name || senderName || "Membro PK";
+          senderUsername = senderProf.username || senderUsername || "";
+          senderPhoto = safeHttpUrlServer(senderProf.photo_url, senderPhoto);
+        }
+      } catch {}
+
+      if (!senderName) senderName = "Membro PK";
+
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const expiresIso = new Date(now + 6 * 3600 * 1000).toISOString();
+
+      const createdInvites: PartyRoomInviteRecord[] = recipientIds.map((rid) => ({
+        id: `pk_inv_${roomCode}_${senderId.slice(0, 8)}_${rid.slice(0, 8)}_${now}`,
+        room_id: roomId,
+        room_code: roomCode,
+        room_name: roomName,
+        media_title: mediaTitle,
+        media_cover: mediaCover,
+        sender_id: senderId,
+        sender_name: senderName,
+        sender_username: senderUsername,
+        sender_photo: senderPhoto,
+        recipient_id: rid,
+        status: "pending",
+        created_at: nowIso,
+        expires_at: expiresIso
+      }));
+
+      // Save in local/memory store first (guaranteed zero-migration persistence)
+      const existingLocal = readLocalPartyInvites().filter(
+        (inv) =>
+          !(
+            inv.sender_id === senderId &&
+            inv.room_code === roomCode &&
+            recipientIds.includes(inv.recipient_id) &&
+            inv.status === "pending"
+          )
+      );
+      writeLocalPartyInvites([...createdInvites, ...existingLocal]);
+
+      // Best-effort persist into Supabase table if migration 018 is active
+      try {
+        await db
+          .from("party_room_invites")
+          .update({ status: "dismissed" })
+          .eq("sender_id", senderId)
+          .eq("room_code", roomCode)
+          .eq("status", "pending")
+          .in("recipient_id", recipientIds);
+
+        const { error: insErr } = await db.from("party_room_invites").insert(createdInvites);
+        if (insErr && !isMissingInviteTableError(insErr)) {
+          console.warn("[Party Invites Insert Warning]:", insErr.message || insErr);
+        }
+      } catch {}
+
+      return res.json({ ok: true, invites: createdInvites });
+    } catch {
+      return res.status(500).json({ error: "Erro ao enviar convite." });
+    }
+  });
+
+  app.post("/api/party-invites/:id/dismiss", async (req, res) => {
+    try {
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const uid = auth.user.id;
+      const id = String(req.params.id || "").trim().slice(0, 120);
+      const nextStatus = req.body?.status === "accepted" ? "accepted" : "dismissed";
+      if (!id) {
+        return res.status(400).json({ error: "Convite inválido." });
+      }
+
+      const localUpdated = readLocalPartyInvites().map((inv) =>
+        inv.id === id && inv.recipient_id === uid ? { ...inv, status: nextStatus as "accepted" | "dismissed" } : inv
+      );
+      writeLocalPartyInvites(localUpdated);
+
+      const db = getServiceRoleClient() || auth.callerClient;
+      try {
+        await db
+          .from("party_room_invites")
+          .update({ status: nextStatus })
+          .eq("id", id)
+          .eq("recipient_id", uid);
+      } catch {}
+
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ error: "Erro ao atualizar convite." });
+    }
+  });
+
+  // ==================== REDEMUVI CATALOG, ON-DEMAND PLAYBACK, SUBTITLES & SKIP INTRO ====================
+  app.get(["/api/catalog", "/api/filmes"], async (req, res) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+      }
+
+      const clientIp = extractClientIp(toFetchHeaders(req));
+
+      // Public minimal collage preview STRICTLY for login.html (no IDs, no TMDB/Muvi metadata, capped to 36)
+      if (req.query.preview === "1") {
+        const rl = previewRateLimiter.check(`prev:${clientIp}`);
+        if (!rl.allowed) {
+          res.setHeader("Retry-After", String(rl.retryAfterSec));
+          return res.status(429).json({ error: "Muitas requisições." });
+        }
+        const snapshot = await muviService.getCatalogSnapshot();
+        const picked: Array<{ nome: string; capa: string; isSerie: boolean }> = [];
+        const seenNames = new Set<string>();
+        for (const m of snapshot.items) {
+          if (!m.capa || !m.capa.startsWith("http")) continue;
+          const cleanName = m.nome.replace(/\s*[-–|]\s*(?:T\d|Temporada|EP|Episódio).*/i, "").trim();
+          if (!cleanName || seenNames.has(cleanName)) continue;
+          seenNames.add(cleanName);
+          picked.push({ nome: cleanName, capa: m.capa, isSerie: Boolean(m.isSerie) });
+          if (picked.length >= 36) break;
+        }
+        res.setHeader("Cache-Control", "private, max-age=120");
+        return res.json({ ok: true, items: picked });
+      }
+
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+
+      const rl = catalogRateLimiter.check(`cat:${clientIp}:${auth.user.id}`);
+      if (!rl.allowed) {
+        res.setHeader("Retry-After", String(rl.retryAfterSec));
+        return res.status(429).json({ error: "Limite de consultas ao catálogo excedido." });
+      }
+
+      await issueVodGateCookie(req, res, auth.user.id);
+      const snapshot = await muviService.getCatalogSnapshot();
+      const singleId = String(req.query.id || "").trim();
+      if (singleId) {
+        const epMatch = singleId.match(/^(.+?)_S(\d+)E(\d+)$/i);
+        const seriesHeaderKey = singleId.replace(/_S.*$/i, "");
+        const strippedMv = singleId.replace(/^mv_/i, "").replace(/_v\d+$/i, "");
+        const strippedSr = seriesHeaderKey.replace(/^sr_/i, "");
+
+        let matched =
+          snapshot.byId.get(singleId) ||
+          snapshot.byMuviMovieId.get(strippedMv) ||
+          snapshot.byTmdbMovieId.get(singleId) ||
+          snapshot.byId.get(`${seriesHeaderKey}_S`) ||
+          snapshot.byMuviSeriesId.get(strippedSr) ||
+          snapshot.byTmdbSeriesId.get(seriesHeaderKey) ||
+          snapshot.items.find(
+            (m) => m.id === singleId || m.tmdb_id === singleId || m.muvi_id === singleId
+          ) ||
+          null;
+
+        if (matched && epMatch && matched.isSerie) {
+          try {
+            const targetSeason = parseInt(epMatch[2], 10);
+            const targetEp = parseInt(epMatch[3], 10);
+            const epsData = await muviService.getSeriesEpisodes({
+              tmdbId: matched.tmdb_id || (/^\d+$/.test(seriesHeaderKey) ? seriesHeaderKey : ""),
+              seriesId: matched.muvi_id || (/^\d+$/.test(strippedSr) ? strippedSr : "")
+            });
+            const seasonObj = Array.isArray(epsData?.seasons)
+              ? epsData.seasons.find((s: any) => Number(s.season_num) === targetSeason)
+              : null;
+            const epItem = Array.isArray(seasonObj?.episodes)
+              ? seasonObj.episodes.find((e: any) => Number(e.episode_num) === targetEp)
+              : null;
+            if (epItem) {
+              matched = {
+                ...matched,
+                ...epItem,
+                id: epItem.id || singleId,
+                nome: epItem.nome || epItem.title || matched.nome,
+                series_name: matched.nome,
+                capa: epItem.capa || matched.capa,
+                categoria: matched.categoria || "Séries",
+                isSerie: true,
+                isEpisode: true
+              };
+            }
+          } catch {}
+        }
+
+        if (!matched) {
+          return res.status(404).json({ error: "Título não encontrado." });
+        }
+        res.setHeader("Cache-Control", "private, no-store");
+        return res.json({ ok: true, item: matched });
+      }
+
+      const wantAll =
+        req.query.all === "1" ||
+        (req.path === "/api/filmes" && !req.query.page && !req.query.limit && !req.query.q);
+
+      if (wantAll) {
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("Vary", "Accept-Encoding, Authorization");
+        const acceptEncoding = String(req.headers["accept-encoding"] || "").toLowerCase();
+        if (acceptEncoding.includes("gzip")) {
+          res.setHeader("Content-Encoding", "gzip");
+          return res.send(snapshot.gzipBuffer);
+        }
+        return res.send(snapshot.jsonBuffer);
+      }
+
+      const typeFilter = String(req.query.type || "all").trim().toLowerCase();
+      const categoryFilter = String(req.query.category || "").trim().toLowerCase();
+      const qFilter = String(req.query.q || "").trim().toLowerCase();
+      const sinceNum = Number(req.query.since || 0) || 0;
+      const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+      const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit || "60"), 10) || 60));
+
+      let list = snapshot.items;
+      if (typeFilter === "movie" || typeFilter === "filme") {
+        list = list.filter((m) => !m.isSerie);
+      } else if (typeFilter === "series" || typeFilter === "serie") {
+        list = list.filter((m) => m.isSerie);
+      }
+      if (categoryFilter) {
+        list = list.filter((m) => m.categoria.toLowerCase().includes(categoryFilter));
+      }
+      if (qFilter) {
+        list = list.filter(
+          (m) =>
+            m.nome.toLowerCase().includes(qFilter) ||
+            m.categoria.toLowerCase().includes(qFilter) ||
+            m.tmdb_id === qFilter
+        );
+      }
+      if (sinceNum > 0) {
+        list = list.filter((m) => (m.added_at || 0) >= sinceNum);
+      }
+
+      const start = (page - 1) * limit;
+      const items = list.slice(start, start + limit);
+
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.json({
+        ok: true,
+        total: list.length,
+        totalMovies: snapshot.totalMovies,
+        totalSeries: snapshot.totalSeries,
+        page,
+        limit,
+        items
+      });
+    } catch (err: any) {
+      const msg = String(err?.message || "Erro ao carregar catálogo.");
+      const isMissingCreds = /não configuradas|MUVI_USERNAME|MUVI_PASSWORD/i.test(msg);
+      console.warn("[Catalog API Error]:", msg);
+      return res.status(502).json({
+        error: msg,
+        code: isMissingCreds ? "MUVI_CREDENTIALS_MISSING" : "MUVI_CATALOG_ERROR"
+      });
+    }
+  });
+
+  app.get("/api/catalog/updates", async (req, res) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+      }
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const rl = metaRateLimiter.check(`upd:${extractClientIp(toFetchHeaders(req))}:${auth.user.id}`);
+      if (!rl.allowed) {
+        res.setHeader("Retry-After", String(rl.retryAfterSec));
+        return res.status(429).json({ error: "Muitas requisições." });
+      }
+      const since = String(req.query.since || "").trim();
+      const data = await muviService.getUpdates(since);
+      res.setHeader("Cache-Control", "private, max-age=120");
+      return res.json(data);
+    } catch (err: any) {
+      return res.status(502).json({ error: err?.message || "Erro ao consultar atualizações." });
+    }
+  });
+
+  app.get("/api/muvi/vod-info/:id", async (req, res) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+      }
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const rl = metaRateLimiter.check(`vod:${extractClientIp(toFetchHeaders(req))}:${auth.user.id}`);
+      if (!rl.allowed) {
+        res.setHeader("Retry-After", String(rl.retryAfterSec));
+        return res.status(429).json({ error: "Muitas requisições." });
+      }
+      const vodId = String(req.params.id || "").trim();
+      if (!/^\d{1,12}$/.test(vodId)) {
+        return res.status(400).json({ error: "ID do filme inválido." });
+      }
+      const data = await muviService.getVodInfo(vodId);
+      res.setHeader("Cache-Control", "private, max-age=600");
+      return res.json({ ok: true, ...data });
+    } catch (err: any) {
+      return res.status(502).json({ error: err?.message || "Erro ao carregar detalhes do filme." });
+    }
+  });
+
+  app.get("/api/muvi/series-episodes", async (req, res) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+      }
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const rl = metaRateLimiter.check(`eps:${extractClientIp(toFetchHeaders(req))}:${auth.user.id}`);
+      if (!rl.allowed) {
+        res.setHeader("Retry-After", String(rl.retryAfterSec));
+        return res.status(429).json({ error: "Muitas requisições." });
+      }
+      const tmdbId = String(req.query.tmdb_id || "").trim();
+      const seriesId = String(req.query.series_id || "").trim();
+      if (tmdbId && !/^\d{1,12}$/.test(tmdbId)) {
+        return res.status(400).json({ error: "tmdb_id inválido." });
+      }
+      if (seriesId && !/^\d{1,12}$/.test(seriesId)) {
+        return res.status(400).json({ error: "series_id inválido." });
+      }
+      if (!tmdbId && !seriesId) {
+        return res.status(400).json({ error: "Informe tmdb_id ou series_id." });
+      }
+      const data = await muviService.getSeriesEpisodes({ tmdbId, seriesId });
+      res.setHeader("Cache-Control", "private, max-age=300");
+      return res.json(data);
+    } catch (err: any) {
+      return res.status(502).json({ error: err?.message || "Erro ao carregar episódios da série." });
+    }
+  });
+
+  const handlePlayRoute = (type: "movie" | "series") => async (req: express.Request, res: express.Response) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+      }
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const rl = playRateLimiter.check(`play:${extractClientIp(toFetchHeaders(req))}:${auth.user.id}`);
+      if (!rl.allowed) {
+        res.setHeader("Retry-After", String(rl.retryAfterSec));
+        return res.status(429).json({ error: "Muitas solicitações de reprodução em sequência." });
+      }
+
+      const rawId = String(req.params.id || "").trim();
+      const extMatch = rawId.match(/^(\d{1,12})\.(mp4|mkv|m3u8|ts)$/i);
+      const id = extMatch ? extMatch[1] : rawId;
+      const ext = String(req.query.ext || (extMatch ? extMatch[2] : "mp4")).trim().toLowerCase();
+      if (!/^\d{1,12}$/.test(id)) {
+        return res.status(400).json({ error: "ID de mídia inválido." });
+      }
+
+      const rawRid = String(req.query.rid || req.query.roomId || "").trim();
+      const validRid = UUID_RE.test(rawRid) ? rawRid : "";
+
+      const resolved = await muviService.resolvePlayLink({ type, id, ext });
+      const issued = await buildSignedMediaUrl({
+        basePathOrOrigin: "",
+        secret: getMediaSigningSecret(),
+        sourceUrl: resolved.url,
+        scope: validRid ? "watchparty" : "vod",
+        uid: validRid ? undefined : auth.user.id,
+        rid: validRid || undefined,
+        ttlSeconds: 14400
+      });
+
+      await issueVodGateCookie(req, res, auth.user.id);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+
+      if (String(req.query.mode || "").toLowerCase() === "json") {
+        return res.json({
+          ok: true,
+          url: issued.url,
+          cid: issued.cid,
+          expiresAt: Math.min(resolved.expiresAt, issued.exp * 1000)
+        });
+      }
+      return res.redirect(302, issued.url);
+    } catch (err: any) {
+      return res.status(502).json({ error: err?.message || "Erro ao gerar link de reprodução." });
+    }
+  };
+
+  app.get(["/api/play/movie/:id", "/play/filme/:id"], handlePlayRoute("movie"));
+  app.get(["/api/play/series/:id", "/play/serie/:id"], handlePlayRoute("series"));
+
+  app.get("/api/subtitles", async (req, res) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+      }
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const rl = metaRateLimiter.check(`sub:${extractClientIp(toFetchHeaders(req))}:${auth.user.id}`);
+      if (!rl.allowed) {
+        return res.json({ ok: true, subtitles: [] });
+      }
+      const tmdbId = String(req.query.tmdb_id || "").trim();
+      const season = String(req.query.season || "").trim();
+      const episode = String(req.query.episode || "").trim();
+      if (!/^\d{1,12}$/.test(tmdbId)) {
+        return res.json({ ok: true, subtitles: [] });
+      }
+      const subtitles = await muviService.getSubtitles({ tmdbId, season, episode });
+      res.setHeader("Cache-Control", "private, max-age=600");
+      return res.json({ ok: true, subtitles });
+    } catch {
+      return res.json({ ok: true, subtitles: [] });
+    }
+  });
+
+  app.get("/api/subtitles/vtt", async (req, res) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).send("Origem não autorizada.");
+      }
+      let authorized = Boolean(await hasValidVodGateCookie(req));
+      if (!authorized) {
+        const auth = await verifyAuthenticatedUser(req);
+        if (!("errorStatus" in auth)) {
+          authorized = true;
+        }
+      }
+      if (!authorized) {
+        return res.status(401).send("Autenticação obrigatória.");
+      }
+      const rawUrl = String(req.query.url || "").trim();
+      const vtt = await muviService.fetchSubtitleAsVtt(rawUrl);
+      res.setHeader("Content-Type", "text/vtt; charset=utf-8");
+      res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Cache-Control", "private, max-age=1800");
+      return res.send(vtt);
+    } catch (err: any) {
+      return res.status(400).send(err?.message || "Erro ao carregar legenda.");
+    }
+  });
+
+  app.get("/api/skip-intro", async (req, res) => {
+    try {
+      const originCheck = checkRequestOrigin(req);
+      if (!originCheck.ok) {
+        return res.status(403).json({ error: originCheck.reason || "Origem não autorizada." });
+      }
+      const auth = await verifyAuthenticatedUser(req);
+      if ("errorStatus" in auth) {
+        return res.status(auth.errorStatus).json({ error: auth.error });
+      }
+      const tmdbId = String(req.query.tmdb_id || "").trim();
+      const season = String(req.query.season || "").trim();
+      const episode = String(req.query.episode || "").trim();
+      if (!/^\d{1,12}$/.test(tmdbId)) {
+        return res.json({ ok: true, intro: null });
+      }
+      const data = await muviService.getSkipIntro({ tmdbId, season, episode });
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      return res.json(data);
+    } catch {
+      return res.json({ ok: true, intro: null });
     }
   });
 

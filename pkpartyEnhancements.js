@@ -80,7 +80,9 @@ async function syncMobileChatWallpaper(forceRefresh = false) {
     }
   }
 
-  const hostFallback = safeCssUrl(window._lastRoomData?.host_background, '');
+  const hostUid = window._lastRoomData?.host_id || '';
+  const hostParticipantBg = hostUid ? window._lastRoomData?.participants?.[hostUid]?.background_url : '';
+  const hostFallback = safeCssUrl(window._lastRoomData?.host_background || hostParticipantBg, '');
   const chosenUrl = cachedOwnBannerUrl || hostFallback || '';
 
   if (chosenUrl === lastWallpaperApplied) return;
@@ -326,6 +328,9 @@ export function initPkPartyEnhancements() {
     if (e.key === 'currentUserProfile') {
       syncMobileChatWallpaper(true);
     }
+  });
+  window.addEventListener('pk:profile-loaded', () => {
+    syncMobileChatWallpaper(true);
   });
 }
 

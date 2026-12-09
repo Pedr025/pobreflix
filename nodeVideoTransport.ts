@@ -535,7 +535,6 @@ async function bridgeWebMediaHandler(
     const safePath = rawCandidatePath.startsWith("/") ? rawCandidatePath : `/${rawCandidatePath}`;
     const reqHeaders = new Headers();
     const SKIP_REQ_HEADERS = new Set([
-      "host",
       "connection",
       "keep-alive",
       "transfer-encoding",
@@ -558,11 +557,18 @@ async function bridgeWebMediaHandler(
       } catch {}
     }
 
-    let requestTargetUrl = `http://localhost${safePath}`;
+    const rawProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+    const proto = rawProto === "https" ? "https" : "http";
+    const rawHostHdr = String(req.headers["x-forwarded-host"] || req.headers.host || "localhost")
+      .split(",")[0]
+      .trim();
+    const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHostHdr) ? rawHostHdr : "localhost";
+
+    let requestTargetUrl = `${proto}://${safeHost}${safePath}`;
     try {
       new URL(requestTargetUrl);
     } catch {
-      requestTargetUrl = `http://localhost/api/stream-video?url=${encodeURIComponent(rawUrl)}`;
+      requestTargetUrl = `${proto}://${safeHost}/api/stream-video?url=${encodeURIComponent(rawUrl)}`;
     }
 
     const webRequest = new Request(requestTargetUrl, {

@@ -95,7 +95,7 @@ export function pkPkPartyEnhancementsPlugin() {
             display: none !important;
         }
 
-        /* Mobile Chat User-Banner Wallpaper */
+        /* Chat User-Banner Wallpaper (Mobile & PC) */
         #mobileChatWallpaper {
             display: none;
             position: absolute;
@@ -109,43 +109,86 @@ export function pkPkPartyEnhancementsPlugin() {
             transform: translateZ(0);
             will-change: transform;
         }
+        #mobileChatWallpaper.has-wallpaper {
+            display: block;
+            opacity: 1;
+        }
+        #mobileChatWallpaper::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(9, 9, 11, 0.70) 0%, rgba(9, 9, 11, 0.78) 55%, rgba(9, 9, 11, 0.90) 100%);
+        }
+        #mainChatColumn {
+            position: relative !important;
+        }
+        #mainChatColumn > *:not(#mobileChatWallpaper):not(#mainChatOverlay):not(#chatBlurOverlay) {
+            position: relative;
+            z-index: 2;
+        }
+        #chatMessages {
+            position: relative;
+            z-index: 1 !important;
+            overscroll-behavior: contain;
+        }
+        #chatReplyBar,
+        #quickReactionsBar,
+        #voiceChannelBar,
+        #mainChatForm {
+            position: relative;
+            z-index: 3 !important;
+        }
         @media (max-width: 768px) {
-            #mobileChatWallpaper.has-wallpaper {
-                display: block;
-                opacity: 1;
-            }
-            #mobileChatWallpaper::after {
-                content: '';
-                position: absolute;
-                inset: 0;
-                background: linear-gradient(180deg, rgba(9, 9, 11, 0.70) 0%, rgba(9, 9, 11, 0.78) 55%, rgba(9, 9, 11, 0.90) 100%);
-            }
             body.in-room-mobile #mainChatColumn {
                 position: relative !important;
                 contain: layout style;
             }
-            body.in-room-mobile #chatMessages {
-                position: relative;
-                z-index: 1;
-                overscroll-behavior: contain;
-            }
-            body.in-room-mobile #chatReplyBar,
-            body.in-room-mobile #quickReactionsBar,
-            body.in-room-mobile #voiceChannelBar,
-            body.in-room-mobile #mainChatForm {
-                position: relative;
-                z-index: 2;
-            }
 
-            /* Mobile Keyboard Compatibility: keep fixed player + latest messages + input docked on keyboard top */
+            /* Mobile & iOS Safari Keyboard Compatibility */
+            html.pk-ios-room-locked {
+                overflow: hidden !important;
+                height: 100% !important;
+                overscroll-behavior: none !important;
+            }
+            body.in-room-mobile {
+                overflow: hidden !important;
+                position: fixed !important;
+                inset: 0 !important;
+                width: 100% !important;
+                height: 100% !important;
+                overscroll-behavior: none !important;
+            }
+            body.in-room-mobile.ios-keyboard-active .nf-header {
+                display: none !important;
+            }
+            body.in-room-mobile.ios-keyboard-active #activeRoomView {
+                z-index: 1050 !important;
+                top: var(--vv-offset-top, 0px) !important;
+                height: var(--visual-viewport-height, 100dvh) !important;
+                max-height: var(--visual-viewport-height, 100dvh) !important;
+                padding: 0 !important;
+            }
             body.in-room-mobile.ios-keyboard-active #playerAreaContainer:not(.pk-popup-miniplayer) {
-                max-height: var(--mobile-player-max-h, 168px) !important;
-                height: var(--mobile-player-max-h, 168px) !important;
+                max-height: var(--mobile-player-max-h, 160px) !important;
+                height: var(--mobile-player-max-h, 160px) !important;
                 aspect-ratio: auto !important;
                 transition: none !important;
             }
             body.in-room-mobile.ios-keyboard-active #activeRoomView > div:first-child > div:last-child {
                 display: none !important;
+            }
+            body.in-room-mobile #mainChatForm {
+                padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px)) !important;
+            }
+            body.in-room-mobile.ios-keyboard-active #mainChatForm {
+                padding-bottom: 0.45rem !important;
+            }
+            #chatInput, #sideChatInput {
+                scrollbar-width: none;
+                -ms-overflow-style: none;
+            }
+            #chatInput::-webkit-scrollbar, #sideChatInput::-webkit-scrollbar {
+                display: none;
             }
 
             /* Mobile Mini-Player Popup overrides over sticky mobile player */
@@ -172,11 +215,6 @@ export function pkPkPartyEnhancementsPlugin() {
                 overflow: visible !important;
             }
             body.in-room-mobile.pk-miniplayer-active #activeRoomView > div:first-child > div:last-child {
-                display: none !important;
-            }
-        }
-        @media (min-width: 769px) {
-            #mobileChatWallpaper {
                 display: none !important;
             }
         }

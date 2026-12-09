@@ -779,13 +779,26 @@
             }
         }
 
-        /* iOS Keyboard Active Fix: Player stays fixed/compact, chat input glued to keyboard */
+        /* iOS & Mobile Keyboard Active Fix: Player stays fixed/compact, chat input glued above keyboard */
+        html.pk-ios-room-locked,
+        body.in-room-mobile {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            overflow: hidden !important;
+            overscroll-behavior: none !important;
+        }
+        body.in-room-mobile.ios-keyboard-active .nf-header {
+            display: none !important;
+        }
         body.ios-keyboard-active {
             position: fixed !important;
-            width: 100vw !important;
+            width: 100% !important;
             overflow: hidden !important;
         }
         body.ios-keyboard-active #activeRoomView {
+            z-index: 1050 !important;
             height: var(--visual-viewport-height, 100dvh) !important;
             max-height: var(--visual-viewport-height, 100dvh) !important;
         }
@@ -1535,11 +1548,11 @@
                     </div>
                     <div class="flex flex-col gap-1">
                         <label for="authEmailInput" class="text-xs font-semibold text-gray-300 pl-0.5">E-mail</label>
-                        <input id="authEmailInput" type="email" required autocomplete="email" placeholder="seu@email.com" class="w-full h-11 bg-black/70 border border-white/15 rounded-xl px-3.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-white/50 transition">
+                        <input id="authEmailInput" type="email" required disabled autocomplete="email" placeholder="seu@email.com" class="w-full h-11 bg-black/70 border border-white/15 rounded-xl px-3.5 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-white/50 transition">
                     </div>
                     <div class="flex flex-col gap-1">
                         <label for="authPasswordInput" class="text-xs font-semibold text-gray-300 pl-0.5">Senha</label>
-                        <input id="authPasswordInput" type="password" required minlength="6" autocomplete="current-password" placeholder="••••••••" class="w-full h-11 bg-black/70 border border-white/15 rounded-xl px-3.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-white/50 transition">
+                        <input id="authPasswordInput" type="text" required disabled minlength="6" autocomplete="off" placeholder="••••••••" class="w-full h-11 bg-black/70 border border-white/15 rounded-xl px-3.5 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-white/50 transition">
                     </div>
                     <button id="manualAuthSubmitBtn" type="submit" class="w-full h-12 bg-[#e50914] hover:bg-[#f6121d] text-white font-extrabold rounded-xl flex items-center justify-center gap-2 transition duration-200 shadow-lg text-sm mt-1 cursor-pointer">
                         <i id="manualAuthSubmitIcon" class="fas fa-sign-in-alt"></i>
@@ -1613,7 +1626,7 @@
                                 </div>
                             </div>
                             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                                <input id="roomCodeInput" type="text" name="room_code" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Ex: PK-A7B8" class="flex-grow h-11 md:h-12 bg-black/75 border border-white/15 rounded-xl px-4 text-center sm:text-left font-mono font-bold text-sm md:text-base text-white placeholder-gray-500 focus:outline-none focus:border-sky-400 transition">
+                                <input id="roomCodeInput" type="text" name="room_code" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Ex: PK-A7B8" class="flex-grow h-11 md:h-12 bg-black/75 border border-white/15 rounded-xl px-4 text-center sm:text-left font-mono font-bold text-base text-white placeholder-gray-500 focus:outline-none focus:border-sky-400 transition">
                                 <button id="joinPartyBtn" type="button" class="h-11 md:h-12 px-5 bg-[#0063e5] hover:bg-[#0472ff] text-white font-extrabold rounded-xl flex items-center justify-center gap-2 transition cursor-pointer text-xs md:text-sm whitespace-nowrap flex-shrink-0">
                                     <i class="fas fa-play text-[11px]"></i>
                                     <span>Entrar</span>
@@ -1948,20 +1961,17 @@
                                 </button>
                             </div>
 
-                            <!-- Side Chat Input Form -->
-                            <form id="sideChatForm" action="javascript:void(0);" autocomplete="off" class="p-2.5 bg-zinc-900 border-t border-white/10 flex items-center gap-2 flex-shrink-0">
+                            <!-- Side Chat Composer (form-free to avoid password autofill) -->
+                            <div id="sideChatForm" role="region" aria-label="Enviar mensagem no chat lateral" class="p-2.5 bg-zinc-900 border-t border-white/10 flex items-end gap-2 flex-shrink-0">
                                 <button id="openSidePollBtn" type="button" onclick="openPollCreatorModal()" class="relative h-9 w-9 rounded-xl bg-zinc-950 border border-white/15 flex items-center justify-center text-amber-400 hover:text-amber-300 transition cursor-pointer flex-shrink-0" title="Criar Enquete (Exclusivo VIP)">
                                     <i class="fas fa-poll-h text-xs"></i>
                                     <span class="absolute -top-1 -right-1 text-[9px] select-none">👑</span>
                                 </button>
-                                <button id="sideVoiceToggleBtn" type="button" class="h-9 w-9 rounded-full bg-zinc-950 border border-white/15 flex items-center justify-center text-gray-400 hover:text-white transition duration-300 shadow-md flex-shrink-0 cursor-pointer relative" title="Ativar Canal de Voz (LiveKit Cloud)">
-                                    <i id="sideVoiceMicIcon" class="fas fa-microphone text-xs"></i>
-                                </button>
-                                <input id="sideChatInput" type="text" name="side_chat_message_text" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Enviar mensagem..." class="flex-grow h-9 bg-zinc-950 border border-white/15 rounded-xl px-3 text-base md:text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#6A5ACD]">
-                                <button type="submit" class="h-9 px-3.5 bg-[#6A5ACD] hover:bg-[#5849be] text-white font-bold rounded-xl text-xs transition cursor-pointer flex-shrink-0">
+                                <textarea id="sideChatInput" rows="1" enterkeyhint="send" name="pk_side_msg" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" inputmode="text" aria-autocomplete="none" aria-multiline="true" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Enviar mensagem..." class="flex-grow min-h-[36px] h-[36px] max-h-[88px] resize-none overflow-hidden bg-zinc-950 border border-white/15 rounded-xl px-3 py-[8px] text-[16px] md:text-xs leading-[1.35] text-white placeholder-gray-500 focus:outline-none focus:border-[#6A5ACD]"></textarea>
+                                <button id="sendSideChatBtn" type="button" class="h-9 px-3.5 bg-[#6A5ACD] hover:bg-[#5849be] text-white font-bold rounded-xl text-xs transition cursor-pointer flex-shrink-0" aria-label="Enviar mensagem">
                                     <i class="fas fa-paper-plane"></i>
                                 </button>
-                            </form>
+                            </div>
                         </div>
                     </div>
 
@@ -1980,13 +1990,18 @@
 
                         <!-- Action Controls -->
                         <div class="flex items-center gap-2 flex-shrink-0">
-                            <button id="selectMediaBtn" class="px-3 md:px-4 h-9 md:h-10 bg-[#6A5ACD] hover:bg-[#5849be] text-white font-bold rounded-lg flex items-center gap-1.5 text-xs transition duration-300 shadow-md cursor-pointer">
+                            <button id="roomInviteBtn" type="button" class="px-3 md:px-4 h-9 md:h-10 bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold rounded-lg flex items-center gap-1.5 text-xs transition duration-300 shadow-md cursor-pointer" title="Convidar amigos para esta sala">
+                                <i class="fas fa-user-plus"></i>
+                                <span class="hidden sm:inline">Convidar Amigos</span>
+                                <span class="sm:hidden">Convidar</span>
+                            </button>
+                            <button id="selectMediaBtn" type="button" class="px-3 md:px-4 h-9 md:h-10 bg-[#6A5ACD] hover:bg-[#5849be] text-white font-bold rounded-lg flex items-center gap-1.5 text-xs transition duration-300 shadow-md cursor-pointer">
                                 <i class="fas fa-search-plus"></i>
                                 <span class="hidden sm:inline">Escolher Filme</span>
                                 <span class="sm:hidden">Filme</span>
                             </button>
                             <!-- 3 Dots Options Button -->
-                            <button id="roomOptionsBtn" class="w-9 md:w-10 h-9 md:h-10 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-lg flex items-center justify-center transition duration-300 border border-white/5 shadow-md cursor-pointer" title="Opções da Sala">
+                            <button id="roomOptionsBtn" type="button" class="w-9 md:w-10 h-9 md:h-10 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-lg flex items-center justify-center transition duration-300 border border-white/5 shadow-md cursor-pointer" title="Opções da Sala">
                                 <i class="fas fa-ellipsis-v text-xs"></i>
                             </button>
                         </div>
@@ -2215,19 +2230,16 @@
                         </button>
                     </div>
 
-                    <!-- Chat Input Field -->
-                    <form id="mainChatForm" action="javascript:void(0);" autocomplete="off" class="p-2 md:p-3 border-t border-white/10 flex gap-1.5 bg-[#141418] flex-shrink-0 items-center">
+                    <!-- Chat Input Field (form-free textarea to block credential autofill across mobile browsers) -->
+                    <div id="mainChatForm" role="region" aria-label="Enviar mensagem no chat" class="p-2 md:p-3 border-t border-white/10 flex gap-1.5 bg-[#141418] flex-shrink-0 items-end">
                         <button id="toggleReactionsBtn" type="button" class="min-w-[40px] min-h-[40px] md:w-9 md:h-9 rounded-xl bg-[#1c1c21] hover:bg-zinc-800 border border-white/10 hover:border-[#0063e5]/60 flex items-center justify-center text-sky-400 hover:text-sky-300 transition duration-200 shadow-md flex-shrink-0 cursor-pointer" title="Reações e Figurinhas">
                             <i class="fas fa-magic text-xs"></i>
                         </button>
-                        <button id="voiceToggleBtn" type="button" class="min-w-[40px] min-h-[40px] md:w-9 md:h-9 rounded-full bg-[#1c1c21] hover:bg-zinc-800 border border-white/10 flex items-center justify-center text-gray-400 hover:text-white transition duration-200 shadow-md flex-shrink-0 cursor-pointer relative" title="Ativar Canal de Voz (LiveKit Cloud)">
-                            <i id="voiceMicIcon" class="fas fa-microphone text-xs"></i>
-                        </button>
-                        <input id="chatInput" type="text" name="chat_message_text" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Escreva uma mensagem..." class="flex-grow min-h-[40px] md:h-9 bg-[#0b0b0f] border border-white/15 rounded-xl px-3.5 py-2 text-base md:text-xs focus:outline-none focus:border-[#0063e5] transition duration-200">
-                        <button id="sendChatBtn" type="submit" class="min-w-[40px] min-h-[40px] md:w-9 md:h-9 rounded-xl bg-[#0063e5] hover:bg-[#0483ee] flex items-center justify-center transition duration-200 text-white shadow-md flex-shrink-0 cursor-pointer">
+                        <textarea id="chatInput" rows="1" enterkeyhint="send" name="pk_room_msg" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" inputmode="text" aria-autocomplete="none" aria-multiline="true" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Escreva uma mensagem..." class="flex-grow min-h-[40px] h-[40px] max-h-[88px] resize-none overflow-hidden bg-[#0b0b0f] border border-white/15 rounded-xl px-3.5 py-[9px] text-[16px] md:text-xs leading-[1.35] focus:outline-none focus:border-[#0063e5] transition duration-200"></textarea>
+                        <button id="sendChatBtn" type="button" class="min-w-[40px] min-h-[40px] md:w-9 md:h-9 rounded-xl bg-[#0063e5] hover:bg-[#0483ee] flex items-center justify-center transition duration-200 text-white shadow-md flex-shrink-0 cursor-pointer" aria-label="Enviar mensagem">
                             <i class="fas fa-paper-plane text-xs"></i>
                         </button>
-                    </form>
+                    </div>
                 </div>
             </div>
 
@@ -2893,7 +2905,18 @@
         import { initPetWatchTracker } from "./mascoteService.js";
         import { voiceChat } from "./voiceChat.js";
         import { enforceProtectedAppPage, forceSignOutAndRedirect, markProfileGatePassed } from "./authGuard.js";
-        
+        import pkPartyHeroImg from "/src/assets/images/pkparty_cinema_hero_1795830111976.jpg";
+        import pkPartyDefaultCover from "/src/assets/images/pkparty_default_cover_1795830112143.jpg";
+
+        const pkPartyHeroBackdropEl = document.getElementById("pkPartyHeroBackdrop");
+        if (pkPartyHeroBackdropEl && pkPartyHeroImg) {
+            pkPartyHeroBackdropEl.style.backgroundImage = `url("${pkPartyHeroImg}")`;
+        }
+        const userProfilePopupBgEl = document.getElementById("userProfilePopupBg");
+        if (userProfilePopupBgEl && pkPartyDefaultCover) {
+            userProfilePopupBgEl.style.backgroundImage = `url("${pkPartyDefaultCover}")`;
+        }
+
         // Global Voice Chat Reference
         voiceChat.init(supabase);
         window.voiceChat = voiceChat;
