@@ -2905,17 +2905,8 @@
         import { initPetWatchTracker } from "./mascoteService.js";
         import { voiceChat } from "./voiceChat.js";
         import { enforceProtectedAppPage, forceSignOutAndRedirect, markProfileGatePassed } from "./authGuard.js";
-        import pkPartyHeroImg from "/src/assets/images/pkparty_cinema_hero_1795830111976.jpg";
-        import pkPartyDefaultCover from "/src/assets/images/pkparty_default_cover_1795830112143.jpg";
-
-        const pkPartyHeroBackdropEl = document.getElementById("pkPartyHeroBackdrop");
-        if (pkPartyHeroBackdropEl && pkPartyHeroImg) {
-            pkPartyHeroBackdropEl.style.backgroundImage = `url("${pkPartyHeroImg}")`;
-        }
-        const userProfilePopupBgEl = document.getElementById("userProfilePopupBg");
-        if (userProfilePopupBgEl && pkPartyDefaultCover) {
-            userProfilePopupBgEl.style.backgroundImage = `url("${pkPartyDefaultCover}")`;
-        }
+        
+      
 
         // Global Voice Chat Reference
         voiceChat.init(supabase);
