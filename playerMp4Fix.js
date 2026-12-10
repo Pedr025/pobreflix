@@ -282,7 +282,9 @@ function getCrossHostHttpsFallbackUrl(cleanUrl) {
 }
 
 function isLikelyIptvVodUrl(cleanUrl) {
-    return /\.mkv(\?|#|$)/i.test(String(cleanUrl || ''));
+    const s = String(cleanUrl || '');
+    if (/^https:\/\/[^/]*redemuvi/i.test(s)) return false;
+    return /\.mkv(\?|#|$)/i.test(s);
 }
 
 function getPreferredDirectHttpsUrl(cleanUrl) {
@@ -875,10 +877,11 @@ export function attachResilientPlayerVideo(videoEl, rawStreamUrl, ui = {}) {
     const armMetadataWatchdog = (src, extendedOnce = false, startBufEnd = 0) => {
         clearStallTimer();
         const isDirectAttempt = !isManagedMediaProxyUrl(src);
+        const isRedeMuviCdn = /^https:\/\/[^/]*redemuvi/i.test(String(src || ''));
         const hasFallback = candidateIdx + 1 < candidates.length;
         const waitMs = extendedOnce
-            ? (isDirectAttempt ? 2500 : 5000)
-            : (hasFallback ? (isDirectAttempt ? 4000 : 12000) : 20000);
+            ? (isDirectAttempt && !isRedeMuviCdn ? 2500 : 5500)
+            : (hasFallback ? (isDirectAttempt && !isRedeMuviCdn ? 4000 : 12000) : 20000);
         activeStallTimer = setTimeout(() => {
             if (seq !== playerLoadSeq) return;
             // Stay armed until readyState >= 2 (loadeddata/canplay) — readyState === 1 (loadedmetadata) alone can freeze at 0:00 if mdat stalls!

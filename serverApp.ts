@@ -130,8 +130,7 @@ export function createApiApp(options: ApiAppOptions = {}): express.Express {
       const secret = getMediaSigningSecret();
       const gate = await signVodGateToken(secret, uid, 14400);
       const rawProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
-      const originOrRef = String(req.headers.origin || req.headers.referer || "");
-      const isHttps = Boolean(req.secure || rawProto === "https" || /^https:/i.test(originOrRef));
+      const isHttps = Boolean(req.secure || rawProto === "https");
       res.append("Set-Cookie", buildVodGateSetCookieHeader(gate.token, 14400, isHttps));
     } catch {}
   };
@@ -3085,6 +3084,38 @@ ${ldJson}
 
   app.get("/api/redemuvi", async (req, res) => {
     try {
+      const action = String(req.query.action || "").trim().toLowerCase();
+      if (action === "series-episodes" || action === "series_episodes") {
+        const tmdbId = String(req.query.tmdb_id || "").trim();
+        const seriesId = String(req.query.series_id || "").trim().replace(/^sr_/i, "");
+        const data = await muviService.getSeriesEpisodes({ tmdbId, seriesId });
+        res.setHeader("Cache-Control", "public, max-age=300");
+        return res.json(data);
+      }
+      if (action === "vod-info" || action === "vod_info") {
+        const vodId = String(req.query.vod_id || req.query.id || "").trim().replace(/^mv_/i, "");
+        const data = await muviService.getVodInfo(vodId);
+        res.setHeader("Cache-Control", "public, max-age=600");
+        return res.json({ ok: true, ...data });
+      }
+      if (action === "play") {
+        const type = req.query.type === "series" ? "series" : "movie";
+        const id = String(req.query.id || req.query.muvi_id || "").trim().replace(/^(?:mv|sr)_/i, "");
+        const ext = String(req.query.ext || "mp4").trim().toLowerCase();
+        const mode = String(req.query.mode || "json").trim().toLowerCase();
+        const entry = await muviService.resolvePlayLink({ type, id, ext });
+        res.setHeader("Cache-Control", "private, no-store");
+        if (mode === "redirect") {
+          return res.redirect(302, entry.url);
+        }
+        return res.json({
+          ok: true,
+          url: entry.url,
+          directUrl: entry.url,
+          expiresAt: entry.expiresAt
+        });
+      }
+
       const snapshot = await muviService.getCatalogSnapshot();
       const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
       const limit = Math.min(10000, Math.max(1, parseInt(String(req.query.limit || "10000"), 10) || 10000));
@@ -3229,27 +3260,25 @@ ${ldJson}
         ttlSeconds: 14400
       });
 
+      const isDirectHttps = /^https:\/\//i.test(resolved.url);
+      const forceProxy = String(req.query.proxy || "") === "1";
+      const primaryUrl = isDirectHttps && !forceProxy ? resolved.url : issued.url;
+
       await issueVodGateCookie(req, res, auth.user.id);
       res.setHeader("Cache-Control", "private, no-store");
       res.setHeader("X-Robots-Tag", "noindex, nofollow");
 
       if (String(req.query.mode || "").toLowerCase() === "json") {
-        const kind = /\.m3u8(\?|#|$)/i.test(resolved.url)
-          ? "hls"
-          : /\.(?:ts|flv)(\?|#|$)/i.test(resolved.url)
-            ? /\.flv(\?|#|$)/i.test(resolved.url)
-              ? "flv"
-              : "mpegts"
-            : "native";
         return res.json({
           ok: true,
-          url: issued.url,
+          url: primaryUrl,
+          directUrl: isDirectHttps ? resolved.url : "",
+          proxyUrl: issued.url,
           cid: issued.cid,
-          kind,
           expiresAt: Math.min(resolved.expiresAt, issued.exp * 1000)
         });
       }
-      return res.redirect(302, issued.url);
+      return res.redirect(302, primaryUrl);
     } catch (err: any) {
       return res.status(502).json({ error: err?.message || "Erro ao gerar link de reprodução." });
     }

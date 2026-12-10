@@ -488,14 +488,24 @@
 
         var p = (async function () {
             try {
-                var url = '/api/muvi/vod-info/' + encodeURIComponent(cleanId);
-                var res = await fetch(url);
-                if (res.status === 401) {
-                    await waitForAuthReady(4500);
-                    res = await fetch(url);
+                var data = null;
+                try {
+                    var url = '/api/muvi/vod-info/' + encodeURIComponent(cleanId);
+                    var res = await fetch(url);
+                    if (res.status === 401) {
+                        await waitForAuthReady(4500);
+                        res = await fetch(url);
+                    }
+                    if (res.ok) data = await res.json();
+                } catch (_) {}
+
+                if (!data || !data.info) {
+                    var fbRes = await fetch('/api/redemuvi?action=vod-info&vod_id=' + encodeURIComponent(cleanId));
+                    if (fbRes.ok) {
+                        data = await fbRes.json();
+                    }
                 }
-                if (!res.ok) return null;
-                var data = await res.json();
+                if (!data) return null;
                 _vodInfoCache.set(cleanId, data);
                 return data;
             } catch (_) {
@@ -564,17 +574,40 @@
 
         var p = (async function () {
             try {
+                var tokenBefore = getStoredAccessToken();
+                if ((!tokenBefore || isTokenExpiringSoon(tokenBefore, 10000)) && (global.__pkActiveAuthPromise || global.__pkRefreshSessionPromise)) {
+                    await waitForAuthReady(4500);
+                }
+
                 var qs = [];
                 if (tmdbId) qs.push('tmdb_id=' + encodeURIComponent(tmdbId));
                 if (seriesId) qs.push('series_id=' + encodeURIComponent(seriesId));
-                var url = '/api/muvi/series-episodes?' + qs.join('&');
-                var res = await fetch(url);
-                if (res.status === 401) {
-                    await waitForAuthReady(4500);
-                    res = await fetch(url);
+                var qsStr = qs.join('&');
+                var data = null;
+
+                try {
+                    var url = '/api/muvi/series-episodes?' + qsStr;
+                    var res = await fetch(url);
+                    if (res.status === 401) {
+                        await waitForAuthReady(4500);
+                        res = await fetch(url);
+                    }
+                    if (res.ok) {
+                        data = await res.json();
+                    }
+                } catch (_) {}
+
+                var hasEps = Boolean(
+                    data &&
+                    Array.isArray(data.seasons) &&
+                    data.seasons.some(function (sec) { return Array.isArray(sec && sec.episodes) && sec.episodes.length > 0; })
+                );
+
+                if (!hasEps) {
+                    var fbRes = await fetch('/api/redemuvi?action=series-episodes&' + qsStr);
+                    if (!fbRes.ok) throw await extractHttpError(fbRes);
+                    data = await fbRes.json();
                 }
-                if (!res.ok) throw await extractHttpError(res);
-                var data = await res.json();
 
                 var seasons = Array.isArray(data && data.seasons) ? data.seasons : [];
                 var flat = [];
@@ -585,7 +618,7 @@
                     }
                 }
                 var out = {
-                    ok: Boolean(data && data.ok !== false),
+                    ok: Boolean(data && data.ok !== false && flat.length > 0),
                     series_id: String((data && data.series_id) || seriesId || ''),
                     tmdb_id: String((data && data.tmdb_id) || tmdbId || ''),
                     name: fixMojibake((data && data.name) || ''),
@@ -594,14 +627,15 @@
                     episodes: flat
                 };
 
-                global.__pkSeriesEpisodes = flat;
-                global.__pkSeriesEpisodesByKey = global.__pkSeriesEpisodesByKey || {};
-                if (out.tmdb_id) global.__pkSeriesEpisodesByKey[out.tmdb_id] = out;
-                if (out.series_id) global.__pkSeriesEpisodesByKey['sr_' + out.series_id] = out;
-                if (tmdbId) global.__pkSeriesEpisodesByKey[tmdbId] = out;
-                if (seriesId) global.__pkSeriesEpisodesByKey['sr_' + seriesId] = out;
-
-                _episodesCache.set(cacheKey, out);
+                if (flat.length > 0) {
+                    global.__pkSeriesEpisodes = flat;
+                    global.__pkSeriesEpisodesByKey = global.__pkSeriesEpisodesByKey || {};
+                    if (out.tmdb_id) global.__pkSeriesEpisodesByKey[out.tmdb_id] = out;
+                    if (out.series_id) global.__pkSeriesEpisodesByKey['sr_' + out.series_id] = out;
+                    if (tmdbId) global.__pkSeriesEpisodesByKey[tmdbId] = out;
+                    if (seriesId) global.__pkSeriesEpisodesByKey['sr_' + seriesId] = out;
+                    _episodesCache.set(cacheKey, out);
+                }
                 return out;
             } catch (err) {
                 console.warn('Erro ao buscar episódios RedeMuvi:', err);
@@ -613,6 +647,92 @@
 
         _episodesInFlight.set(cacheKey, p);
         return p;
+    }
+
+    async function resolvePlayUrl(targetOrUrl) {
+        var type = 'movie';
+        var id = '';
+        var ext = 'mp4';
+
+        if (typeof targetOrUrl === 'string') {
+            var m = targetOrUrl.trim().match(/^\/(?:api\/)?play\/(movie|filme|series|serie)\/(\d{1,12})(?:\.([a-z0-9]+))?/i);
+            if (!m) {
+                return { ok: Boolean(targetOrUrl), url: targetOrUrl, fallbackUrl: '' };
+            }
+            type = /serie/i.test(m[1]) ? 'series' : 'movie';
+            id = m[2];
+            try {
+                var parsed = new URL(targetOrUrl.trim(), (global.location && global.location.origin) || 'http://localhost');
+                ext = parsed.searchParams.get('ext') || m[3] || 'mp4';
+            } catch (_) {
+                ext = m[3] || 'mp4';
+            }
+        } else if (targetOrUrl && typeof targetOrUrl === 'object') {
+            type = targetOrUrl.type === 'series' ? 'series' : 'movie';
+            id = String(targetOrUrl.id || targetOrUrl.episode_id || targetOrUrl.muvi_id || '').replace(/^(?:mv|sr)_/i, '').trim();
+            ext = String(targetOrUrl.ext || 'mp4').trim().toLowerCase();
+        }
+
+        if (!/^\d{1,12}$/.test(id)) {
+            return { ok: false, url: '', fallbackUrl: '', error: 'ID de mídia inválido.' };
+        }
+
+        var tokenBefore = getStoredAccessToken();
+        if ((!tokenBefore || isTokenExpiringSoon(tokenBefore, 10000)) && (global.__pkActiveAuthPromise || global.__pkRefreshSessionPromise)) {
+            await waitForAuthReady(4500);
+        }
+
+        var fallbackProxyUrl = '';
+        var lastError = '';
+
+        // 1. Primary /api/play/{type}/{id}?mode=json (returns direct HTTPS CDN URL)
+        try {
+            var playEndpoint = '/api/play/' + type + '/' + encodeURIComponent(id) + '?ext=' + encodeURIComponent(ext) + '&mode=json';
+            var res = await fetch(playEndpoint);
+            if (res.status === 401) {
+                await waitForAuthReady(4500);
+                res = await fetch(playEndpoint);
+            }
+            if (res.ok) {
+                var data = await res.json();
+                var directCandidate = String((data && (data.directUrl || (data.url && /^https:\/\//i.test(data.url) ? data.url : ''))) || '').trim();
+                var proxyCandidate = String((data && (data.proxyUrl || data.url)) || '').trim();
+                if (proxyCandidate && proxyCandidate !== directCandidate) {
+                    fallbackProxyUrl = proxyCandidate;
+                }
+                if (directCandidate) {
+                    return { ok: true, url: directCandidate, fallbackUrl: fallbackProxyUrl };
+                }
+            } else {
+                try {
+                    var errJson = await res.json();
+                    if (errJson && errJson.error) lastError = String(errJson.error);
+                } catch (_) {}
+            }
+        } catch (_) {}
+
+        // 2. Standalone Vercel RedeMuvi endpoint (/api/redemuvi?action=play) -> direct CDN HTTPS URL
+        try {
+            var redemuviEndpoint = '/api/redemuvi?action=play&type=' + encodeURIComponent(type) + '&id=' + encodeURIComponent(id) + '&ext=' + encodeURIComponent(ext) + '&mode=json';
+            var fbRes = await fetch(redemuviEndpoint);
+            if (fbRes.ok) {
+                var fbData = await fbRes.json();
+                var fbUrl = String((fbData && (fbData.directUrl || fbData.url)) || '').trim();
+                if (fbUrl) {
+                    return { ok: true, url: fbUrl, fallbackUrl: fallbackProxyUrl };
+                }
+            } else {
+                try {
+                    var fbErr = await fbRes.json();
+                    if (fbErr && fbErr.error) lastError = String(fbErr.error);
+                } catch (_) {}
+            }
+        } catch (_) {}
+
+        if (fallbackProxyUrl) {
+            return { ok: true, url: fallbackProxyUrl, fallbackUrl: '' };
+        }
+        return { ok: false, url: '', fallbackUrl: '', error: lastError || 'Não foi possível obter o link de reprodução.' };
     }
 
     function buildPlayerUrl(item) {
@@ -754,34 +874,6 @@
         return tmdbData;
     }
 
-    function buildPlayStreamPath(item, opts) {
-        if (!item) return '';
-        var o = opts || {};
-        var direct = String(
-            item.embed_url || item.player || item.url || item.stream || item.stream_url || ''
-        ).trim();
-        var cleanExt = String(item.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
-        var pathOut = '';
-        if (direct && /^(?:https?:\/\/|\/(?:api\/)?play\/)/i.test(direct)) {
-            pathOut = direct;
-        } else if (item.episode_id || (item.isEpisode && item.muvi_id)) {
-            var epId = String(item.episode_id || item.muvi_id).trim();
-            if (epId) pathOut = '/api/play/series/' + encodeURIComponent(epId) + '.' + cleanExt;
-        } else if (!item.isSerie && !String(item.id || '').includes('_S') && item.muvi_id) {
-            pathOut = '/api/play/movie/' + encodeURIComponent(String(item.muvi_id).trim()) + '.' + cleanExt;
-        }
-        if (!pathOut) return '';
-        if (o.absolute && pathOut.charAt(0) === '/') {
-            try {
-                var baseHref = (global.location && global.location.origin && global.location.origin !== 'null')
-                    ? global.location.origin
-                    : (global.location ? global.location.href : '');
-                if (baseHref) return new URL(pathOut, baseHref).href;
-            } catch (_) {}
-        }
-        return pathOut;
-    }
-
     global.PKCatalog = {
         fixMojibake: fixMojibake,
         getTmdbId: getTmdbId,
@@ -789,7 +881,6 @@
         findItemInCatalog: findItemInCatalog,
         isRedeMuviItem: isRedeMuviItem,
         getStoredAccessToken: getStoredAccessToken,
-        waitForAuthReady: waitForAuthReady,
         getLastError: function () { return _lastCatalogError; },
         normalizeItem: normalizeItem,
         getCachedDb: getCachedDb,
@@ -799,8 +890,8 @@
         fetchItemById: fetchItemById,
         fetchVodInfo: fetchVodInfo,
         fetchSeriesEpisodes: fetchSeriesEpisodes,
+        resolvePlayUrl: resolvePlayUrl,
         buildPlayerUrl: buildPlayerUrl,
-        buildPlayStreamPath: buildPlayStreamPath,
         fetchTmdbDetails: fetchTmdbDetails
     };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -894,17 +894,23 @@ async function fetchMuviSeriesEpisodesForGallery(baseId, seriesId) {
         const qs = new URLSearchParams();
         if (baseId) qs.set('tmdb_id', baseId);
         if (seriesId) qs.set('series_id', seriesId);
-        const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
-        if (res.ok) {
-            const data = await res.json();
-            const seasons = Array.isArray(data?.seasons) ? data.seasons : [];
-            const flat = [];
-            seasons.forEach((sec) => {
-                if (Array.isArray(sec?.episodes)) {
-                    sec.episodes.forEach((ep) => flat.push(ep));
-                }
-            });
-            if (flat.length > 0) return flat;
+        for (const epUrl of [
+            `/api/muvi/series-episodes?${qs.toString()}`,
+            `/api/redemuvi?action=series-episodes&${qs.toString()}`
+        ]) {
+            try {
+                const res = await fetch(epUrl);
+                if (!res.ok) continue;
+                const data = await res.json();
+                const seasons = Array.isArray(data?.seasons) ? data.seasons : [];
+                const flat = [];
+                seasons.forEach((sec) => {
+                    if (Array.isArray(sec?.episodes)) {
+                        sec.episodes.forEach((ep) => flat.push(ep));
+                    }
+                });
+                if (flat.length > 0) return flat;
+            } catch (_) {}
         }
         if (typeof window !== 'undefined' && typeof window.__pkFetchRedeMuviEpisodes === 'function') {
             const directRes = await window.__pkFetchRedeMuviEpisodes({
