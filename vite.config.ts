@@ -1309,48 +1309,9 @@ function pkEnsureReplacedCatalogoPlugin() {
   };
 }
 
-function pkEnsureReplacedPerfilPlugin() {
-  const OLD_PERFIL_SHA256 = '89dda5ac27b38f9d0c68809eb06c1d0b34c24e232aed1a305ca31d2ad5486bb8';
-  const sourcePath = path.resolve(__dirname, 'public/assets/aistudio/Paste_December_07__2026_-_10_00AM_0c9fabdb');
-  const perfilPath = path.resolve(__dirname, 'perfil.html');
-  const isCorruptedPerfil = (html: string) => {
-    const normalized = html.replace(/\r\n/g, '\n');
-    const hash = crypto.createHash('sha256').update(normalized).digest('hex');
-    return hash === OLD_PERFIL_SHA256 || /<title>\s*Cookie check\s*<\/title>/i.test(normalized);
-  };
-  const syncIfReverted = () => {
-    try {
-      if (!fs.existsSync(sourcePath) || !fs.existsSync(perfilPath)) return;
-      const cur = fs.readFileSync(perfilPath, 'utf8');
-      if (isCorruptedPerfil(cur)) {
-        fs.writeFileSync(perfilPath, fs.readFileSync(sourcePath));
-      }
-    } catch {}
-  };
-  syncIfReverted();
-  return {
-    name: 'pk-ensure-replaced-perfil',
-    transformIndexHtml: {
-      order: 'pre' as const,
-      handler(html: string, ctx: { filename?: string; path?: string }) {
-        const rawBase = path.basename(ctx?.filename || ctx?.path || '');
-        if (rawBase.toLowerCase() !== 'perfil.html') return html;
-        if (isCorruptedPerfil(html) && fs.existsSync(sourcePath)) {
-          const nextHtml = fs.readFileSync(sourcePath, 'utf8');
-          try {
-            fs.writeFileSync(perfilPath, fs.readFileSync(sourcePath));
-          } catch {}
-          return nextHtml;
-        }
-        return html;
-      },
-    },
-  };
-}
-
 export default defineConfig(() => {
   return {
-    plugins: [pkEnsureReplacedIndexPlugin(), pkEnsureReplacedCatalogoPlugin(), pkEnsureReplacedPerfilPlugin(), pkCatalogClientPlugin(), pkCatalogBridgePlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
+    plugins: [pkEnsureReplacedIndexPlugin(), pkEnsureReplacedCatalogoPlugin(), pkCatalogClientPlugin(), pkCatalogBridgePlugin(), pkShimmerGatePlugin(), pkFindFriendsPlugin(), pkCourseBannerPlugin(), pkRemoveMoreLiveChannelsPlugin(), pkRemoveNatalSpotlightPlugin(), pkPlayerMp4FixPlugin(), pkPlayerNetflixAdPlugin(), pkPkPartyEnhancementsPlugin(), react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
