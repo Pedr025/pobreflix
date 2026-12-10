@@ -7,7 +7,6 @@
     <title>Detalhes - PK FILMES</title>
 
     <noscript>
-        <meta http-equiv="refresh" content="0;url=login.html">
         <style>
             body > *:not(#pkAuthGateOverlay) { display: none !important; visibility: hidden !important; }
         </style>
@@ -1633,6 +1632,8 @@
                 </div>
             </div>
 
+            <div id="wpErrorFeedback" style="display:none;color:#f87171;font-size:12px;margin-top:8px;text-align:center;"></div>
+
             <!-- Footer Buttons -->
             <div class="wp-buttons">
                 <button type="button" onclick="window.closeWpModal()" class="wp-btn-secondary">Cancelar</button>
@@ -2667,6 +2668,11 @@
             const wpModal = document.getElementById('watchPartyModal');
             if (wpModal) {
                 wpModal.style.display = 'flex';
+                const errEl = document.getElementById('wpErrorFeedback');
+                if (errEl) {
+                    errEl.textContent = '';
+                    errEl.style.display = 'none';
+                }
                 const roomNameInput = document.getElementById('wpRoomName');
                 if (roomNameInput && window.currentPlayerTarget) {
                     roomNameInput.value = `Sala de ${window.currentPlayerTarget.nome}`;
@@ -2724,6 +2730,11 @@
             const roomNameInput = document.getElementById('wpRoomName');
             const roomName = roomNameInput ? roomNameInput.value.trim() : '';
 
+            const errEl = document.getElementById('wpErrorFeedback');
+            if (errEl) {
+                errEl.textContent = '';
+                errEl.style.display = 'none';
+            }
             const createBtn = document.getElementById('wpSubmitBtn');
             if (createBtn) {
                 createBtn.disabled = true;
@@ -2734,19 +2745,39 @@
                 const code = generateRoomCode();
                 const displayName = currentUserProfile?.display_name || activeUser.user_metadata?.display_name || activeUser.email.split('@')[0];
                 const defaultName = roomName || `Sala de ${displayName}`;
-                const streamUrl = extractSrcIfIframe(window.currentPlayerTarget.player || window.currentPlayerTarget.url || '');
+                const target = window.currentPlayerTarget;
+                let streamUrl = extractSrcIfIframe(target.player || target.url || target.embed_url || '');
+                if (!streamUrl) {
+                    const epId = String(target.episode_id || (target.isEpisode ? target.muvi_id : '') || '').trim().replace(/^(?:mv|sr)_/i, '');
+                    const movId = !target.isSerie ? String(target.muvi_id || '').trim().replace(/^mv_/i, '') : '';
+                    const ext = encodeURIComponent(target.ext || 'mp4');
+                    const qs = new URLSearchParams({ ext });
+                    if (target.tmdb_id && /^\d+$/.test(String(target.tmdb_id))) qs.set('tmdb_id', String(target.tmdb_id));
+                    if (target.series_id && /^\d+$/.test(String(target.series_id).replace(/^sr_/i, ''))) qs.set('series_id', String(target.series_id).replace(/^sr_/i, ''));
+                    if (movId && /^\d+$/.test(movId)) qs.set('muvi_id', movId);
+                    if (target.season_num) qs.set('s', String(target.season_num));
+                    if (target.episode_num) qs.set('e', String(target.episode_num));
+                    if (epId && /^\d+$/.test(epId)) {
+                        streamUrl = `/api/play/series/${encodeURIComponent(epId)}?${qs.toString()}`;
+                    } else if (movId && /^\d+$/.test(movId)) {
+                        streamUrl = `/api/play/movie/${encodeURIComponent(movId)}?${qs.toString()}`;
+                    }
+                }
+                if (streamUrl && streamUrl.startsWith('/')) {
+                    streamUrl = new URL(streamUrl, window.location.origin).href;
+                }
 
                 const { error } = await supabase.rpc('create_pk_room', {
                     p_code: code,
                     p_name: defaultName,
                     p_is_private: !!isPrivateRoom,
                     p_media: {
-                        id: window.currentPlayerTarget.id || 'media_' + Date.now(),
-                        nome: window.currentPlayerTarget.nome || 'Mídia',
-                        capa: window.currentPlayerTarget.capa || '',
+                        id: target.id || 'media_' + Date.now(),
+                        nome: target.nome || target.title || 'Mídia',
+                        capa: target.capa || '',
                         embed_url: streamUrl,
-                        categoria: window.currentPlayerTarget.categoria || 'Geral',
-                        is_playing: true
+                        categoria: target.categoria || 'Geral',
+                        is_playing: Boolean(streamUrl)
                     },
                     p_use_ticket: false
                 });
@@ -2755,6 +2786,11 @@
                 window.location.href = `pkparty.html?room=${code}`;
             } catch (err) {
                 console.error("Error creating room:", err);
+                const errEl = document.getElementById('wpErrorFeedback');
+                if (errEl) {
+                    errEl.textContent = err?.message || 'Não foi possível criar a Watch Party.';
+                    errEl.style.display = 'block';
+                }
                 if (createBtn) {
                     createBtn.disabled = false;
                     createBtn.innerHTML = '<i class="fas fa-users"></i> Criar e Entrar';

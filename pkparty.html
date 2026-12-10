@@ -1220,7 +1220,6 @@
     </style>
     <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.21.0/dist/livekit-client.umd.min.js"></script>
     <noscript>
-        <meta http-equiv="refresh" content="0;url=login.html">
         <style>
             body > *:not(#pkAuthGateOverlay) { display: none !important; visibility: hidden !important; }
         </style>
@@ -1975,35 +1974,50 @@
                         </div>
                     </div>
 
-                    <!-- Room controls below video -->
-                    <div class="flex items-center justify-between gap-2 p-2 md:p-3.5 rounded-none md:rounded-xl bg-zinc-950/60 border-y md:border border-white/5 flex-shrink-0">
-                        <div class="flex flex-col gap-0.5 md:gap-1 min-w-0 flex-grow">
-                            <div class="flex items-center gap-1.5 min-w-0">
-                                <span class="hidden md:inline-block px-1.5 py-0.5 bg-[#6A5ACD]/20 text-[#6A5ACD] text-[9px] font-bold rounded uppercase flex-shrink-0">Watch Party</span>
-                                <h2 id="activeMediaTitle" class="text-xs md:text-sm font-bold text-white truncate">Nenhuma mídia selecionada</h2>
+                    <!-- Room controls & media info below video -->
+                    <div class="flex flex-col gap-2 p-2 md:p-3.5 rounded-none md:rounded-xl bg-zinc-950/60 border-y md:border border-white/5 flex-shrink-0">
+                        <div class="flex items-center justify-between gap-2 min-w-0">
+                            <div class="flex flex-col gap-0.5 md:gap-1 min-w-0 flex-grow">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span class="hidden md:inline-block px-1.5 py-0.5 bg-[#6A5ACD]/20 text-[#6A5ACD] text-[9px] font-bold rounded uppercase flex-shrink-0">Watch Party</span>
+                                    <h2 id="activeMediaTitle" class="text-xs md:text-sm font-bold text-white truncate">Nenhuma mídia selecionada</h2>
+                                    <button id="toggleMediaInfoBtn" type="button" class="hidden flex-shrink-0 px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-gray-200 hover:text-white text-[10px] font-bold items-center gap-1 transition cursor-pointer" title="Ver sinopse e informações" aria-expanded="false">
+                                        <i class="fas fa-circle-info text-[10px] text-[#0063e5]"></i>
+                                        <span class="hidden sm:inline">Info</span>
+                                    </button>
+                                </div>
+                                <!-- Status Info & Quick Metadata -->
+                                <div class="flex items-center gap-2 flex-wrap min-w-0">
+                                    <div id="syncIndicator" class="flex items-center gap-1.5 text-[10px] text-gray-400 truncate">
+                                        <span class="px-2 py-0.5 bg-yellow-600/20 text-yellow-500 rounded text-[10px] font-semibold"><i class="fas fa-pause mr-1"></i>Aguardando início</span>
+                                    </div>
+                                    <div id="activeMediaMetaRow" class="hidden items-center gap-1.5 text-[10px] text-gray-300 font-medium truncate"></div>
+                                </div>
                             </div>
-                            <!-- Status Info -->
-                            <div id="syncIndicator" class="flex items-center gap-1.5 text-[10px] text-gray-400 truncate">
-                                <span class="px-2 py-0.5 bg-yellow-600/20 text-yellow-500 rounded text-[10px] font-semibold"><i class="fas fa-pause mr-1"></i>Aguardando início</span>
+
+                            <!-- Action Controls -->
+                            <div class="flex items-center gap-2 flex-shrink-0">
+                                <button id="roomInviteBtn" type="button" class="px-3 md:px-4 h-9 md:h-10 bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold rounded-lg flex items-center gap-1.5 text-xs transition duration-300 shadow-md cursor-pointer" title="Convidar amigos para esta sala">
+                                    <i class="fas fa-user-plus"></i>
+                                    <span class="hidden sm:inline">Convidar Amigos</span>
+                                    <span class="sm:hidden">Convidar</span>
+                                </button>
+                                <button id="selectMediaBtn" type="button" class="px-3 md:px-4 h-9 md:h-10 bg-[#6A5ACD] hover:bg-[#5849be] text-white font-bold rounded-lg flex items-center gap-1.5 text-xs transition duration-300 shadow-md cursor-pointer">
+                                    <i class="fas fa-search-plus"></i>
+                                    <span class="hidden sm:inline">Escolher Filme</span>
+                                    <span class="sm:hidden">Filme</span>
+                                </button>
+                                <!-- 3 Dots Options Button -->
+                                <button id="roomOptionsBtn" type="button" class="w-9 md:w-10 h-9 md:h-10 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-lg flex items-center justify-center transition duration-300 border border-white/5 shadow-md cursor-pointer" title="Opções da Sala">
+                                    <i class="fas fa-ellipsis-v text-xs"></i>
+                                </button>
                             </div>
                         </div>
 
-                        <!-- Action Controls -->
-                        <div class="flex items-center gap-2 flex-shrink-0">
-                            <button id="roomInviteBtn" type="button" class="px-3 md:px-4 h-9 md:h-10 bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold rounded-lg flex items-center gap-1.5 text-xs transition duration-300 shadow-md cursor-pointer" title="Convidar amigos para esta sala">
-                                <i class="fas fa-user-plus"></i>
-                                <span class="hidden sm:inline">Convidar Amigos</span>
-                                <span class="sm:hidden">Convidar</span>
-                            </button>
-                            <button id="selectMediaBtn" type="button" class="px-3 md:px-4 h-9 md:h-10 bg-[#6A5ACD] hover:bg-[#5849be] text-white font-bold rounded-lg flex items-center gap-1.5 text-xs transition duration-300 shadow-md cursor-pointer">
-                                <i class="fas fa-search-plus"></i>
-                                <span class="hidden sm:inline">Escolher Filme</span>
-                                <span class="sm:hidden">Filme</span>
-                            </button>
-                            <!-- 3 Dots Options Button -->
-                            <button id="roomOptionsBtn" type="button" class="w-9 md:w-10 h-9 md:h-10 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-lg flex items-center justify-center transition duration-300 border border-white/5 shadow-md cursor-pointer" title="Opções da Sala">
-                                <i class="fas fa-ellipsis-v text-xs"></i>
-                            </button>
+                        <!-- Expandable Movie / Series Info Panel -->
+                        <div id="activeMediaInfoDrawer" class="hidden pt-2 border-t border-white/10 flex flex-col gap-1.5 text-[11px] text-gray-300">
+                            <div id="activeMediaInfoChips" class="flex items-center flex-wrap gap-1.5 text-[10px]"></div>
+                            <p id="activeMediaSynopsis" class="text-[11px] text-gray-300 leading-relaxed line-clamp-3"></p>
                         </div>
                     </div>
                 </div>
@@ -2905,8 +2919,17 @@
         import { initPetWatchTracker } from "./mascoteService.js";
         import { voiceChat } from "./voiceChat.js";
         import { enforceProtectedAppPage, forceSignOutAndRedirect, markProfileGatePassed } from "./authGuard.js";
-        
-      
+        import pkPartyHeroImg from "/src/assets/images/pkparty_cinema_hero_1795830111976.jpg";
+        import pkPartyDefaultCover from "/src/assets/images/pkparty_default_cover_1795830112143.jpg";
+
+        const pkPartyHeroBackdropEl = document.getElementById("pkPartyHeroBackdrop");
+        if (pkPartyHeroBackdropEl && pkPartyHeroImg) {
+            pkPartyHeroBackdropEl.style.backgroundImage = `url("${pkPartyHeroImg}")`;
+        }
+        const userProfilePopupBgEl = document.getElementById("userProfilePopupBg");
+        if (userProfilePopupBgEl && pkPartyDefaultCover) {
+            userProfilePopupBgEl.style.backgroundImage = `url("${pkPartyDefaultCover}")`;
+        }
 
         // Global Voice Chat Reference
         voiceChat.init(supabase);
@@ -3999,12 +4022,13 @@
                 if (createRoomSelectedMovieObj) {
                     const resolvedUrl = getMediaUrl(createRoomSelectedMovieObj);
                     media = {
+                        ...createRoomSelectedMovieObj,
                         id: createRoomSelectedMovieObj.id || `media_${Date.now()}`,
                         nome: getMediaName(createRoomSelectedMovieObj),
                         capa: getMediaCover(createRoomSelectedMovieObj),
                         embed_url: resolvedUrl,
                         categoria: createRoomSelectedMovieObj.categoria || "Geral",
-                        is_playing: Boolean(resolvedUrl)
+                        is_playing: Boolean(resolvedUrl || createRoomSelectedMovieObj.muvi_id || createRoomSelectedMovieObj.episode_id)
                     };
                 }
 

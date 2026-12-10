@@ -101,41 +101,62 @@ export async function fetchDailyRoomQuota(user, isVip = false, tickets = 0) {
   };
 }
 
+function buildPlayUrlWithHints(media, baseRaw = '') {
+  const epId = String(media.episode_id || (media.isEpisode ? media.muvi_id : '') || '').trim().replace(/^(?:mv|sr)_/i, '');
+  const movieId = !media.isSerie ? String(media.muvi_id || '').trim().replace(/^mv_/i, '') : '';
+
+  let target = String(baseRaw || '').trim();
+  if (!target) {
+    if (epId && /^\d{1,12}$/.test(epId)) {
+      target = `/api/play/series/${encodeURIComponent(epId)}?ext=${encodeURIComponent(media.ext || 'mp4')}`;
+    } else if (movieId && /^\d{1,12}$/.test(movieId)) {
+      target = `/api/play/movie/${encodeURIComponent(movieId)}?ext=${encodeURIComponent(media.ext || 'mp4')}`;
+    }
+  }
+  if (!target) return '';
+
+  const playMatch = target.match(/^(?:https?:\/\/[^/\s"'<>]+)?(\/(?:api\/)?play\/(movie|series|filme|serie)\/[^?#\s"'<>]+)(?:\?([^#]*))?$/i);
+  if (playMatch) {
+    let normPath = playMatch[1]
+      .replace(/^\/play\/(movie|filme)\//i, '/api/play/movie/')
+      .replace(/^\/play\/(series|serie)\//i, '/api/play/series/')
+      .replace(/^\/api\/play\/filme\//i, '/api/play/movie/')
+      .replace(/^\/api\/play\/serie\//i, '/api/play/series/');
+    const qs = new URLSearchParams(playMatch[3] || '');
+    if (!qs.has('ext') && media.ext) qs.set('ext', String(media.ext).trim().toLowerCase());
+    if (!qs.has('tmdb_id') && /^\d{1,12}$/.test(String(media.tmdb_id || '').trim())) {
+      qs.set('tmdb_id', String(media.tmdb_id).trim());
+    }
+    const cleanSeriesId = String(media.series_id || '').trim().replace(/^sr_/i, '');
+    if (!qs.has('series_id') && /^\d{1,12}$/.test(cleanSeriesId)) {
+      qs.set('series_id', cleanSeriesId);
+    }
+    if (!qs.has('muvi_id') && movieId && /^\d{1,12}$/.test(movieId)) {
+      qs.set('muvi_id', movieId);
+    }
+    const sNum = Number(media.season_num || media.numero_temporada || 0);
+    const eNum = Number(media.episode_num || media.numero || 0);
+    if (!qs.has('s') && Number.isFinite(sNum) && sNum > 0) qs.set('s', String(Math.floor(sNum)));
+    if (!qs.has('e') && Number.isFinite(eNum) && eNum > 0) qs.set('e', String(Math.floor(eNum)));
+    const qStr = qs.toString();
+    target = qStr ? `${normPath}?${qStr}` : normPath;
+  }
+
+  return target;
+}
+
 function resolveRoomMediaUrl(media) {
   if (!media || typeof media !== 'object') return '';
   let raw = extractSrcIfIframe(
     media.embed_url || media.url || media.player || media.stream || media.stream_url || ''
   );
   raw = redactIptvCredentialsInUrl(String(raw || '').trim());
-  const cleanExt = String(media.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
-  if (!raw) {
-    if (media.episode_id) {
-      raw = `/api/play/series/${encodeURIComponent(String(media.episode_id).trim())}.${cleanExt}`;
-    } else if (!media.isSerie && !String(media.id || '').includes('_S') && media.muvi_id) {
-      raw = `/api/play/movie/${encodeURIComponent(String(media.muvi_id).trim())}.${cleanExt}`;
-    }
-  } else {
-    if (/^(?:api\/)?play\//i.test(raw)) {
-      raw = `/${raw}`;
-    }
-    const qExt = raw.match(/^(\/(?:api\/)?play\/(?:movie|series|filme|serie)\/[^?#]+)\?ext=([a-z0-9]+)(?:&(.*))?$/i);
-    if (qExt) {
-      const suffixExt = String(qExt[2] || cleanExt).toLowerCase();
-      const tail = qExt[3] ? `?${qExt[3]}` : '';
-      raw = `${qExt[1]}.${suffixExt}${tail}`;
-    }
-  }
+  raw = buildPlayUrlWithHints(media, raw);
   if (!raw) return '';
-  if (raw.startsWith('/')) {
-    const baseHref =
-      (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null')
-        ? window.location.origin
-        : (typeof window !== 'undefined' ? window.location?.href : '');
-    if (baseHref) {
-      try {
-        return new URL(raw, baseHref).href;
-      } catch (_) {}
-    }
+  if (raw.startsWith('/') && typeof window !== 'undefined' && window.location?.origin) {
+    try {
+      return new URL(raw, window.location.origin).href;
+    } catch (_) {}
   }
   return raw;
 }
@@ -143,9 +164,6 @@ function resolveRoomMediaUrl(media) {
 export async function createRoom(user, { name = '', isPrivate = false, media = null, useTicket = false } = {}) {
   const code = generateRoomCode();
   const resolvedEmbedUrl = resolveRoomMediaUrl(media);
-  if (media && !/^https?:\/\//i.test(resolvedEmbedUrl)) {
-    throw new Error('Este título não possui um link de reprodução válido.');
-  }
   const payloadMedia = media
     ? {
         id: media.id || `media_${Date.now()}`,
@@ -227,8 +245,8 @@ export async function manageRoomMember(roomId, targetUid, action) {
 
 export async function selectRoomMedia(roomId, mediaItem, isPlaying = true) {
   const resolvedEmbedUrl = resolveRoomMediaUrl(mediaItem);
-  if (mediaItem && !/^https?:\/\//i.test(resolvedEmbedUrl)) {
-    throw new Error('Este título não possui um link de reprodução válido.');
+  if (mediaItem && !resolvedEmbedUrl) {
+    throw new Error('Link de reprodução indisponível para este título.');
   }
   const payloadMedia = mediaItem
     ? {

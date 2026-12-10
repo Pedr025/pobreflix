@@ -733,8 +733,8 @@ ${ldJson}
     const secret = getMediaSigningSecret();
     const safeRoom = String(roomCode || "TV").slice(0, 64);
 
-    // 1. RedeMuvi on-demand play URL -> resolve & seal with watchparty scope
-    const playMatch = clean.match(/^\/(?:api\/)?play\/(movie|filme|series|serie)\/(\d{1,12})(?:\.(mp4|mkv|m3u8|ts))?(?:\?([^#]*))?/i);
+    // 1. RedeMuvi on-demand play URL (relative or absolute) -> resolve & seal with watchparty scope
+    const playMatch = clean.match(/^(?:https?:\/\/[^/\s"'<>]+)?\/(?:api\/)?play\/(movie|filme|series|serie)\/(\d{1,12})(?:\.(mp4|mkv|m3u8|ts))?(?:\?([^#]*))?/i);
     if (playMatch) {
       try {
         const type = playMatch[1].toLowerCase().startsWith("seri") ? "series" : "movie";
@@ -3161,7 +3161,7 @@ ${ldJson}
     }
   });
 
-  app.get("/api/muvi/vod-info/:id", async (req, res) => {
+  app.get(["/api/muvi/vod-info/:id", "/api/muvi/vod-info"], async (req, res) => {
     try {
       const originCheck = checkRequestOrigin(req);
       if (!originCheck.ok) {
@@ -3176,7 +3176,7 @@ ${ldJson}
         res.setHeader("Retry-After", String(rl.retryAfterSec));
         return res.status(429).json({ error: "Muitas requisições." });
       }
-      const vodId = String(req.params.id || "").trim();
+      const vodId = String(req.params.id || req.query.vod_id || req.query.id || "").trim().replace(/^mv_/i, "");
       if (!/^\d{1,12}$/.test(vodId)) {
         return res.status(400).json({ error: "ID do filme inválido." });
       }
@@ -3204,7 +3204,7 @@ ${ldJson}
         return res.status(429).json({ error: "Muitas requisições." });
       }
       const tmdbId = String(req.query.tmdb_id || "").trim();
-      const seriesId = String(req.query.series_id || "").trim();
+      const seriesId = String(req.query.series_id || "").trim().replace(/^sr_/i, "");
       if (tmdbId && !/^\d{1,12}$/.test(tmdbId)) {
         return res.status(400).json({ error: "tmdb_id inválido." });
       }
@@ -3238,7 +3238,7 @@ ${ldJson}
         return res.status(429).json({ error: "Muitas solicitações de reprodução em sequência." });
       }
 
-      const rawId = String(req.params.id || "").trim();
+      const rawId = String(req.params.id || "").trim().replace(/^(?:mv|sr)_/i, "");
       const extMatch = rawId.match(/^(\d{1,12})\.(mp4|mkv|m3u8|ts)$/i);
       const id = extMatch ? extMatch[1] : rawId;
       const ext = String(req.query.ext || (extMatch ? extMatch[2] : "mp4")).trim().toLowerCase();
@@ -3250,19 +3250,25 @@ ${ldJson}
       const validRid = UUID_RE.test(rawRid) ? rawRid : "";
 
       const resolved = await muviService.resolvePlayLink({ type, id, ext });
-      const issued = await buildSignedMediaUrl({
-        basePathOrOrigin: "",
-        secret: getMediaSigningSecret(),
-        sourceUrl: resolved.url,
-        scope: validRid ? "watchparty" : "vod",
-        uid: validRid ? undefined : auth.user.id,
-        rid: validRid || undefined,
-        ttlSeconds: 14400
-      });
-
       const isDirectHttps = /^https:\/\//i.test(resolved.url);
+      let issued: { url: string; cid: string; exp: number } | null = null;
+      try {
+        issued = await buildSignedMediaUrl({
+          basePathOrOrigin: "",
+          secret: getMediaSigningSecret(),
+          sourceUrl: resolved.url,
+          scope: validRid ? "watchparty" : "vod",
+          uid: validRid ? undefined : auth.user.id,
+          rid: validRid || undefined,
+          ttlSeconds: 14400
+        });
+      } catch (signErr: any) {
+        console.warn("[Play Route Signing Warning]:", signErr?.message || signErr);
+      }
+
       const forceProxy = String(req.query.proxy || "") === "1";
-      const primaryUrl = isDirectHttps && !forceProxy ? resolved.url : issued.url;
+      const fallbackProxyUrl = issued?.url || `/api/stream-video?url=${encodeURIComponent(resolved.url)}`;
+      const primaryUrl = isDirectHttps && !forceProxy ? resolved.url : fallbackProxyUrl;
 
       await issueVodGateCookie(req, res, auth.user.id);
       res.setHeader("Cache-Control", "private, no-store");
@@ -3273,9 +3279,9 @@ ${ldJson}
           ok: true,
           url: primaryUrl,
           directUrl: isDirectHttps ? resolved.url : "",
-          proxyUrl: issued.url,
-          cid: issued.cid,
-          expiresAt: Math.min(resolved.expiresAt, issued.exp * 1000)
+          proxyUrl: fallbackProxyUrl,
+          cid: issued?.cid || "",
+          expiresAt: issued ? Math.min(resolved.expiresAt, issued.exp * 1000) : resolved.expiresAt
         });
       }
       return res.redirect(302, primaryUrl);
@@ -3284,8 +3290,8 @@ ${ldJson}
     }
   };
 
-  app.get(["/api/play/movie/:id", "/play/filme/:id"], handlePlayRoute("movie"));
-  app.get(["/api/play/series/:id", "/play/serie/:id"], handlePlayRoute("series"));
+  app.get(["/api/play/movie/:id", "/play/movie/:id", "/play/filme/:id"], handlePlayRoute("movie"));
+  app.get(["/api/play/series/:id", "/play/series/:id", "/play/serie/:id"], handlePlayRoute("series"));
 
   app.get("/api/subtitles", async (req, res) => {
     try {
@@ -3365,6 +3371,15 @@ ${ldJson}
     } catch {
       return res.json({ ok: true, intro: null });
     }
+  });
+
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error("[Express Unhandled API Error]:", err?.message || err);
+    if (res.headersSent) return;
+    const status = Number(err?.status || err?.statusCode || 500);
+    return res.status(status >= 400 && status < 600 ? status : 500).json({
+      error: err?.message || "Erro interno ao processar requisição."
+    });
   });
 
   return app;

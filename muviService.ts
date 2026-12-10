@@ -548,7 +548,8 @@ export class MuviService {
 
   async getSeriesEpisodes(params: { tmdbId?: string; seriesId?: string }): Promise<any> {
     let tmdbId = params.tmdbId && NUMERIC_RE.test(params.tmdbId) ? params.tmdbId : "";
-    let seriesId = params.seriesId && NUMERIC_RE.test(params.seriesId) ? params.seriesId : "";
+    const cleanSeriesParam = String(params.seriesId || "").trim().replace(/^sr_/i, "");
+    let seriesId = cleanSeriesParam && NUMERIC_RE.test(cleanSeriesParam) ? cleanSeriesParam : "";
 
     if (!tmdbId && !seriesId) {
       throw new Error("Informe tmdb_id ou series_id válido.");
@@ -597,7 +598,7 @@ export class MuviService {
       }
 
       let rawSeriesInfo: any = null;
-      if ((!rawCatalogEps || !rawCatalogEps.seasons || Object.keys(rawCatalogEps.seasons).length === 0) && seriesId) {
+      if ((!rawCatalogEps || !rawCatalogEps.seasons || Object.keys(rawCatalogEps.seasons).length === 0 || !rawSeriesInfo) && seriesId) {
         rawSeriesInfo = await this.fetchJson(
           `${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series_info&series_id=${seriesId}`,
           15000
@@ -663,6 +664,12 @@ export class MuviService {
         tmdb_id: resolvedTmdbId,
         name: seriesName,
         cover: seriesCover,
+        info: rawSeriesInfo?.info && typeof rawSeriesInfo.info === "object" ? {
+          plot: rawSeriesInfo.info.plot || "",
+          genre: rawSeriesInfo.info.genre || "",
+          releaseDate: rawSeriesInfo.info.releaseDate || rawSeriesInfo.info.release_date || "",
+          rating: rawSeriesInfo.info.rating || rawSeriesInfo.info.rating_5based || ""
+        } : undefined,
         total_episodes: seasonsList.reduce((acc, s) => acc + s.episodes.length, 0),
         seasons: seasonsList
       };
@@ -679,7 +686,7 @@ export class MuviService {
 
   async resolvePlayLink(params: { type: "movie" | "series"; id: string; ext?: string }): Promise<{ url: string; expiresAt: number }> {
     const type = params.type === "series" ? "series" : "movie";
-    const id = String(params.id || "").trim();
+    const id = String(params.id || "").trim().replace(/^(?:mv|sr)_/i, "");
     if (!NUMERIC_RE.test(id)) {
       throw new Error("ID de reprodução inválido.");
     }
@@ -696,30 +703,54 @@ export class MuviService {
 
     const promise = (async () => {
       const { baseUrl, username, password } = this.getConfig();
-      const targetUrl = `${baseUrl}/${type}/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${id}.${ext}`;
-      const res = await fetch(targetUrl, {
-        method: "GET",
-        redirect: "manual",
-        headers: {
-          Accept: "*/*",
-          "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        },
-        signal: AbortSignal.timeout(12000)
-      });
+      const initialUrl = `${baseUrl}/${type}/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${id}.${ext}`;
+      let targetUrl = initialUrl;
+      let resolvedUrl = "";
 
-      if (res.status === 429) {
-        throw new Error("Limite temporário de requisições atingido. Tente novamente em instantes.");
+      for (let hop = 0; hop < 3; hop++) {
+        const res = await fetch(targetUrl, {
+          method: "GET",
+          redirect: "manual",
+          headers: {
+            Accept: "*/*",
+            "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          },
+          signal: AbortSignal.timeout(12000)
+        });
+
+        if (res.status === 429) {
+          try { await res.body?.cancel?.(); } catch {}
+          throw new Error("Limite temporário de requisições atingido. Tente novamente em instantes.");
+        }
+
+        const loc = res.headers.get("location") || "";
+        try { await res.body?.cancel?.(); } catch {}
+        if (!loc) {
+          if (hop > 0 && targetUrl !== initialUrl) {
+            resolvedUrl = targetUrl;
+            break;
+          }
+          throw new Error(`Link de reprodução indisponível (HTTP ${res.status}).`);
+        }
+
+        const nextUrl = sanitizeHttpUrl(new URL(loc, targetUrl).href, "");
+        if (!nextUrl) {
+          throw new Error("Link de reprodução inválido.");
+        }
+        const nextHost = new URL(nextUrl).hostname.toLowerCase();
+        if (!nextHost.endsWith("redemuvi.lat")) {
+          resolvedUrl = nextUrl;
+          break;
+        }
+        targetUrl = nextUrl;
       }
 
-      const loc = res.headers.get("location") || "";
-      if (!loc) {
-        throw new Error(`Link de reprodução indisponível (HTTP ${res.status}).`);
+      if (!resolvedUrl && targetUrl !== initialUrl) {
+        resolvedUrl = sanitizeHttpUrl(targetUrl, "");
       }
-
-      const resolvedUrl = sanitizeHttpUrl(loc, "");
       if (!resolvedUrl) {
-        throw new Error("Link de reprodução inválido.");
+        throw new Error("Link de reprodução indisponível.");
       }
 
       const parsedLoc = new URL(resolvedUrl);

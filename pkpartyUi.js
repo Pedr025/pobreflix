@@ -101,11 +101,130 @@ export function fixMojibake(str) {
 export function extractInternalPlayPath(raw) {
   const s = String(raw || '').trim();
   if (!s) return '';
-  const m = s.match(/^(?:https?:\/\/[^/\s"'<>]+)?(\/(?:api\/)?play\/(?:movie|series|filme|serie)\/[^"'\s<>#]+)$/i);
+  const m = s.match(/^(?:https?:\/\/[^/\s"'<>]+)?(\/(?:api\/)?play\/(movie|series|filme|serie)\/[^"'\s<>#]+)$/i);
   if (m && m[1]) {
-    return m[1].replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
+    let cleaned = m[1].replace(/(?:%22|%27|%20|%0A|%0D|["',;\s])+$/gi, '').trim();
+    cleaned = cleaned.replace(/^\/play\/(movie|filme)\//i, '/api/play/movie/');
+    cleaned = cleaned.replace(/^\/play\/(series|serie)\//i, '/api/play/series/');
+    cleaned = cleaned.replace(/^\/api\/play\/filme\//i, '/api/play/movie/');
+    cleaned = cleaned.replace(/^\/api\/play\/serie\//i, '/api/play/series/');
+    return cleaned;
   }
   return '';
+}
+
+export function buildItemPlayUrl(item) {
+  if (!item || typeof item !== 'object') return '';
+  const epId = String(item.episode_id || (item.isEpisode ? item.muvi_id : '') || '').trim().replace(/^(?:mv|sr)_/i, '');
+  const isSeriesEpisode = Boolean(epId && /^\d{1,12}$/.test(epId));
+  const movieId = !item.isSerie ? String(item.muvi_id || '').trim().replace(/^mv_/i, '') : '';
+  const targetType = isSeriesEpisode ? 'series' : (movieId && /^\d{1,12}$/.test(movieId) ? 'movie' : '');
+  const targetId = isSeriesEpisode ? epId : movieId;
+  if (!targetType || !targetId) return '';
+
+  const ext = String(item.ext || 'mp4').trim().toLowerCase().replace(/^\./, '') || 'mp4';
+  const qs = new URLSearchParams();
+  qs.set('ext', ext);
+
+  const tmdbRaw = String(item.tmdb_id || '').trim();
+  const baseNumericId = /^\d{1,12}$/.test(tmdbRaw)
+    ? tmdbRaw
+    : (/^\d{1,12}$/.test(String(item.id || '').split('_')[0]) ? String(item.id).split('_')[0] : '');
+  if (baseNumericId) qs.set('tmdb_id', baseNumericId);
+
+  const seriesRaw = String(item.series_id || (isSeriesEpisode ? '' : '')).trim().replace(/^sr_/i, '');
+  if (/^\d{1,12}$/.test(seriesRaw)) qs.set('series_id', seriesRaw);
+  if (!isSeriesEpisode && /^\d{1,12}$/.test(targetId)) qs.set('muvi_id', targetId);
+
+  const sNum = Number(item.season_num || item.numero_temporada || 0);
+  const eNum = Number(item.episode_num || item.numero || 0);
+  if (Number.isFinite(sNum) && sNum > 0) qs.set('s', String(Math.floor(sNum)));
+  if (Number.isFinite(eNum) && eNum > 0) qs.set('e', String(Math.floor(eNum)));
+
+  return `/api/play/${targetType}/${encodeURIComponent(targetId)}?${qs.toString()}`;
+}
+
+export function extractMediaMetaHints(source) {
+  const obj = source && typeof source === 'object' ? source : {};
+  const rawId = String(obj.media_id || obj.id || '').trim();
+  const rawUrl = String(obj.media_url || obj.embed_url || obj.url || obj.player || '').trim();
+  const title = String(obj.media_title || obj.nome || obj.title || '').trim();
+  const category = String(obj.media_category || obj.categoria || '').trim();
+
+  let type = obj.isSerie || obj.isEpisode || /_S\d+E\d+/i.test(rawId) || /série|serie/i.test(category)
+    ? 'series'
+    : 'movie';
+  let playId = '';
+  let ext = String(obj.ext || 'mp4').trim().toLowerCase();
+  let tmdbId = /^\d{1,12}$/.test(String(obj.tmdb_id || '').trim()) ? String(obj.tmdb_id).trim() : '';
+  let muviId = /^\d{1,12}$/.test(String(obj.muvi_id || '').trim().replace(/^(?:mv|sr)_/i, ''))
+    ? String(obj.muvi_id).trim().replace(/^(?:mv|sr)_/i, '')
+    : '';
+  let seriesId = /^\d{1,12}$/.test(String(obj.series_id || '').trim().replace(/^sr_/i, ''))
+    ? String(obj.series_id).trim().replace(/^sr_/i, '')
+    : '';
+  let seasonNum = Number(obj.season_num || 0) || 0;
+  let episodeNum = Number(obj.episode_num || 0) || 0;
+
+  const playPath = extractInternalPlayPath(rawUrl);
+  if (playPath) {
+    const m = playPath.match(/^\/api\/play\/(movie|series)\/(\d{1,12})(?:\.(mp4|mkv|m3u8|ts))?(?:\?([^#]*))?/i);
+    if (m) {
+      type = m[1].toLowerCase() === 'series' ? 'series' : 'movie';
+      playId = m[2];
+      const params = new URLSearchParams(m[4] || '');
+      if (params.get('ext')) ext = String(params.get('ext')).trim().toLowerCase();
+      else if (m[3]) ext = String(m[3]).trim().toLowerCase();
+      if (!tmdbId && /^\d{1,12}$/.test(params.get('tmdb_id') || '')) tmdbId = String(params.get('tmdb_id'));
+      if (!muviId && /^\d{1,12}$/.test(params.get('muvi_id') || '')) muviId = String(params.get('muvi_id'));
+      if (!seriesId && /^\d{1,12}$/.test(params.get('series_id') || '')) seriesId = String(params.get('series_id'));
+      if (!seasonNum && Number(params.get('s') || 0) > 0) seasonNum = Number(params.get('s'));
+      if (!episodeNum && Number(params.get('e') || 0) > 0) episodeNum = Number(params.get('e'));
+      if (type === 'movie' && !muviId) muviId = playId;
+    }
+  }
+
+  const epMatch = rawId.match(/^(.+?)_S(\d+)E(\d+)$/i);
+  if (epMatch) {
+    type = 'series';
+    if (!seasonNum) seasonNum = parseInt(epMatch[2], 10) || 0;
+    if (!episodeNum) episodeNum = parseInt(epMatch[3], 10) || 0;
+    const basePart = epMatch[1];
+    if (!tmdbId && /^\d{1,12}$/.test(basePart)) tmdbId = basePart;
+    if (!seriesId && /^sr_(\d{1,12})$/i.test(basePart)) seriesId = basePart.replace(/^sr_/i, '');
+  } else if (rawId) {
+    const mvMatch = rawId.match(/^mv_(\d{1,12})/i);
+    const srMatch = rawId.match(/^sr_(\d{1,12})/i);
+    const numMatch = rawId.match(/^(\d{1,12})(?:_|$)/);
+    if (mvMatch && !muviId) muviId = mvMatch[1];
+    else if (srMatch && !seriesId) {
+      seriesId = srMatch[1];
+      type = 'series';
+    } else if (numMatch && !tmdbId) {
+      tmdbId = numMatch[1];
+    }
+  }
+
+  const titleEpMatch = title.match(/\bT(\d+)\s*[:·•x-]\s*E(\d+)\b/i);
+  if (titleEpMatch) {
+    type = 'series';
+    if (!seasonNum) seasonNum = parseInt(titleEpMatch[1], 10) || 0;
+    if (!episodeNum) episodeNum = parseInt(titleEpMatch[2], 10) || 0;
+  }
+
+  return {
+    type,
+    playId,
+    ext: ext || 'mp4',
+    tmdbId,
+    muviId,
+    seriesId,
+    seasonNum,
+    episodeNum,
+    rawId,
+    title,
+    category
+  };
 }
 
 export function normalizeMediaStreamUrl(raw) {
@@ -241,14 +360,7 @@ export function getMediaUrl(item) {
   }
   const normalized = normalizeMediaStreamUrl(url);
   if (normalized) return normalized;
-  const cleanExt = String(item.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
-  if (item.episode_id) {
-    return `/api/play/series/${encodeURIComponent(String(item.episode_id).trim())}.${cleanExt}`;
-  }
-  if (!item.isSerie && !String(item.id || '').includes('_S') && item.muvi_id) {
-    return `/api/play/movie/${encodeURIComponent(String(item.muvi_id).trim())}.${cleanExt}`;
-  }
-  return '';
+  return buildItemPlayUrl(item);
 }
 
 export function getMediaCover(item) {
@@ -444,14 +556,13 @@ export async function fetchMoviesCatalog() {
       const processed = data.map((m) => {
         if (!m) return null;
         const isSerie = Boolean(m.isSerie || String(m.id || '').includes('_S'));
-        const cleanExt = String(m.ext || 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
         return {
           ...m,
           nome: fixMojibake(m.nome),
           categoria: fixMojibake(m.categoria),
           isSerie,
           tipo: isSerie ? 'serie' : 'filme',
-          embed_url: !isSerie && m.muvi_id ? `/api/play/movie/${m.muvi_id}.${cleanExt}` : (m.embed_url || '')
+          embed_url: !isSerie && m.muvi_id ? buildItemPlayUrl({ ...m, isSerie: false }) : (m.embed_url || '')
         };
       }).filter(Boolean);
 
