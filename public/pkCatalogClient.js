@@ -241,6 +241,68 @@
         return String(prefix || 'row-') + (clean || 'geral');
     }
 
+    function uniqueDomId(prefix, val, usedSet) {
+        var base = safeDomId(prefix, val);
+        if (!usedSet || typeof usedSet.has !== 'function') return base;
+        if (!usedSet.has(base)) {
+            usedSet.add(base);
+            return base;
+        }
+        var n = 2;
+        while (usedSet.has(base + '-' + n)) {
+            n += 1;
+        }
+        var unique = base + '-' + n;
+        usedSet.add(unique);
+        return unique;
+    }
+
+    function escapeHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function groupMovieCategories(movies, options) {
+        var opts = options || {};
+        var minItems = Number(opts.minItems != null ? opts.minItems : 3);
+        var divertidos = (opts.divertidos && typeof opts.divertidos === 'object') ? opts.divertidos : {};
+        var usedIds = new Set(Array.isArray(opts.reservedIds) ? opts.reservedIds : ['row-lancamentos-recente', 'row-series-especial']);
+        var byCat = new Map();
+        var list = Array.isArray(movies) ? movies : [];
+
+        for (var i = 0; i < list.length; i++) {
+            var m = list[i];
+            if (!m || m.isSerie) continue;
+            var catName = fixMojibake(m.categoria || 'Outros').trim() || 'Outros';
+            var arr = byCat.get(catName);
+            if (!arr) {
+                arr = [];
+                byCat.set(catName, arr);
+            }
+            arr.push(m);
+        }
+
+        var result = [];
+        byCat.forEach(function (items, category) {
+            if (items.length < minItems) return;
+            var lowerCat = category.toLowerCase();
+            var displayName = divertidos[lowerCat] || category.toUpperCase();
+            var rowId = uniqueDomId('row-', category, usedIds);
+            result.push({
+                category: category,
+                displayName: displayName,
+                rowId: rowId,
+                items: items
+            });
+        });
+
+        return result;
+    }
+
     function findItemInCatalog(list, targetId) {
         if (!Array.isArray(list) || !targetId) return null;
         var key = String(targetId).trim();
@@ -895,6 +957,9 @@
         fixMojibake: fixMojibake,
         getTmdbId: getTmdbId,
         safeDomId: safeDomId,
+        uniqueDomId: uniqueDomId,
+        escapeHtml: escapeHtml,
+        groupMovieCategories: groupMovieCategories,
         findItemInCatalog: findItemInCatalog,
         isRedeMuviItem: isRedeMuviItem,
         getStoredAccessToken: getStoredAccessToken,
