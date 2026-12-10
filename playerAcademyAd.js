@@ -895,17 +895,39 @@ async function fetchMuviSeriesEpisodesForGallery(baseId, seriesId) {
         if (baseId) qs.set('tmdb_id', baseId);
         if (seriesId) qs.set('series_id', seriesId);
         const res = await fetch(`/api/muvi/series-episodes?${qs.toString()}`);
-        if (!res.ok) return [];
-        const data = await res.json();
-        const seasons = Array.isArray(data?.seasons) ? data.seasons : [];
-        const flat = [];
-        seasons.forEach((sec) => {
-            if (Array.isArray(sec?.episodes)) {
-                sec.episodes.forEach((ep) => flat.push(ep));
+        if (res.ok) {
+            const data = await res.json();
+            const seasons = Array.isArray(data?.seasons) ? data.seasons : [];
+            const flat = [];
+            seasons.forEach((sec) => {
+                if (Array.isArray(sec?.episodes)) {
+                    sec.episodes.forEach((ep) => flat.push(ep));
+                }
+            });
+            if (flat.length > 0) return flat;
+        }
+        if (typeof window !== 'undefined' && typeof window.__pkFetchRedeMuviEpisodes === 'function') {
+            const directRes = await window.__pkFetchRedeMuviEpisodes({
+                tmdb_id: baseId || '',
+                series_id: seriesId || ''
+            });
+            if (Array.isArray(directRes?.episodes) && directRes.episodes.length > 0) {
+                return directRes.episodes;
             }
-        });
-        return flat;
+        }
+        return [];
     } catch (_) {
+        try {
+            if (typeof window !== 'undefined' && typeof window.__pkFetchRedeMuviEpisodes === 'function') {
+                const directRes = await window.__pkFetchRedeMuviEpisodes({
+                    tmdb_id: baseId || '',
+                    series_id: seriesId || ''
+                });
+                if (Array.isArray(directRes?.episodes) && directRes.episodes.length > 0) {
+                    return directRes.episodes;
+                }
+            }
+        } catch (_err) {}
         return [];
     }
 }
