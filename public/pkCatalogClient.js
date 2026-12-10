@@ -141,9 +141,9 @@
 
     function purgeLegacyStorageKeys() {
         try {
-            if (localStorage.getItem('pk_catalog_source_ver') !== 'redemuvi_v1') {
+            if (localStorage.getItem('pk_catalog_source_ver') !== 'redemuvi_v2') {
                 localStorage.removeItem('cached_filmes_db');
-                localStorage.setItem('pk_catalog_source_ver', 'redemuvi_v1');
+                localStorage.setItem('pk_catalog_source_ver', 'redemuvi_v2');
             }
             var toRemove = [];
             for (var i = 0; i < localStorage.length; i++) {
@@ -178,28 +178,45 @@
             0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
             0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C, 0x017E: 0x9E, 0x0178: 0x9F
         };
-        try {
-            var len = result.length;
-            var bytes = new Uint8Array(len);
-            for (var i = 0; i < len; i++) {
-                var code = result.charCodeAt(i);
-                bytes[i] = win1252ToByte[code] || (code & 0xFF);
+        var canDecodeAsSingleBytes = true;
+        var hasHighByte = false;
+        for (var c = 0; c < result.length; c++) {
+            var codePt = result.charCodeAt(c);
+            if (codePt > 0xFF && win1252ToByte[codePt] === undefined) {
+                canDecodeAsSingleBytes = false;
+                break;
             }
-            var decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-            if (decoded && decoded !== result) return decoded;
-        } catch (_) {}
-        return result
-            .replace(/Ã¡/g, 'á').replace(/Ã /g, 'à').replace(/Ã¢/g, 'â').replace(/Ã£/g, 'ã').replace(/Ã¤/g, 'ä')
-            .replace(/Ã©/g, 'é').replace(/Ã¨/g, 'è').replace(/Ãª/g, 'ê').replace(/Ã«/g, 'ë')
-            .replace(/Ã­/g, 'í').replace(/Ã¬/g, 'ì').replace(/Ã®/g, 'î').replace(/Ã¯/g, 'ï')
-            .replace(/Ã³/g, 'ó').replace(/Ã²/g, 'ò').replace(/Ã´/g, 'ô').replace(/Ãµ/g, 'õ').replace(/Ã¶/g, 'ö')
-            .replace(/Ãº/g, 'ú').replace(/Ã¹/g, 'ù').replace(/Ã»/g, 'û').replace(/Ã¼/g, 'ü')
-            .replace(/Ã§/g, 'ç').replace(/Ã±/g, 'ñ')
-            .replace(/Ã\u0081/g, 'Á').replace(/Ã\u0089/g, 'É').replace(/Ã\u008D/g, 'Í')
-            .replace(/Ã\u0093/g, 'Ó').replace(/Ã\u009A/g, 'Ú').replace(/Ã\u0087/g, 'Ç')
-            .replace(/Ã\u0083/g, 'Ã').replace(/Ã\u0095/g, 'Õ')
-            .replace(/â\u0080\u0093/g, '–').replace(/â\u0080\u0094/g, '—').replace(/â\u0080\u0099/g, "'")
-            .replace(/â\u0080\u009C/g, '"').replace(/â\u0080\u009D/g, '"').replace(/Â/g, '');
+            if (codePt >= 0xC2) {
+                hasHighByte = true;
+            }
+        }
+        if (canDecodeAsSingleBytes && hasHighByte && /[\u00C2-\u00F4][\u0080-\u00BF\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178]/.test(result)) {
+            try {
+                var len = result.length;
+                var bytes = new Uint8Array(len);
+                for (var i = 0; i < len; i++) {
+                    var code = result.charCodeAt(i);
+                    bytes[i] = win1252ToByte[code] !== undefined ? win1252ToByte[code] : (code & 0xFF);
+                }
+                var decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+                if (decoded && decoded !== result) return decoded;
+            } catch (_) {}
+        }
+        if (/[\u00C2\u00C3\u00E2]/.test(result)) {
+            return result
+                .replace(/Ã¡/g, 'á').replace(/Ã /g, 'à').replace(/Ã¢/g, 'â').replace(/Ã£/g, 'ã').replace(/Ã¤/g, 'ä')
+                .replace(/Ã©/g, 'é').replace(/Ã¨/g, 'è').replace(/Ãª/g, 'ê').replace(/Ã«/g, 'ë')
+                .replace(/Ã­/g, 'í').replace(/Ã¬/g, 'ì').replace(/Ã®/g, 'î').replace(/Ã¯/g, 'ï')
+                .replace(/Ã³/g, 'ó').replace(/Ã²/g, 'ò').replace(/Ã´/g, 'ô').replace(/Ãµ/g, 'õ').replace(/Ã¶/g, 'ö')
+                .replace(/Ãº/g, 'ú').replace(/Ã¹/g, 'ù').replace(/Ã»/g, 'û').replace(/Ã¼/g, 'ü')
+                .replace(/Ã§/g, 'ç').replace(/Ã±/g, 'ñ')
+                .replace(/Ã\u0081/g, 'Á').replace(/Ã\u0089/g, 'É').replace(/Ã\u008D/g, 'Í')
+                .replace(/Ã\u0093/g, 'Ó').replace(/Ã\u009A/g, 'Ú').replace(/Ã\u0087/g, 'Ç')
+                .replace(/Ã\u0083/g, 'Ã').replace(/Ã\u0095/g, 'Õ')
+                .replace(/â\u0080\u0093/g, '–').replace(/â\u0080\u0094/g, '—').replace(/â\u0080\u0099/g, "'")
+                .replace(/â\u0080\u009C/g, '"').replace(/â\u0080\u009D/g, '"').replace(/Â(?=[\u0080-\u00BF])/g, '');
+        }
+        return result;
     }
 
     function getTmdbId(item) {

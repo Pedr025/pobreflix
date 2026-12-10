@@ -129,35 +129,6 @@ function patchIndexHtml(html: string): string {
   );
 
   out = out.replace(
-    `                const rowId = \`row-\${cat.replace(/\\s+/g, '-')}\`;
-
-                section.innerHTML = \`
-                    <div class="section-header">
-                        <h2 class="section-title">\${displayName}</h2>
-                    </div>
-                    <div class="movie-row" id="\${rowId}"></div>
-                \`;
-
-                const row = section.querySelector(\`#\${rowId}\`);
-                const catFrag = document.createDocumentFragment();
-                filtered.forEach(m => {`,
-    `                const rowId = window.PKCatalog
-                    ? window.PKCatalog.safeDomId('row-', cat)
-                    : ('row-' + String(cat || 'cat').toLowerCase().replace(/[^a-z0-9]+/g, '-'));
-
-                section.innerHTML = \`
-                    <div class="section-header">
-                        <h2 class="section-title">\${displayName}</h2>
-                    </div>
-                    <div class="movie-row" id="\${rowId}"></div>
-                \`;
-
-                const row = section.querySelector(\`#\${rowId}\`);
-                const catFrag = document.createDocumentFragment();
-                filtered.slice(0, 36).forEach(m => {`
-  );
-
-  out = out.replace(
     `            const rawId = item.tmdbId || (item.id ? String(item.id).split('_')[0] : null);`,
     `            const rawId = item.tmdbId || (window.PKCatalog ? window.PKCatalog.getTmdbId(item) : '') || (item.id ? String(item.id).split('_')[0] : null);`
   );
@@ -413,14 +384,14 @@ function patchIndexHtml(html: string): string {
   out = out.replace(
     `            const row = section.querySelector('#christmas-row');
             const frag = document.createDocumentFragment();
-            christmasMovies.forEach(m => frag.appendChild(createMovieCard(m)));
+            christmasMovies.slice(0, 15).forEach(m => frag.appendChild(createMovieCard(m)));
             row.appendChild(frag);
 
             return section;
         }`,
     `            const row = section.querySelector('#christmas-row');
             const frag = document.createDocumentFragment();
-            christmasMovies.forEach(m => frag.appendChild(createMovieCard(m)));
+            christmasMovies.slice(0, 15).forEach(m => frag.appendChild(createMovieCard(m)));
             row.appendChild(frag);
 
             return section;
