@@ -279,23 +279,45 @@ export async function fetchActivitySafe(targetUid) {
 }
 
 export async function loadProfileAndActivity(targetUid) {
+    const isSelf = targetUid === state.currentUser?.id;
     const [socialRes, activityRes, ownRowRes] = await Promise.all([
         supabase.rpc('get_social_profile', { p_target_uid: targetUid }),
         fetchActivitySafe(targetUid),
-        targetUid === state.currentUser.id
-            ? supabase.from('profiles').select('pet_data, shared_pet_id, email, role, vip, premium, vip_duo, tickets').eq('id', state.currentUser.id).maybeSingle()
+        isSelf
+            ? supabase.from('profiles').select('*').eq('id', state.currentUser.id).maybeSingle()
             : Promise.resolve({ data: null })
     ]);
 
-    if (socialRes.error || !socialRes.data) {
+    let socialData = (!socialRes.error && socialRes.data) ? socialRes.data : null;
+    if (!socialData && isSelf && (ownRowRes?.data || state.ownProfile)) {
+        const base = ownRowRes?.data || state.ownProfile || {};
+        let friendsCount = Number(base.friends_count) || 0;
+        try {
+            const { count } = await supabase
+                .from('friendships')
+                .select('friend_id', { count: 'exact', head: true })
+                .eq('user_id', targetUid);
+            if (typeof count === 'number') friendsCount = count;
+        } catch (_) {}
+        socialData = {
+            ...base,
+            id: base.id || targetUid,
+            friends_count: friendsCount,
+            rooms_created_count: Array.isArray(base.rooms_created) ? base.rooms_created.length : 0,
+            rooms_created: Array.isArray(base.rooms_created) ? base.rooms_created : [],
+            is_self: true
+        };
+    }
+
+    if (!socialData) {
         return false;
     }
 
-    state.viewedProfile = socialRes.data;
+    state.viewedProfile = socialData;
     state.activityData = activityRes || {};
     if (ownRowRes?.data) {
         state.ownProfile = { ...state.viewedProfile, ...ownRowRes.data };
-    } else if (targetUid === state.currentUser.id) {
+    } else if (isSelf) {
         state.ownProfile = { ...state.viewedProfile };
     }
     return true;

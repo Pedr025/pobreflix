@@ -7,6 +7,7 @@ import {
 import {
     AVATAR_SECTIONS,
     AVATAR_BORDERS,
+    PROFILE_COVERS,
     formatAvatarLabel
 } from '/avatarsData.js';
 import {
@@ -112,12 +113,14 @@ export function renderHeroAndStats() {
 
     const extraVal = document.getElementById('statExtraValue');
     const extraLabel = document.getElementById('statExtraLabel');
-    if (state.isViewingSelf) {
-        extraVal.textContent = String(Number(p.tickets) || 0);
-        extraLabel.textContent = 'Fichas Party';
-    } else {
-        extraVal.textContent = `Nv. ${level}`;
-        extraLabel.textContent = 'Nível PK';
+    if (extraVal && extraLabel) {
+        if (state.isViewingSelf) {
+            extraVal.textContent = String(Number(p.tickets) || 0);
+            extraLabel.textContent = 'Fichas Party';
+        } else {
+            extraVal.textContent = `Nv. ${level}`;
+            extraLabel.textContent = 'Nível PK';
+        }
     }
 
     renderHeroActionButtons();
@@ -388,7 +391,7 @@ export async function renderOverviewTab() {
             const name = escapeHtml(room?.name || 'Sala PK Party');
             const code = String(room?.code || '').trim();
             const isPrivate = Boolean(room?.is_private);
-            const isLive = Boolean(room?.is_active);
+            const isLive = Boolean(room?.is_live || room?.is_active);
             const mediaTitle = escapeHtml(room?.media_title || '');
             const canEnter = Boolean(code && (!isPrivate || state.isViewingSelf));
             const targetHref = canEnter ? `/pkparty.html?room=${encodeURIComponent(code)}` : '/pkparty.html';
@@ -424,12 +427,15 @@ export function initEditTab() {
         background_url: p.background_url || ''
     };
 
-    document.getElementById('editDisplayName').value = state.editDraft.display_name;
-    document.getElementById('editUsername').value = state.editDraft.username;
-    document.getElementById('editBio').value = state.editDraft.bio;
-    document.getElementById('editBackgroundUrl').value = state.editDraft.background_url;
+    const nameEl = document.getElementById('editDisplayName');
+    const userEl = document.getElementById('editUsername');
+    const bioEl = document.getElementById('editBio');
+    if (nameEl) nameEl.value = state.editDraft.display_name;
+    if (userEl) userEl.value = state.editDraft.username;
+    if (bioEl) bioEl.value = state.editDraft.bio;
     updateBioCounter();
     updateEditPreview();
+    renderCoversPicker();
     renderBordersPicker();
     renderAvatarCategories();
     renderAvatarsGrid();
@@ -445,25 +451,75 @@ export function updateEditPreview() {
     const isVip = Boolean(state.viewedProfile?.vip || state.viewedProfile?.vip_duo || state.ownProfile?.premium);
     document.getElementById('editVipUpsellBtn')?.classList.toggle('hidden', isVip);
 
+    const previewCard = document.getElementById('editPreviewCard');
+    if (previewCard) {
+        const safeBg = safeCssUrl(state.editDraft.background_url);
+        previewCard.style.backgroundImage = safeBg ? `url("${safeBg}")` : '';
+    }
+
     const avatarEl = document.getElementById('editPreviewAvatar');
     const safePhoto = safeHttpUrl(state.editDraft.photo_url) || getFallbackAvatar(state.editDraft.display_name || 'PK');
-    avatarEl.src = safePhoto;
+    if (avatarEl) avatarEl.src = safePhoto;
 
     const borderEl = document.getElementById('editPreviewBorder');
     const safeBorder = safeHttpUrl(state.editDraft.border_url);
-    if (safeBorder) {
-        borderEl.src = safeBorder;
-        borderEl.classList.remove('hidden');
-    } else {
-        borderEl.src = '';
-        borderEl.classList.add('hidden');
+    if (borderEl) {
+        if (safeBorder) {
+            borderEl.src = safeBorder;
+            borderEl.classList.remove('hidden');
+        } else {
+            borderEl.src = '';
+            borderEl.classList.add('hidden');
+        }
     }
 
-    document.getElementById('editPreviewName').textContent = state.editDraft.display_name || 'Usuário PK';
+    const namePreviewEl = document.getElementById('editPreviewName');
+    if (namePreviewEl) namePreviewEl.textContent = state.editDraft.display_name || 'Usuário PK';
+
     const foundBorder = AVATAR_BORDERS.find((b) => b.url === state.editDraft.border_url);
-    document.getElementById('editPreviewBorderLabel').textContent = foundBorder
-        ? foundBorder.label
-        : (state.editDraft.border_url ? 'Borda personalizada' : 'Sem borda animada');
+    const borderLabelEl = document.getElementById('editPreviewBorderLabel');
+    if (borderLabelEl) {
+        borderLabelEl.textContent = foundBorder
+            ? foundBorder.label
+            : (state.editDraft.border_url ? 'Borda personalizada' : 'Sem borda animada');
+    }
+
+    const foundCover = PROFILE_COVERS.find((c) => c.url === state.editDraft.background_url);
+    const coverLabelEl = document.getElementById('editPreviewCoverLabel');
+    if (coverLabelEl) {
+        coverLabelEl.textContent = foundCover
+            ? foundCover.label
+            : (state.editDraft.background_url ? 'Fundo personalizado' : 'Fundo padrão escuro');
+    }
+}
+
+function renderCoversPicker() {
+    const grid = document.getElementById('coversPickerGrid');
+    if (!grid) return;
+
+    const noneHtml = `
+        <button type="button" class="pk-cover-tile ${!state.editDraft.background_url ? 'selected' : ''}" data-cover-url="" title="Fundo padrão escuro">
+            <span class="text-[11px] font-bold text-zinc-400">Nenhum</span>
+        </button>
+    `;
+
+    const itemsHtml = PROFILE_COVERS.map((c) => {
+        const selected = state.editDraft.background_url === c.url;
+        return `
+            <button type="button" class="pk-cover-tile ${selected ? 'selected' : ''}" data-cover-url="${escapeHtml(c.url)}" title="${escapeHtml(c.label)}" aria-label="${escapeHtml(c.label)}">
+                <img src="${escapeHtml(c.url)}" alt="${escapeHtml(c.label)}" loading="lazy" referrerpolicy="no-referrer">
+            </button>
+        `;
+    }).join('');
+
+    grid.innerHTML = noneHtml + itemsHtml;
+    grid.querySelectorAll('.pk-cover-tile').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            state.editDraft.background_url = btn.dataset.coverUrl || '';
+            updateEditPreview();
+            renderCoversPicker();
+        });
+    });
 }
 
 function renderBordersPicker() {
@@ -872,24 +928,31 @@ export async function loadAndRenderFriendsTab() {
     }
 
     const friendsGrid = document.getElementById('friendsListGrid');
+    if (!friendsGrid) return;
     try {
-        const { data: rows } = await supabase
+        const { data: rows, error: fsErr } = await supabase
             .from('friendships')
             .select('friend_id')
             .eq('user_id', targetUid)
             .limit(100);
+        if (fsErr) throw fsErr;
         const friendIds = (rows || []).map((r) => r.friend_id).filter(Boolean);
         if (friendIds.length === 0) {
             friendsGrid.innerHTML = `<div class="col-span-full text-sm text-zinc-500 py-6 text-center">Nenhum amigo conectado ainda.</div>`;
             return;
         }
-        const { data: profiles } = await supabase.rpc('get_public_profiles', {
+        const { data: profiles, error: profErr } = await supabase.rpc('get_public_profiles', {
             p_ids: friendIds,
             p_search: null,
             p_limit: 100,
             p_offset: 0
         });
+        if (profErr) throw profErr;
         const list = Array.isArray(profiles) ? profiles : [];
+        if (list.length === 0) {
+            friendsGrid.innerHTML = `<div class="col-span-full text-sm text-zinc-500 py-6 text-center">Nenhum amigo conectado ainda.</div>`;
+            return;
+        }
         friendsGrid.innerHTML = list.map((f) => {
             const name = escapeHtml(f.display_name || 'Membro PK');
             const photo = safeHttpUrl(f.photo_url) || getFallbackAvatar(f.display_name || 'PK');

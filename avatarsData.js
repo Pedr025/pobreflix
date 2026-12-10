@@ -828,12 +828,6 @@ export const AVATAR_BORDERS = [
     "label": "Borda Animada 33",
     "url": "https://cdn.discordapp.com/avatar-decoration-presets/a_66f69effef43b4f7c4f5d0739079a947.png?size=240&passthrough=true",
     "vipOnly": true
-  },
-  {
-    "id": "border_34",
-    "label": "Em Chamas",
-    "url": "https://muse.ai/files/899917066532896/1187095757085315/w3bzgz3j64kuqpasf4fhfdup/decoracao_fogo_animado_288.gif",
-    "vipOnly": true
   }
 ];
 
@@ -843,3 +837,59 @@ export function isVipOnlyBorderUrl(url) {
   const found = AVATAR_BORDERS.find((b) => b.url === target);
   return found ? Boolean(found.vipOnly) : false;
 }
+
+export const DEFAULT_PROFILE_COVER_URL = 'https://i.pinimg.com/originals/c0/e7/4c/c0e74c1e2e69e6cd6218a014e824a30b.gif';
+
+export const PROFILE_COVERS = [
+  { label: 'Capa Padrão', url: DEFAULT_PROFILE_COVER_URL, isDefault: true },
+  { label: 'Luffy Tempestade', url: 'https://wallpapers-clan.com/wp-content/uploads/2025/08/luffy-one-piece-lightning-storm-animated-gif-wallpaper-preview.gif' },
+  { label: 'Capa Animada 1', url: 'https://i.pinimg.com/originals/e9/e0/7c/e9e07cd1308b531c59510f3dad4263aa.gif' },
+  { label: 'Capa Animada 2', url: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT9H-cA7mJDAO526MG3IxkOp9BEuPup-S8BStwm_7cFZA&s=10' },
+  { label: 'The Witcher Geralt', url: 'https://wallpapers-clan.com/wp-content/uploads/2025/09/witcher-geralt-aesthetic-gif-pc-wallpaper-preview.gif' },
+  { label: 'Capa Animada 3', url: 'https://images.steamusercontent.com/ugc/1792974219414477852/F9307BFA70E7ED4D2F6DAB56228A68B1883B29C3/?imw=637&imh=358&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=true' },
+  { label: 'Capa Animada 4', url: 'https://giffiles.alphacoders.com/350/35060.gif' },
+  { label: 'Homem de Ferro', url: 'https://wallpapers-clan.com/wp-content/uploads/2025/10/marvel-iron-man-tony-stark-underwater-gif-desktop-wallpaper-preview.gif' },
+  { label: 'Miles Morales', url: 'https://wallpapers-clan.com/wp-content/uploads/2024/08/marvel-miles-morales-dark-gif-desktop-wallpaper-preview.gif' },
+  { label: 'Capa Animada 5', url: 'https://i.redd.it/bjicmxm3l36h1.gif' },
+  { label: 'Homem-Aranha Lua Cheia', url: 'https://wallpapers-clan.com/wp-content/uploads/2024/04/spider-man-full-moon-fog-dark-gif-preview-desktop-wallpaper.gif' },
+  { label: 'Capa Animada 6', url: 'https://i.pinimg.com/originals/79/0c/ff/790cff6682847b53e80d1b20718997b2.gif' },
+  { label: 'Capa Animada 7', url: 'https://i.pinimg.com/originals/99/ac/56/99ac56778a77088b008481ebbed0cb97.gif' },
+  { label: 'Capa Animada 8', url: 'https://i.redd.it/bpxxqqvps4h91.gif' },
+  { label: 'Capa Animada 9', url: 'https://i.pinimg.com/originals/47/6d/9f/476d9f1fc9bbe0955cb36c507dac9495.gif' },
+  { label: 'Capa Animada 10', url: 'https://i.pinimg.com/originals/75/3e/37/753e37e75bcac37823db08388bc8e5b6.gif' },
+  { label: 'Capa Animada 11', url: 'https://i.pinimg.com/originals/24/5d/e0/245de0f6762408d17b51f333f9a74c57.gif' },
+  { label: 'Capa Animada 12', url: 'https://wallpaperaccess.com/full/3882513.gif' },
+  { label: 'Capa Animada 13', url: 'https://wallpapers-clan.com/wp-content/uploads/2024/03/dragon-ball-goku-sparks-gif-preview-desktop-wallpaper.gif' },
+  { label: 'Capa Animada 14', url: 'https://wallpapers-clan.com/wp-content/uploads/2024/04/deku-storm-mha-anime-gif-preview-desktop-wallpaper.gif' },
+  { label: 'Capa Animada 15', url: 'https://i.pinimg.com/originals/f5/f2/74/f5f27448c036af645c27467c789ad759.gif' },
+  { label: 'Capa Animada 16', url: 'https://i.pinimg.com/originals/72/99/2a/72992a41f68ee2816b1961d47df8e353.gif' },
+  { label: 'Capa Animada 17', url: 'https://64.media.tumblr.com/22c1703df70e495315bfebe6f40b9269/7b35b1c700ff8d5d-c5/s1280x1920/549acf29115f58c0cf2ce1f98606ac4e608abd55.gif' },
+  { label: 'Capa Animada 18', url: 'https://i.redd.it/g9g1wmwi6y551.gif' },
+  { label: 'Capa Animada 19', url: 'https://wallpapers-clan.com/wp-content/uploads/2024/08/rick-and-morty-trippy-gif-desktop-wallpaper-preview.gif' },
+  { label: 'Capa Animada 20', url: 'https://i.pinimg.com/originals/fa/16/51/fa16514fbec646d08f51e1bd5fdc6ab5.gif' },
+  { label: 'Capa Animada 21', url: 'https://i.pinimg.com/originals/6e/39/6a/6e396ac75293f741be7b7855ba4968e5.gif' },
+  { label: 'Capa Animada 22', url: 'https://i.pinimg.com/originals/4a/bc/3c/4abc3c8afd93c5cce42e7a8045a19f97.gif' },
+  { label: 'Capa Animada 23', url: 'https://wallpapers-clan.com/wp-content/uploads/2025/11/rick-sanchez-monochrome-art-against-vibrant-green-gif-desktop-wallpaper-preview.gif' },
+  { label: 'Capa Animada 24', url: 'https://i.redd.it/quigyhmln4gh1.gif' },
+  { label: 'Capa Animada 25', url: 'https://i.pinimg.com/originals/cb/c4/60/cbc46089e606d74db7b72ef669bedd9c.gif' },
+  { label: 'Capa Animada 26', url: 'https://i.pinimg.com/originals/aa/dc/d3/aadcd3904af2dcaeb268101456bf2216.gif' },
+  { label: 'Capa Animada 27', url: 'https://i.pinimg.com/originals/20/8f/e4/208fe4f3f156c3fd68818391eb48715f.gif' },
+  { label: 'Capa Animada 28', url: 'https://64.media.tumblr.com/27a5facc6deed53d7e694c45689bb3e2/ed5dd7f95c995280-41/s1280x1920/d25f80c858315ab0de53fd67f4d81402ae8aa3e6.gif' },
+  { label: 'Capa Animada 29', url: 'https://i.pinimg.com/originals/0f/d4/f6/0fd4f623308ecfecc7bbcc6cc47f890d.gif' },
+  { label: 'Capa Animada 30', url: 'https://i.pinimg.com/originals/b0/fd/66/b0fd66f02729d04b662751251685b7f6.gif' },
+  { label: 'Capa Animada 31', url: 'https://i.pinimg.com/originals/6b/8c/2d/6b8c2d8db532c7d54766638ed009c8e7.gif' },
+  { label: 'Capa Animada 32', url: 'https://i.pinimg.com/originals/d9/b9/1b/d9b91bb30922ccda4544f3671c11abca.gif' },
+  { label: 'Capa Animada 33', url: 'https://i.pinimg.com/originals/5b/14/71/5b1471a9637282500aeb871f9b40ed9d.gif' },
+  { label: 'Capa Animada 34', url: 'https://i.pinimg.com/originals/2f/30/ea/2f30ea603d4bc2511fca321a99543daa.gif' },
+  { label: 'Capa Animada 35', url: 'https://giffiles.alphacoders.com/641/6416.gif' },
+  { label: 'Capa Animada 36', url: 'https://i.pinimg.com/originals/8c/47/fd/8c47fdb35b38fe3c659ee9955d891e5d.gif' },
+  { label: 'Capa Animada 37', url: 'https://i.pinimg.com/originals/ec/c8/bb/ecc8bb1b87251c0f0a21f6e2ac210b8f.gif' },
+  { label: 'Capa Animada 38', url: 'https://i.pinimg.com/originals/54/a0/56/54a056b7717f9ab46d775ad99e093be0.gif' },
+  { label: 'Capa Animada 39', url: 'https://wallpapers-clan.com/wp-content/uploads/2024/08/stranger-things-eleven-snow-gif-desktop-wallpaper-preview.gif' },
+  { label: 'Capa Animada 40', url: 'https://i.pinimg.com/originals/46/af/18/46af18a16cb66116897e941609bcdc3a.gif' },
+  { label: 'Capa Animada 41', url: 'https://media2.giphy.com/media/Ck8ALbc3WRJwKnDuSo/source.gif' },
+  { label: 'Capa Animada 42', url: 'https://64.media.tumblr.com/b99674569712075d723b36aef8af392c/tumblr_puk5ntmaLe1vfg7u3o4_540.gifv' },
+  { label: 'Capa Animada 43', url: 'https://i.redd.it/26rncn273z301.gif' },
+  { label: 'Capa Animada 44', url: 'https://mir-s3-cdn-cf.behance.net/project_modules/hd/18c61d121563959.60c9cc960586d.gif' }
+];
+

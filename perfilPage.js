@@ -84,22 +84,10 @@ document.getElementById('editBio')?.addEventListener('input', (e) => {
     state.editDraft.bio = e.target.value;
     updateBioCounter();
 });
-document.getElementById('editBackgroundUrl')?.addEventListener('input', (e) => {
-    state.editDraft.background_url = e.target.value;
-});
 document.getElementById('avatarSearchInput')?.addEventListener('input', renderAvatarsGrid);
 document.getElementById('resetEditBtn')?.addEventListener('click', () => {
     initEditTab();
     showToast('Alterações descartadas.', 'info');
-});
-
-document.getElementById('coverPresetsRow')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('.cover-preset-btn');
-    if (!btn) return;
-    const rel = btn.dataset.cover || '';
-    const full = rel ? (window.location.origin + rel) : '';
-    document.getElementById('editBackgroundUrl').value = full;
-    state.editDraft.background_url = full;
 });
 
 document.getElementById('editProfileForm')?.addEventListener('submit', async (e) => {
@@ -117,11 +105,8 @@ document.getElementById('editProfileForm')?.addEventListener('submit', async (e)
     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando...';
 
     try {
-        const bgInput = document.getElementById('editBackgroundUrl').value.trim();
-        const cleanBg = bgInput ? safeHttpUrl(bgInput) : '';
-        if (bgInput && !cleanBg) {
-            throw new Error('A URL da capa precisa ser um endereço http:// ou https:// válido.');
-        }
+        const rawBg = String(state.editDraft.background_url || '').trim();
+        const cleanBg = rawBg ? safeHttpUrl(rawBg) : '';
 
         const cleanUsername = document.getElementById('editUsername').value
             .trim()
@@ -146,6 +131,7 @@ document.getElementById('editProfileForm')?.addEventListener('submit', async (e)
                 display_name: updated.display_name,
                 avatar_url: updated.photo_url,
                 border_url: updated.border_url,
+                background_url: updated.background_url || '',
                 bio: updated.bio
             }
         }).catch(() => {});
@@ -396,15 +382,17 @@ async function bootstrap() {
         return;
     }
 
-    renderHeroAndStats();
-    await renderOverviewTab();
-    await loadAndRenderFriendsTab();
+    try { renderHeroAndStats(); } catch (err) { console.warn('Hero/stats render error:', err); }
+    await Promise.allSettled([
+        renderOverviewTab(),
+        loadAndRenderFriendsTab()
+    ]);
 
     if (state.isViewingSelf) {
-        initEditTab();
+        try { initEditTab(); } catch (err) { console.warn('Edit tab init error:', err); }
         loadAndRenderPetTab();
-        renderIptvTab();
-        renderAccountTab();
+        try { renderIptvTab(); } catch (err) { console.warn('IPTV tab render error:', err); }
+        try { renderAccountTab(); } catch (err) { console.warn('Account tab render error:', err); }
 
         const { tabParam } = getRouteContext();
         if (state.isRecoveryMode) {
