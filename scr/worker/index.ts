@@ -1,123 +1,99 @@
-import http from "node:http";
-import { AsyncLocalStorage } from "node:async_hooks";
-import { httpServerHandler } from "cloudflare:node";
-import { createApiApp } from "../../serverApp.js";
-import { handleWorkerStreamVideoFetch } from "../../nodeVideoTransport.js";
-import { createDurableObjectTvCastStore, TvCastRegistry, TvCastSession, type TvCastEnv } from "./tvCastDO.js";
+import mediaWorker, { MediaCoalescerDO, RateLimiterDO } from "../../worker/mediaWorker.ts";
+import type { ExecutionContextLike, ScheduledEventLike, WorkerEnv } from "../../worker/cfTypes.ts";
+import { buildVideoProxyCorsHeaders } from "../../streamVideoProxy.ts";
 
-export { TvCastRegistry, TvCastSession };
+export { MediaCoalescerDO, RateLimiterDO };
 
-export interface WorkerEnv extends TvCastEnv {
-  ASSETS: Fetcher;
-  SUPABASE_URL?: string;
-  VITE_SUPABASE_URL?: string;
-  SUPABASE_ANON_KEY?: string;
-  VITE_SUPABASE_ANON_KEY?: string;
-  SUPABASE_SERVICE_ROLE_KEY?: string;
-  LIVEKIT_URL?: string;
-  LIVEKIT_API_KEY?: string;
-  LIVEKIT_API_SECRET?: string;
+export interface AppWorkerEnv extends WorkerEnv {
+  ASSETS?: {
+    fetch(input: Request | string | URL, init?: RequestInit): Promise<Response>;
+  };
 }
 
-const CLEAN_HTML_REWRITES: Record<string, string> = {
-  "/": "/index.html",
-  "/index": "/index.html",
-  "/pkparty": "/pkparty.html",
-  "/amigos": "/amigos.html",
-  "/vip": "/vip.html",
-  "/perfil": "/perfil.html",
-  "/infantil": "/infantil.html",
-  "/tv": "/tv.html",
-  "/catalogo": "/catalogo.html",
-  "/player": "/player.html",
-  "/pesquisar": "/pesquisar.html",
-  "/search": "/pesquisar.html",
-  "/detalhes": "/detalhes.html",
-  "/login": "/login.html",
-  "/onboarding": "/onboarding.html",
-  "/voice": "/voice.html",
-  "/curso": "/curso.html",
-  "/sitegrazy": "/sitegrazy.html",
-  "/admin": "/admin.html",
-  "/test": "/test.html"
-};
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...buildVideoProxyCorsHeaders()
+    }
+  });
+}
 
-const envContext = new AsyncLocalStorage<WorkerEnv>();
-let latestEnv: WorkerEnv | null = null;
-
-const tvCastStore = createDurableObjectTvCastStore(() => envContext.getStore() || latestEnv);
-
-const apiApp = createApiApp({
-  tvCastStore,
-  getEnv: (key: string) => {
-    const store = envContext.getStore() || latestEnv;
-    const val = store ? (store as unknown as Record<string, unknown>)[key] : undefined;
-    if (typeof val === "string" && val.length > 0) return val;
-    return typeof process !== "undefined" ? process.env?.[key] : undefined;
+async function serveStaticAsset(request: Request, env: AppWorkerEnv): Promise<Response | null> {
+  if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
+    return null;
   }
-});
 
-const nodeServer = http.createServer(apiApp);
-const expressHandler = httpServerHandler(nodeServer as unknown as Parameters<typeof httpServerHandler>[0]);
+  const reqUrl = new URL(request.url);
+  const pathname = reqUrl.pathname || "/";
+
+  if (/^\/profile\/[^/]+\/?$/i.test(pathname)) {
+    const profileUrl = new URL(reqUrl.toString());
+    profileUrl.pathname = "/perfil.html";
+    return env.ASSETS.fetch(new Request(profileUrl.toString(), request));
+  }
+
+  const directRes = await env.ASSETS.fetch(request);
+  if (directRes.status !== 404) {
+    return directRes;
+  }
+
+  const cleanPath = pathname.replace(/\/+$/, "");
+  if (cleanPath && !cleanPath.includes(".") && !cleanPath.startsWith("/api/") && !cleanPath.startsWith("/play/")) {
+    const htmlUrl = new URL(reqUrl.toString());
+    htmlUrl.pathname = `${cleanPath}.html`;
+    const htmlRes = await env.ASSETS.fetch(new Request(htmlUrl.toString(), request));
+    if (htmlRes.status !== 404) {
+      return htmlRes;
+    }
+  }
+
+  return directRes;
+}
 
 export default {
-  async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
-    latestEnv = env;
+  async fetch(request: Request, env: AppWorkerEnv, ctx: ExecutionContextLike): Promise<Response> {
     const url = new URL(request.url);
-    const pathname = url.pathname;
-    const lowerPath = pathname.toLowerCase();
+    const pathname = url.pathname || "/";
 
-    // 1. Blocked legacy channels & removed scraper endpoints
-    if (lowerPath === "/canais" || lowerPath === "/canais.html") {
-      return new Response("Gone", { status: 410 });
-    }
-    if (lowerPath === "/scraper" || lowerPath === "/scraper.html" || lowerPath.startsWith("/api/scrape")) {
-      return new Response("Not Found", { status: 404 });
+    if (request.method.toUpperCase() === "OPTIONS") {
+      return new Response(null, { status: 204, headers: buildVideoProxyCorsHeaders() });
     }
 
-    // 2. Native Web Streaming Proxy (GET/HEAD/OPTIONS, HTTP Range, 206 Partial Content, zero full-file buffering)
-    if (lowerPath === "/api/stream-video") {
-      return handleWorkerStreamVideoFetch(request);
+    if (pathname === "/api/health") {
+      return jsonResponse(200, {
+        status: "ok",
+        runtime: "cloudflare-worker",
+        timestamp: new Date().toISOString(),
+        mediaCacheBound: Boolean(env.MEDIA_CACHE_BUCKET && env.COALESCER_DO)
+      });
     }
 
-    // 3. Real-time TV Cast SSE Stream -> routed straight to the pairCode Durable Object
-    const tvStreamMatch = pathname.match(/^\/api\/tv\/stream\/([^/]+)$/i);
-    if (tvStreamMatch && request.method.toUpperCase() === "GET") {
-      const pairCode = decodeURIComponent(tvStreamMatch[1] || "")
-        .trim()
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, "");
-      if (!pairCode) {
-        return Response.json(
-          { error: "Código da TV não encontrado ou sessão expirada." },
-          { status: 404 }
-        );
+    const isMediaStreamRequest =
+      pathname === "/api/media/stream" ||
+      (pathname === "/" && (url.searchParams.has("t") || url.searchParams.has("token")));
+
+    if (isMediaStreamRequest) {
+      if (!env.MEDIA_CACHE_BUCKET || !env.COALESCER_DO) {
+        return jsonResponse(503, {
+          error: "Bindings MEDIA_CACHE_BUCKET e COALESCER_DO não estão configurados neste Worker."
+        });
       }
-      const sessionStub = env.TV_SESSIONS.get(env.TV_SESSIONS.idFromName(pairCode));
-      return sessionStub.fetch("https://tv-session/stream", {
-        method: "GET",
-        headers: request.headers,
-        signal: request.signal
-      });
+      return mediaWorker.fetch(request, env, ctx);
     }
 
-    // 4. All other backend API routes + dynamic /rave(.html) page -> Express via cloudflare:node httpServerHandler
-    if (pathname.startsWith("/api/") || lowerPath === "/rave" || lowerPath === "/rave.html") {
-      return envContext.run(env, async () => {
-        return expressHandler.fetch!(request as any, env, ctx) as unknown as Promise<Response>;
-      });
+    const assetResponse = await serveStaticAsset(request, env);
+    if (assetResponse) {
+      return assetResponse;
     }
 
-    // 5. Clean URL rewrites matching existing routes (e.g. /pkparty -> /pkparty.html)
-    const normalizedPath = lowerPath.length > 1 && lowerPath.endsWith("/") ? lowerPath.slice(0, -1) : lowerPath;
-    const rewrittenHtml = CLEAN_HTML_REWRITES[normalizedPath];
-    if (rewrittenHtml) {
-      const assetUrl = new URL(url.toString());
-      assetUrl.pathname = rewrittenHtml;
-      return env.ASSETS.fetch(new Request(assetUrl.toString(), request));
-    }
+    return jsonResponse(404, { error: "Not found" });
+  },
 
-    // 6. Static Assets compiled by Vite in ./dist
-    return env.ASSETS.fetch(request);
+  async scheduled(event: ScheduledEventLike, env: AppWorkerEnv, ctx: ExecutionContextLike): Promise<void> {
+    if (!env.MEDIA_CACHE_BUCKET) return;
+    await mediaWorker.scheduled(event, env, ctx);
   }
-} satisfies ExportedHandler<WorkerEnv>;
+};

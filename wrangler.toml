@@ -1,5 +1,5 @@
 name = "filmasso-media-cdn"
-main = "worker/mediaWorker.ts"
+main = "src/worker/index.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
