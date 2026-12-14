@@ -14,7 +14,10 @@ function deriveDeterministicSecret(seed: string): string {
   return `pk_${h1.toString(16).padStart(8, "0")}_${h2.toString(16).padStart(8, "0")}_${seed.length.toString(16)}`;
 }
 
-export function getMediaSigningSecret(explicitSecret?: string): string {
+export function getMediaSigningSecret(
+  explicitSecret?: string,
+  fallbackSeedParts?: Array<string | undefined>
+): string {
   const fromParam = String(explicitSecret || "").trim();
   if (fromParam.length >= 16) return fromParam;
 
@@ -23,6 +26,11 @@ export function getMediaSigningSecret(explicitSecret?: string): string {
       ? String(process.env.MEDIA_SIGNING_SECRET).trim()
       : "";
   if (fromEnv.length >= 16) return fromEnv;
+
+  const extraSeeds = Array.isArray(fallbackSeedParts) ? fallbackSeedParts.filter(Boolean) : [];
+  if (extraSeeds.length > 0) {
+    return deriveDeterministicSecret(extraSeeds.join("|"));
+  }
 
   if (!ephemeralProcessSecret && typeof process !== "undefined" && process.env) {
     const seedParts = [

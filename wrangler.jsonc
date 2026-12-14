@@ -9,6 +9,21 @@
   },
   "assets": {
     "directory": "dist",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "html_handling": "drop-trailing-slash",
+    "run_worker_first": [
+      "/",
+      "/index",
+      "/api/*",
+      "/play/*",
+      "/rave*",
+      "/canais*",
+      "/scraper*",
+      "/profile/*",
+      "/search*"
+    ]
+  },
+  "vars": {
+    "MUVI_BASE_URL": "https://api.redemuvi.lat"
   }
 }
