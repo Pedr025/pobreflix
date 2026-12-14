@@ -8,10 +8,10 @@
     var SOCIAL_STORAGE_KEY = 'pk_social_notif_v2';
     var SLUG_UID_MAP_KEY = 'pk_profile_slug_uid_map';
     var AUTO_INVITE_SNOOZE_KEY = 'pk_auto_invite_snoozed_v1';
-    var FETCH_TTL_MS = 15000;
-    var SOCIAL_POLL_TTL_MS = 22000;
-    var INVITE_POLL_TTL_MS = 12000;
-    var POLL_INTERVAL_MS = 20000;
+    var FETCH_TTL_MS = 90000;
+    var SOCIAL_POLL_TTL_MS = 120000;
+    var INVITE_POLL_TTL_MS = 90000;
+    var POLL_INTERVAL_MS = 120000;
 
     var state = {
         notifications: [],
@@ -1751,14 +1751,14 @@
         if (state.pollTimer) return;
         state.pollTimer = setInterval(function () {
             if (document && document.visibilityState === 'visible') {
-                refresh({ force: true });
+                refresh({ force: false });
             }
         }, POLL_INTERVAL_MS);
     }
 
     function init() {
         bindDomEvents();
-        refresh({ force: true });
+        refresh({ force: false });
         startPolling();
     }
 

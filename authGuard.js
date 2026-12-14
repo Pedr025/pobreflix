@@ -416,7 +416,7 @@ export function watchStrictAuthState({ onRevoked }) {
 
   const handleVisibility = () => {
     if (!active) return;
-    if (document.visibilityState === 'visible' && Date.now() - lastCheckAt > 60000) {
+    if (document.visibilityState === 'visible' && Date.now() - lastCheckAt > 300000) {
       reverify();
     }
   };
@@ -435,7 +435,7 @@ export function watchStrictAuthState({ onRevoked }) {
     if (document.visibilityState === 'visible') {
       reverify();
     }
-  }, 240000);
+  }, 600000);
 
   function cleanup() {
     authListener?.subscription?.unsubscribe();

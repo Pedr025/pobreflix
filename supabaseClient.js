@@ -95,12 +95,12 @@ export const SAFE_PROFILE_COLUMNS =
   'id, display_name, email, photo_url, bio, border_url, background_url, role, vip, premium, vip_duo, tickets, banned, movies_count, level, partner_uid, partner_name, shared_pet_id';
 
 const OWN_PROFILE_CACHE_PREFIX = 'pk_own_profile_';
-const OWN_PROFILE_CACHE_TTL_MS = 45 * 1000;
+const OWN_PROFILE_CACHE_TTL_MS = 180 * 1000;
 const ownProfileMemoryCache = new Map();
 const ownProfileInFlight = new Map();
 
 const PENDING_FR_CACHE_PREFIX = 'pk_pending_fr_';
-const PENDING_FR_CACHE_TTL_MS = 45 * 1000;
+const PENDING_FR_CACHE_TTL_MS = 120 * 1000;
 const pendingFrMemoryCache = new Map();
 const pendingFrInFlight = new Map();
 
@@ -505,7 +505,7 @@ export function initGlobalAvatarSync({ onUserLoaded, waitForAuth } = {}) {
     updateAvatarUI(name, photoURL);
     ensureGlobalSocialRealtime(user.id);
     if (typeof window !== 'undefined') {
-      window.PKNotifications?.refresh?.({ force: true });
+      window.PKNotifications?.refresh?.({ force: false });
     }
     initialized = true;
     lastLoadedUserId = user.id;

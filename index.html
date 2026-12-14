@@ -2363,6 +2363,345 @@
             }
         }
 
+        /* ==================== EPISÓDIOS QUE MARCARAM ==================== */
+        .memorable-ep-card {
+            min-width: 268px;
+            width: 268px;
+            flex-shrink: 0;
+            cursor: pointer;
+            transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            outline: none;
+        }
+        .memorable-ep-card:hover {
+            transform: scale(1.03);
+        }
+        .memorable-ep-poster {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            border-radius: 10px;
+            overflow: hidden;
+            background: #141418;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65);
+        }
+        .memorable-ep-poster img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            transition: transform 0.3s ease;
+        }
+        .memorable-ep-card:hover .memorable-ep-poster {
+            border-color: rgba(255, 255, 255, 0.38);
+        }
+        .memorable-ep-card:hover .memorable-ep-poster img {
+            transform: scale(1.05);
+        }
+        .memorable-ep-scrim {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, transparent 45%, rgba(0, 0, 0, 0.78) 100%);
+            pointer-events: none;
+        }
+        .memorable-ep-badge {
+            position: absolute;
+            top: 8px;
+            left: 8px;
+            background: rgba(229, 9, 20, 0.92);
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.45px;
+            padding: 3px 8px;
+            border-radius: 4px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+            pointer-events: none;
+        }
+        .memorable-ep-duration {
+            position: absolute;
+            bottom: 8px;
+            right: 8px;
+            background: rgba(0, 0, 0, 0.8);
+            color: #f4f4f5;
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 4px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            pointer-events: none;
+        }
+        .memorable-ep-series {
+            margin-top: 9px;
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #ffffff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .memorable-ep-sub {
+            margin-top: 2px;
+            font-size: 12px;
+            font-weight: 500;
+            color: #b3b3b3;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .memorable-ep-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #9ca3af;
+        }
+        .memorable-ep-rating {
+            color: #fbbf24;
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            font-weight: 700;
+        }
+
+        /* ==================== PRÓXIMA ESTREIA 25/12 (HARRY POTTER) ==================== */
+        .hp-premiere-section {
+            margin-top: 6px;
+            margin-bottom: 16px;
+        }
+        .hp-premiere-card {
+            position: relative;
+            width: 100%;
+            min-height: 210px;
+            border-radius: 18px;
+            overflow: hidden;
+            background: #07080f;
+            border: 1px solid rgba(250, 204, 21, 0.28);
+            box-shadow: 0 18px 46px rgba(0, 0, 0, 0.88), 0 0 34px rgba(88, 28, 135, 0.18);
+        }
+        .hp-premiere-bg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center 24%;
+            opacity: 0.55;
+            z-index: 1;
+        }
+        .hp-premiere-video-wrap {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            overflow: hidden;
+            opacity: 0;
+            transition: opacity 0.55s ease;
+            pointer-events: none;
+        }
+        .hp-premiere-video-wrap.is-playing {
+            opacity: 0.72;
+        }
+        .hp-premiere-video-iframe {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100%;
+            height: 220%;
+            min-width: 100%;
+            min-height: 100%;
+            border: none;
+            transform: translate(-50%, -50%) scale(1.18);
+            pointer-events: none;
+        }
+        .hp-premiere-scrim {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            background:
+                linear-gradient(92deg, rgba(6, 7, 14, 0.96) 0%, rgba(10, 10, 22, 0.82) 48%, rgba(8, 9, 18, 0.34) 100%),
+                linear-gradient(0deg, rgba(6, 7, 14, 0.92) 0%, rgba(10, 10, 22, 0.18) 55%, rgba(6, 7, 14, 0.35) 100%);
+        }
+        .hp-premiere-aura {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            pointer-events: none;
+            background:
+                radial-gradient(ellipse at 14% 25%, rgba(234, 179, 8, 0.14), transparent 45%),
+                radial-gradient(ellipse at 85% 20%, rgba(124, 58, 237, 0.2), transparent 50%);
+        }
+        .hp-premiere-inner {
+            position: relative;
+            z-index: 3;
+            padding: 20px 28px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            min-height: 210px;
+        }
+        .hp-premiere-left {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            min-width: 0;
+            flex: 1;
+        }
+        .hp-premiere-poster-wrap {
+            position: relative;
+            width: 112px;
+            aspect-ratio: 2 / 3;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid rgba(250, 204, 21, 0.42);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.85);
+            background: #0d0e16;
+            flex-shrink: 0;
+        }
+        .hp-premiere-poster-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .hp-premiere-info {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .hp-premiere-top-row {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .hp-premiere-date-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 9px;
+            border-radius: 4px;
+            background: #e50914;
+            color: #ffffff;
+            font-size: 10.5px;
+            font-weight: 800;
+            letter-spacing: 0.65px;
+            text-transform: uppercase;
+        }
+        .hp-premiere-brand-tag {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1.25px;
+            text-transform: uppercase;
+            color: #e9d5ff;
+        }
+        .hp-premiere-logo {
+            max-width: 240px;
+            max-height: 60px;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            object-position: left center;
+            filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.85));
+            margin: 2px 0;
+        }
+        .hp-premiere-title {
+            font-family: 'Montserrat', 'Plus Jakarta Sans', sans-serif;
+            font-size: clamp(1.45rem, 2.5vw, 2rem);
+            font-weight: 900;
+            letter-spacing: -0.02em;
+            color: #ffffff;
+            line-height: 1.05;
+            margin: 0;
+        }
+        .hp-premiere-slogan {
+            font-size: 14px;
+            font-weight: 600;
+            font-style: italic;
+            color: #fde68a;
+            letter-spacing: 0.3px;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+        }
+        .hp-premiere-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            align-self: flex-end;
+            flex-shrink: 0;
+        }
+        .hp-premiere-icon-btn {
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            background: rgba(14, 15, 22, 0.72);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.36);
+            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 15px;
+            cursor: pointer;
+            transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+        }
+        .hp-premiere-icon-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: #ffffff;
+            transform: scale(1.06);
+        }
+        .hp-premiere-icon-btn.active {
+            background: rgba(250, 204, 21, 0.22);
+            border-color: #facc15;
+            color: #fef08a;
+        }
+        @media (max-width: 768px) {
+            .memorable-ep-card {
+                min-width: 210px;
+                width: 210px;
+            }
+            .hp-premiere-card {
+                min-height: 150px;
+                border-radius: 14px;
+            }
+            .hp-premiere-inner {
+                padding: 14px 14px;
+                min-height: 150px;
+                gap: 12px;
+                align-items: flex-end;
+            }
+            .hp-premiere-left {
+                gap: 12px;
+                align-items: center;
+            }
+            .hp-premiere-poster-wrap {
+                width: 82px;
+                border-radius: 9px;
+            }
+            .hp-premiere-brand-tag {
+                font-size: 9.5px;
+                letter-spacing: 0.9px;
+            }
+            .hp-premiere-logo {
+                max-width: 155px;
+                max-height: 42px;
+            }
+            .hp-premiere-slogan {
+                font-size: 12px;
+            }
+            .hp-premiere-controls {
+                gap: 8px;
+            }
+            .hp-premiere-icon-btn {
+                width: 36px;
+                height: 36px;
+                font-size: 13px;
+            }
+        }
+
         /* MINI BANNER RAVE IOS (Single Subtle Bar Below Top 10) */
         .rave-mini-wrap {
             padding: 14px 3.5% 4px;
@@ -3650,6 +3989,32 @@
             background: rgba(18, 18, 22, 0.96);
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
         }
+        html.pk-low-end .hp-premiere-card,
+        html.pk-low-end .hp-premiere-poster-wrap,
+        html.pk-low-end .memorable-ep-poster,
+        html.pk-low-end .xmas-spotlight-card,
+        html.pk-low-end .hotd-card-container,
+        html.pk-low-end .nf-hover-preview,
+        html.pk-low-end .donation-modal-content {
+            box-shadow: none !important;
+        }
+        html.pk-low-end .hp-premiere-icon-btn,
+        html.pk-low-end .xmas-btn-secondary,
+        html.pk-low-end .donation-modal-overlay {
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+        }
+        html.pk-low-end .hp-premiere-logo {
+            filter: none !important;
+        }
+        html.pk-low-end .memorable-ep-card,
+        html.pk-low-end .memorable-ep-poster img,
+        html.pk-low-end .hp-premiere-icon-btn {
+            transition: none !important;
+        }
+        html.pk-low-end .hp-premiere-aura {
+            display: none !important;
+        }
     </style>
 </head>
 
@@ -4023,10 +4388,12 @@
 
         /* Low-End Device Detection + Header UI Controls */
         const _pkConn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        const _pkPrefersReducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         const _isWeakDevice = Boolean(
+            _pkPrefersReducedMotion ||
             (navigator.deviceMemory && navigator.deviceMemory <= 3) ||
             (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
-            (_pkConn && (_pkConn.saveData || /2g/i.test(_pkConn.effectiveType || '')))
+            (_pkConn && (_pkConn.saveData || /(?:slow-2g|2g|3g)/i.test(_pkConn.effectiveType || '')))
         );
         if (_isWeakDevice) {
             document.documentElement.classList.add('pk-low-end');
@@ -4199,51 +4566,71 @@
                 const movieMap = new Map();
                 function addMovieItem(m) {
                     if (!m) return;
-                    const key = m.id ? String(m.id) : (m.nome ? m.nome + '_' + (m.player || m.url || '') : null);
+                    const key = m.id ? String(m.id) : (m.nome ? m.nome + '_' + (m.player || m.url || m.muvi_id || '') : null);
                     if (key && !movieMap.has(key)) {
                         movieMap.set(key, m);
                     }
                 }
 
-                // 1. Carregar do cache local primeiro
-                try {
-                    const cached = localStorage.getItem('cached_filmes_db');
-                    if (cached) {
-                        const parsed = JSON.parse(cached);
-                        if (Array.isArray(parsed)) parsed.forEach(addMovieItem);
+                // 1. Carregar catálogo completo com PKCatalog (com fallback seguro se vier vazio/incompleto)
+                if (window.PKCatalog && typeof window.PKCatalog.fetchCatalog === 'function') {
+                    const catalogList = await window.PKCatalog.fetchCatalog();
+                    if (Array.isArray(catalogList)) {
+                        catalogList.forEach(addMovieItem);
                     }
-                    if (repo) {
-                        const ghCached = localStorage.getItem('cached_githubData_' + repo);
-                        if (ghCached) {
-                            const parsed = JSON.parse(ghCached);
-                            if (Array.isArray(parsed)) parsed.forEach(addMovieItem);
-                        }
-                    }
-                } catch(e) {}
-
-                // 2. Carregar de API_FILMES e apiURL em paralelo
-                const urlsToFetch = [API_FILMES];
-                if (apiURL && apiURL !== API_FILMES) {
-                    urlsToFetch.push(apiURL);
                 }
 
-                const fetchedLists = await Promise.all(urlsToFetch.map(fetchMoviesFromUrl));
-                fetchedLists.forEach(list => {
-                    if (Array.isArray(list)) list.forEach(addMovieItem);
-                });
+                if (movieMap.size < 300) {
+                    const urlsToFetch = window.PKCatalog
+                        ? ['/data/redemuvi-catalog.json']
+                        : [API_FILMES, '/data/redemuvi-catalog.json'];
+                    if (!window.PKCatalog && apiURL && apiURL !== API_FILMES) {
+                        urlsToFetch.push(apiURL);
+                    }
+                    const fetchedLists = await Promise.all([...new Set(urlsToFetch)].map(fetchMoviesFromUrl));
+                    fetchedLists.forEach(list => {
+                        if (Array.isArray(list)) list.forEach(addMovieItem);
+                    });
+                }
+
+                if (movieMap.size === 0) {
+                    try {
+                        if (window.PKCatalog && typeof window.PKCatalog.getCachedDb === 'function') {
+                            window.PKCatalog.getCachedDb().forEach(addMovieItem);
+                        }
+                        const cached = localStorage.getItem('cached_filmes_db');
+                        if (cached) {
+                            const parsed = JSON.parse(cached);
+                            if (Array.isArray(parsed)) parsed.forEach(addMovieItem);
+                        }
+                        if (repo) {
+                            const ghCached = localStorage.getItem('cached_githubData_' + repo);
+                            if (ghCached) {
+                                const parsed = JSON.parse(ghCached);
+                                if (Array.isArray(parsed)) parsed.forEach(addMovieItem);
+                            }
+                        }
+                    } catch(e) {}
+                }
 
                 allMovies = Array.from(movieMap.values());
 
-                if (allMovies.length > 0) {
+                if (allMovies.length > 0 && window.PKCatalog && typeof window.PKCatalog.saveSlimCache === 'function') {
+                    window.PKCatalog.saveSlimCache(allMovies);
+                } else if (allMovies.length > 0 && (!_isWeakDevice || allMovies.length <= 2000)) {
                     try {
                         localStorage.setItem('cached_filmes_db', JSON.stringify(allMovies));
                     } catch(e) {}
                 }
                 
-                // Corrigir mojibake de todos os itens da base de dados logo de início
+                // Corrigir mojibake apenas quando necessário para manter o carregamento instantâneo
                 allMovies.forEach(m => {
-                    m.nome = fixMojibake(m.nome);
-                    m.categoria = fixMojibake(m.categoria);
+                    if (m.nome && (/[\u00C2\u00C3]/.test(m.nome) || /-\s*PK\s*$/i.test(m.nome))) {
+                        m.nome = fixMojibake(m.nome);
+                    }
+                    if (m.categoria && /[\u00C2\u00C3]/.test(m.categoria)) {
+                        m.categoria = fixMojibake(m.categoria);
+                    }
                 });
 
                 // Expor para window para o modal de Watch Party
@@ -4252,8 +4639,9 @@
                 // Filtrar para não repetir séries (pega apenas o primeiro episódio ou remove duplicatas pelo nome base)
                 const seenSeries = new Set();
                 filteredMovies = allMovies.filter(m => {
-                    if (m.id.includes('_S')) {
-                        const baseName = m.nome.split(' - ')[0];
+                    const idStr = String(m.id || '');
+                    if (m.isSerie || idStr.includes('_S')) {
+                        const baseName = String(m.nome || '').split(' - ')[0].trim();
                         if (seenSeries.has(baseName)) return false;
                         seenSeries.add(baseName);
                         m.isSerie = true;
@@ -4262,12 +4650,13 @@
                     }
                     return true;
                 });
+                _catalogMatchIndex = null;
 
-                // Seleção aleatória para o banner e "Principais escolhas do dia para você" (mínimo 10 conteúdos)
+                // Seleção aleatória para o banner e "Principais escolhas do dia para você" (10 conteúdos)
                 const featuredMovies = filteredMovies.filter(m => !m.isSerie);
                 const featuredSeries = filteredMovies.filter(m => m.isSerie);
-                const shuffledMovies = shuffleArray(featuredMovies).slice(0, 12);
-                const shuffledSeries = shuffleArray(featuredSeries).slice(0, 12);
+                const shuffledMovies = shuffleArray(featuredMovies).slice(0, 7);
+                const shuffledSeries = shuffleArray(featuredSeries).slice(0, 7);
                 const candidateSet = new Set();
                 const bannerCandidates = [];
                 for (const item of shuffleArray([...shuffledMovies, ...shuffledSeries])) {
@@ -4275,15 +4664,16 @@
                     if (!candidateSet.has(k)) {
                         candidateSet.add(k);
                         bannerCandidates.push(item);
+                        if (bannerCandidates.length >= 12) break;
                     }
                 }
-                if (bannerCandidates.length < 16) {
+                if (bannerCandidates.length < 12) {
                     for (const item of shuffleArray(filteredMovies)) {
                         const k = String(item.id || item.nome);
                         if (!candidateSet.has(k)) {
                             candidateSet.add(k);
                             bannerCandidates.push(item);
-                            if (bannerCandidates.length >= 20) break;
+                            if (bannerCandidates.length >= 12) break;
                         }
                     }
                 }
@@ -4293,7 +4683,8 @@
                 container.innerHTML = '';
 
                 populateHeaderNotifications(window._pendingFriendReqCount || 0);
-                await loadBanner(bannerList);
+                // Carregar o Hero/Principais escolhas em paralelo sem bloquear as categorias
+                const bannerPromise = loadBanner(bannerList).catch(err => console.warn('Erro ao carregar banner:', err));
 
                 // Coletar todas as seções para exibir
                 const sectionsList = [];
@@ -4310,6 +4701,18 @@
                 const top10Section = safeRunSection('top10', () => createTop10Section());
                 if (top10Section) {
                     sectionsList.push({ element: top10Section });
+                }
+
+                // 1.1 EPISÓDIOS QUE MARCARAM (abaixo do Top 10)
+                const memorableEpisodesSection = safeRunSection('memorableEpisodes', () => createMemorableEpisodesSection());
+                if (memorableEpisodesSection) {
+                    sectionsList.push({ element: memorableEpisodesSection });
+                }
+
+                // 1.2 PRÓXIMA ESTREIA 25/12 - HARRY POTTER (abaixo de Episódios que marcaram)
+                const hpPremiereSection = safeRunSection('hpPremiere', () => createHarryPotterPremiereSection());
+                if (hpPremiereSection) {
+                    sectionsList.push({ element: hpPremiereSection });
                 }
 
                 // 2. MINI BANNER RAVE IOS (Único mini banner, logo abaixo do Top 10)
@@ -4341,10 +4744,14 @@
                 }
 
                 // Adicionar as seções ao container e rodar callbacks
+                const sectionsFrag = document.createDocumentFragment();
                 sectionsList.forEach(sec => {
                     if (!sec || !sec.element) return;
-                    container.appendChild(sec.element);
-                    if (sec.onRendered) {
+                    sectionsFrag.appendChild(sec.element);
+                });
+                container.appendChild(sectionsFrag);
+                sectionsList.forEach(sec => {
+                    if (sec && sec.onRendered) {
                         try { sec.onRendered(); } catch (cbErr) { console.warn(cbErr); }
                     }
                 });
@@ -4362,6 +4769,8 @@
 
                 // Ensure page remains at top hero on load
                 window.scrollTo(0, 0);
+
+                await bannerPromise;
             } catch (error) { console.error(error); }
         }
 
@@ -4557,13 +4966,13 @@
             const tmdbSuccess = fetchedAll.filter(e => e && e.hasTmdb);
             const tmdbFallback = fetchedAll.filter(e => e && !e.hasTmdb);
 
-            // Garantir no mínimo 10 conteúdos em "Principais escolhas do dia para você" (até 12 itens)
+            // Garantir 10 conteúdos em "Principais escolhas do dia para você"
             const chosenEntries = [...tmdbSuccess];
             for (const fb of tmdbFallback) {
                 if (chosenEntries.length >= 10) break;
                 chosenEntries.push(fb);
             }
-            const finalEntries = chosenEntries.slice(0, Math.max(10, Math.min(12, chosenEntries.length)));
+            const finalEntries = chosenEntries.slice(0, 10);
 
             const frag = document.createDocumentFragment();
             finalEntries.forEach((entry) => {
@@ -4716,7 +5125,7 @@
                 wrap.classList.add('is-playing');
             } else if (_heroMountedData && _heroMountedData.trailerKey) {
                 const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                if (!prefersReducedMotion && !(_pkConn && (_pkConn.saveData || /2g/i.test(_pkConn.effectiveType || '')))) {
+                if (!_isWeakDevice && !prefersReducedMotion && !(_pkConn && (_pkConn.saveData || /2g/i.test(_pkConn.effectiveType || '')))) {
                     clearTimeout(heroTrailerTimer);
                     heroTrailerTimer = setTimeout(() => mountHeroTrailerIframe(_heroMountedData), 250);
                 }
@@ -4786,7 +5195,7 @@
 
             const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             const saveDataMode = Boolean(_pkConn && (_pkConn.saveData || /2g/i.test(_pkConn.effectiveType || '')));
-            if (!data || !data.trailerKey || prefersReducedMotion || saveDataMode) {
+            if (!data || !data.trailerKey || _isWeakDevice || prefersReducedMotion || saveDataMode) {
                 if (soundBtn) soundBtn.classList.add('hidden');
                 return;
             }
@@ -5088,28 +5497,57 @@
             }
         }
 
-        function findCatalogMatch(tmdbTitle, tmdbId) {
+        let _catalogMatchIndex = null;
+
+        function ensureCatalogMatchIndex() {
+            const primary = Array.isArray(filteredMovies) && filteredMovies.length > 0 ? filteredMovies : allMovies;
+            if (!Array.isArray(primary) || primary.length === 0) return null;
+            if (_catalogMatchIndex && _catalogMatchIndex.sourceLen === primary.length) {
+                return _catalogMatchIndex;
+            }
+            const idMap = new Map();
+            const exactMap = new Map();
+            const normList = [];
             const pools = [filteredMovies, allMovies].filter(arr => Array.isArray(arr) && arr.length > 0);
+            for (const pool of pools) {
+                for (let i = 0; i < pool.length; i++) {
+                    const m = pool[i];
+                    if (!m) continue;
+                    const tmdbId = String(m.tmdb_id || '').trim();
+                    if (tmdbId && !idMap.has(tmdbId)) idMap.set(tmdbId, m);
+                    if (m.id) {
+                        const idHead = String(m.id).split('_')[0];
+                        if (idHead && !idMap.has(idHead)) idMap.set(idHead, m);
+                    }
+                    const n = normalizeString(m.nome);
+                    if (n) {
+                        if (!exactMap.has(n)) exactMap.set(n, m);
+                        if (n.length >= 3) normList.push({ n, m });
+                    }
+                }
+            }
+            _catalogMatchIndex = { sourceLen: primary.length, idMap, exactMap, normList };
+            return _catalogMatchIndex;
+        }
+
+        function findCatalogMatch(tmdbTitle, tmdbId) {
+            const idx = ensureCatalogMatchIndex();
+            if (!idx) return null;
             if (tmdbId) {
                 const idStr = String(tmdbId).split('_')[0];
-                for (const pool of pools) {
-                    const byId = pool.find(m => m && m.id && String(m.id).split('_')[0] === idStr);
-                    if (byId) return byId;
-                }
+                const byId = idx.idMap.get(idStr);
+                if (byId) return byId;
             }
             const normalizedTMDB = normalizeString(tmdbTitle);
             if (!normalizedTMDB) return null;
-            for (const pool of pools) {
-                const exact = pool.find(m => m && normalizeString(m.nome) === normalizedTMDB);
-                if (exact) return exact;
-            }
+            const exact = idx.exactMap.get(normalizedTMDB);
+            if (exact) return exact;
             if (normalizedTMDB.length >= 3) {
-                for (const pool of pools) {
-                    const partial = pool.find(m => {
-                        const n = normalizeString(m && m.nome);
-                        return n && n.length >= 3 && (n.includes(normalizedTMDB) || normalizedTMDB.includes(n));
-                    });
-                    if (partial) return partial;
+                for (let i = 0; i < idx.normList.length; i++) {
+                    const entry = idx.normList[i];
+                    if (entry.n.includes(normalizedTMDB) || normalizedTMDB.includes(entry.n)) {
+                        return entry.m;
+                    }
                 }
             }
             return null;
@@ -5276,6 +5714,362 @@
             });
 
             return top10Section;
+        }
+
+        function createMemorableEpisodesSection() {
+            const section = document.createElement('div');
+            section.className = 'section-container';
+            section.id = 'episodios-marcantes-section';
+            section.innerHTML = `
+                <div class="section-header">
+                    <h2 class="section-title">Episódios que marcaram</h2>
+                </div>
+                <div class="movie-row" id="memorable-episodes-row"></div>
+            `;
+
+            const row = section.querySelector('#memorable-episodes-row');
+            const skeletonCount = _isWeakDevice ? 4 : 6;
+            for (let i = 0; i < skeletonCount; i++) {
+                const sk = document.createElement('div');
+                sk.className = 'memorable-ep-card';
+                sk.innerHTML = `<div class="memorable-ep-poster skeleton"></div>`;
+                row.appendChild(sk);
+            }
+
+            (async () => {
+                try {
+                    const maxItems = 10;
+                    const pagesToFetch = [1];
+                    const pageResults = await Promise.all(
+                        pagesToFetch.map(p =>
+                            fetch(`${TMDB_BASE_URL}/tv/popular?api_key=${TMDB_API_KEY}&language=pt-BR&page=${p}`)
+                                .then(r => (r.ok ? r.json() : null))
+                                .catch(() => null)
+                        )
+                    );
+
+                    const rawPool = [];
+                    const seenTvIds = new Set();
+                    for (const res of pageResults) {
+                        const list = Array.isArray(res?.results) ? res.results : [];
+                        for (const tv of list) {
+                            if (!tv || !tv.id || seenTvIds.has(tv.id)) continue;
+                            if (!tv.backdrop_path && !tv.poster_path) continue;
+                            seenTvIds.add(tv.id);
+                            rawPool.push(tv);
+                        }
+                    }
+
+                    // Prioriza séries roteirizadas populares e embaralha a cada atualização da página
+                    const scriptedPool = rawPool.filter(tv => {
+                        const g = Array.isArray(tv.genre_ids) ? tv.genre_ids : [];
+                        return !g.includes(10763) && !g.includes(10767);
+                    });
+                    const chosenPool = shuffleArray(scriptedPool.length >= maxItems ? scriptedPool : rawPool).slice(0, maxItems);
+
+                    const imgBase = _isWeakDevice ? 'https://image.tmdb.org/t/p/w500' : 'https://image.tmdb.org/t/p/w780';
+                    const epEntries = await Promise.all(
+                        chosenPool.map(async (tv) => {
+                            let ep = null;
+                            try {
+                                const epRes = await fetch(`${TMDB_BASE_URL}/tv/${tv.id}/season/1/episode/1?api_key=${TMDB_API_KEY}&language=pt-BR`);
+                                if (epRes.ok) {
+                                    const parsed = await epRes.json();
+                                    if (parsed && parsed.success !== false) ep = parsed;
+                                }
+                            } catch (_) {}
+                            return { tv, ep };
+                        })
+                    );
+
+                    row.innerHTML = '';
+                    const frag = document.createDocumentFragment();
+                    for (const { tv, ep } of epEntries) {
+                        const seriesName = tv.name || tv.original_name || 'Série Popular';
+                        const epName = (ep && ep.name) ? ep.name : 'Episódio 1';
+                        const stillPath = ep?.still_path || tv.backdrop_path || tv.poster_path;
+                        const cardImg = stillPath ? `${imgBase}${stillPath}` : 'placeholder.jpg';
+                        const matched = findCatalogMatch(seriesName, tv.id);
+                        const airYear = (ep?.air_date || tv.first_air_date || '').split('-')[0];
+                        const runtimeText = ep?.runtime ? `${ep.runtime} min` : '';
+                        const scoreRaw = ep?.vote_average || tv.vote_average;
+                        const scoreText = scoreRaw ? Number(scoreRaw).toFixed(1) : '8.0';
+
+                        const card = document.createElement('div');
+                        card.className = 'memorable-ep-card';
+                        card.tabIndex = 0;
+
+                        const posterDiv = document.createElement('div');
+                        posterDiv.className = 'memorable-ep-poster';
+
+                        const imgEl = document.createElement('img');
+                        imgEl.src = cardImg;
+                        imgEl.alt = `${seriesName} — S1E1: ${epName}`;
+                        imgEl.loading = 'lazy';
+                        imgEl.decoding = 'async';
+                        if (tv.backdrop_path) {
+                            imgEl.onerror = function() {
+                                this.onerror = null;
+                                this.src = `${imgBase}${tv.backdrop_path}`;
+                            };
+                        }
+
+                        const scrimEl = document.createElement('div');
+                        scrimEl.className = 'memorable-ep-scrim';
+
+                        const badgeEl = document.createElement('span');
+                        badgeEl.className = 'memorable-ep-badge';
+                        badgeEl.textContent = 'S1 • EP 1';
+
+                        posterDiv.appendChild(imgEl);
+                        posterDiv.appendChild(scrimEl);
+                        posterDiv.appendChild(badgeEl);
+
+                        if (runtimeText) {
+                            const durEl = document.createElement('span');
+                            durEl.className = 'memorable-ep-duration';
+                            durEl.textContent = runtimeText;
+                            posterDiv.appendChild(durEl);
+                        }
+
+                        const titleDiv = document.createElement('div');
+                        titleDiv.className = 'memorable-ep-series';
+                        titleDiv.title = seriesName;
+                        titleDiv.textContent = seriesName;
+
+                        const subDiv = document.createElement('div');
+                        subDiv.className = 'memorable-ep-sub';
+                        subDiv.title = epName;
+                        subDiv.textContent = `Ep. 1: ${epName}`;
+
+                        const metaDiv = document.createElement('div');
+                        metaDiv.className = 'memorable-ep-meta';
+                        metaDiv.innerHTML = `
+                            <span class="memorable-ep-rating"><i class="fas fa-star" style="font-size:9px;"></i> ${scoreText}</span>
+                            ${airYear ? `<span>• ${airYear}</span>` : ''}
+                        `;
+
+                        card.appendChild(posterDiv);
+                        card.appendChild(titleDiv);
+                        card.appendChild(subDiv);
+                        card.appendChild(metaDiv);
+
+                        attachCardPreviewBehavior(card, {
+                            id: matched ? matched.id : null,
+                            tmdbId: String(tv.id),
+                            isTop10Tmdb: !matched,
+                            nome: seriesName,
+                            capa: cardImg,
+                            posterFallback: tv.poster_path ? `${TMDB_POSTER_URL}${tv.poster_path}` : cardImg,
+                            categoria: matched?.categoria || 'Série Popular',
+                            isSerie: true,
+                            overview: (ep && ep.overview) || tv.overview || '',
+                            releaseDate: ep?.air_date || tv.first_air_date || '',
+                            voteAverage: scoreRaw
+                        });
+
+                        frag.appendChild(card);
+                    }
+                    row.appendChild(frag);
+                } catch (err) {
+                    console.warn('Erro ao carregar Episódios que marcaram:', err);
+                    section.remove();
+                }
+            })();
+
+            return section;
+        }
+
+        function createHarryPotterPremiereSection() {
+            const HP_SERIES_ID = '224377';
+            const hpFallback = {
+                tagline: 'O menino que sobreviveu',
+                posterUrl: 'https://image.tmdb.org/t/p/w500/t43BlBqDZFQD4Gs5PYLPG0azTXB.jpg',
+                backdropUrl: _isWeakDevice
+                    ? 'https://image.tmdb.org/t/p/w780/ljHhF10FBVgn6QmCj6FlGmUzmyP.jpg'
+                    : 'https://image.tmdb.org/t/p/w1280/ljHhF10FBVgn6QmCj6FlGmUzmyP.jpg',
+                logoUrl: 'https://image.tmdb.org/t/p/w500/yt48YkQPnutGCyCXSXkHnpRjPFM.png',
+                trailerKey: '16V2-AIFDls',
+                trailerIsPt: true
+            };
+
+            const section = document.createElement('section');
+            section.className = 'section-container hp-premiere-section';
+            section.id = 'proxima-estreia-harry-potter';
+            section.setAttribute('aria-label', 'Próxima estreia 25/12 - Harry Potter');
+
+            const watchlistKey = `tv_${HP_SERIES_ID}`;
+            const inList = getWatchlistArray().includes(watchlistKey);
+
+            section.innerHTML = `
+                <div class="section-header" style="margin-bottom: 12px;">
+                    <h2 class="section-title">Próxima estreia 25/12</h2>
+                </div>
+                <div class="hp-premiere-card" id="hpPremiereCard">
+                    <img id="hpPremiereBgImg" class="hp-premiere-bg" src="${hpFallback.backdropUrl}" alt="Harry Potter a Série" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+                    <div id="hpPremiereVideoWrap" class="hp-premiere-video-wrap" aria-hidden="true"></div>
+                    <div class="hp-premiere-scrim"></div>
+                    <div class="hp-premiere-aura"></div>
+                    <div class="hp-premiere-inner">
+                        <div class="hp-premiere-left">
+                            <div class="hp-premiere-poster-wrap">
+                                <img id="hpPremierePosterImg" src="${hpFallback.posterUrl}" alt="Capa Harry Potter" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+                            </div>
+                            <div class="hp-premiere-info">
+                                <div class="hp-premiere-top-row">
+                                    <span class="hp-premiere-date-chip">Estreia 25/12</span>
+                                    <span class="hp-premiere-brand-tag">Série Original • Mundo Bruxo</span>
+                                </div>
+                                <div id="hpPremiereLogoWrap">
+                                    <img src="${hpFallback.logoUrl}" alt="Harry Potter" class="hp-premiere-logo" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null; this.parentElement.innerHTML='<h3 class=\\'hp-premiere-title\\'>Harry Potter</h3>';">
+                                </div>
+                                <div id="hpPremiereSlogan" class="hp-premiere-slogan">“${hpFallback.tagline}”</div>
+                            </div>
+                        </div>
+                        <div class="hp-premiere-controls">
+                            <button type="button" id="hpPremiereMuteBtn" class="hp-premiere-icon-btn" aria-label="Ativar som do trailer" title="Mutar / Desmutar trailer">
+                                <i class="fas fa-volume-xmark"></i>
+                            </button>
+                            <button type="button" id="hpPremiereListBtn" class="hp-premiere-icon-btn ${inList ? 'active' : ''}" aria-label="Lembrar lançamento" title="Lembrar lançamento">
+                                <i class="fas ${inList ? 'fa-check' : 'fa-plus'}"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            const cardEl = section.querySelector('#hpPremiereCard');
+            const videoWrap = section.querySelector('#hpPremiereVideoWrap');
+            const muteBtn = section.querySelector('#hpPremiereMuteBtn');
+            const listBtn = section.querySelector('#hpPremiereListBtn');
+
+            let activeTrailerKey = hpFallback.trailerKey;
+            let activeTrailerIsPt = hpFallback.trailerIsPt;
+            let hpTrailerMuted = true;
+            let hpIframeMountedKey = '';
+
+            const sendHpYtCommand = (func, args = '') => {
+                const iframe = videoWrap?.querySelector('iframe');
+                if (!iframe || !iframe.contentWindow) return;
+                iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+            };
+
+            const mountHpBackgroundTrailer = (key, isPt) => {
+                if (!videoWrap || !key) return;
+                const saveDataMode = Boolean(_pkConn && (_pkConn.saveData || /2g/i.test(_pkConn.effectiveType || '')));
+                if (saveDataMode || _pkPrefersReducedMotion) {
+                    if (muteBtn) muteBtn.style.display = 'none';
+                    return;
+                }
+                if (hpIframeMountedKey === key && videoWrap.querySelector('iframe')) return;
+
+                hpIframeMountedKey = key;
+                hpTrailerMuted = true;
+                videoWrap.classList.remove('is-playing');
+                videoWrap.innerHTML = '';
+
+                const origin = encodeURIComponent(window.location.origin);
+                const ccParam = isPt ? '' : '&cc_load_policy=1';
+                const iframe = document.createElement('iframe');
+                iframe.className = 'hp-premiere-video-iframe';
+                iframe.src = `https://www.youtube.com/embed/${key}?autoplay=1&mute=1&controls=0&loop=1&playlist=${key}&playsinline=1&enablejsapi=1&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&hl=pt-BR&cc_lang_pref=pt${ccParam}&origin=${origin}`;
+                iframe.allow = 'autoplay; encrypted-media';
+                iframe.setAttribute('tabindex', '-1');
+                iframe.title = 'Trailer de fundo Harry Potter';
+                iframe.onload = () => {
+                    setTimeout(() => videoWrap.classList.add('is-playing'), 260);
+                };
+                videoWrap.appendChild(iframe);
+            };
+
+            if ('IntersectionObserver' in window && cardEl) {
+                const hpObs = new IntersectionObserver((entries) => {
+                    const entry = entries[0];
+                    if (!entry) return;
+                    if (entry.isIntersecting) {
+                        if (!videoWrap.querySelector('iframe')) {
+                            mountHpBackgroundTrailer(activeTrailerKey, activeTrailerIsPt);
+                        } else {
+                            sendHpYtCommand('playVideo');
+                        }
+                    } else if (videoWrap.querySelector('iframe')) {
+                        sendHpYtCommand('pauseVideo');
+                    }
+                }, { threshold: 0.12 });
+                hpObs.observe(cardEl);
+            } else {
+                mountHpBackgroundTrailer(activeTrailerKey, activeTrailerIsPt);
+            }
+
+            if (muteBtn) {
+                muteBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    if (!videoWrap.querySelector('iframe')) {
+                        mountHpBackgroundTrailer(activeTrailerKey, activeTrailerIsPt);
+                    }
+                    hpTrailerMuted = !hpTrailerMuted;
+                    sendHpYtCommand(hpTrailerMuted ? 'mute' : 'unMute');
+                    if (!hpTrailerMuted) {
+                        sendHpYtCommand('setVolume', [85]);
+                    }
+                    muteBtn.innerHTML = hpTrailerMuted
+                        ? '<i class="fas fa-volume-xmark"></i>'
+                        : '<i class="fas fa-volume-high"></i>';
+                    muteBtn.setAttribute('aria-label', hpTrailerMuted ? 'Ativar som do trailer' : 'Silenciar trailer');
+                };
+            }
+
+            if (listBtn) {
+                listBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    toggleTitleWatchlist(watchlistKey, listBtn);
+                };
+            }
+
+            // Sincroniza informações atualizadas diretamente do TMDB /tv/224377
+            fetch(`${TMDB_BASE_URL}/tv/${HP_SERIES_ID}?api_key=${TMDB_API_KEY}&language=pt-BR&append_to_response=videos,images&include_video_language=pt,pt-BR,en,null&include_image_language=pt,en,null`)
+                .then(r => (r.ok ? r.json() : null))
+                .then(tmdb => {
+                    if (!tmdb || tmdb.success === false) return;
+
+                    const bgImg = section.querySelector('#hpPremiereBgImg');
+                    const posterImg = section.querySelector('#hpPremierePosterImg');
+                    const logoWrap = section.querySelector('#hpPremiereLogoWrap');
+                    const sloganEl = section.querySelector('#hpPremiereSlogan');
+
+                    if (bgImg && tmdb.backdrop_path) {
+                        const bgSize = _isWeakDevice ? 'w780' : 'w1280';
+                        bgImg.src = `https://image.tmdb.org/t/p/${bgSize}${tmdb.backdrop_path}`;
+                    }
+                    if (posterImg && tmdb.poster_path) {
+                        posterImg.src = `${TMDB_POSTER_URL}${tmdb.poster_path}`;
+                    }
+                    const logos = tmdb.images?.logos || [];
+                    const bestLogo = logos.find(l => l.iso_639_1 === 'pt') || logos.find(l => l.iso_639_1 === 'en') || logos[0];
+                    if (logoWrap && bestLogo?.file_path) {
+                        const safeTitle = String(tmdb.name || 'Harry Potter').replace(/"/g, '&quot;').replace(/'/g, "\\'");
+                        logoWrap.innerHTML = `<img src="https://image.tmdb.org/t/p/w500${bestLogo.file_path}" alt="${safeTitle}" class="hp-premiere-logo" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null; this.parentElement.innerHTML='<h3 class=\\'hp-premiere-title\\'>${safeTitle}</h3>';">`;
+                    }
+                    if (sloganEl) {
+                        const sloganText = (tmdb.tagline && tmdb.tagline.trim()) ? tmdb.tagline.trim() : hpFallback.tagline;
+                        sloganEl.textContent = `“${sloganText}”`;
+                    }
+                    const videos = tmdb.videos?.results || [];
+                    const bestTrailer = selectBestPtBrTrailer(videos);
+                    if (bestTrailer?.key) {
+                        const nextPt = ((bestTrailer.iso_639_1 || '').toLowerCase() === 'pt' || /dublado|pt-br|portugu[eê]s|brasil/i.test(bestTrailer.name || ''));
+                        if (bestTrailer.key !== activeTrailerKey) {
+                            activeTrailerKey = bestTrailer.key;
+                            activeTrailerIsPt = nextPt;
+                            if (videoWrap.querySelector('iframe')) {
+                                mountHpBackgroundTrailer(activeTrailerKey, activeTrailerIsPt);
+                            }
+                        }
+                    }
+                })
+                .catch(() => {});
+
+            return section;
         }
 
 
@@ -5463,6 +6257,22 @@
             return section;
         }
 
+        function dedupeCatalogByTitlePreferDub(items) {
+            const byKey = new Map();
+            const isLeg = (m) => Boolean(m && (m.is_legendado || /\[legendado\]|\[l\]/i.test(String(m.nome || ''))));
+            for (let i = 0; i < items.length; i++) {
+                const m = items[i];
+                if (!m) continue;
+                const tid = String(m.tmdb_id || '').trim();
+                const baseKey = (/^\d+$/.test(tid) ? `t_${tid}` : normalizeString(String(m.nome || '').replace(/\s*\[[^\]]+\]\s*/g, ''))) || String(m.id || i);
+                const prev = byKey.get(baseKey);
+                if (!prev || (isLeg(prev) && !isLeg(m))) {
+                    byKey.set(baseKey, m);
+                }
+            }
+            return Array.from(byKey.values());
+        }
+
         function getChristmasMoviesData() {
             const curatedOrder = [
                 '845781', '645757', '508965', '771', '772',
@@ -5473,18 +6283,23 @@
             const curatedSet = new Set(curatedOrder);
             const xmasRegex = /\bnatal\b|natalin[oa]|christmas|papai noel|cr[ôo]nicas de natal|esqueceram de mim|home alone|\bgrinch\b|\bklaus\b|expresso polar|polar express|\bkrampus\b|quebra-nozes|nutcracker|estranho mundo de jack|nightmare before christmas|duende em nova york/i;
 
-            const matched = filteredMovies.filter(m => {
+            const rawMatched = filteredMovies.filter(m => {
                 if (!m || m.isSerie) return false;
                 const baseId = String(m.id).split('_')[0];
-                if (curatedSet.has(baseId) || curatedSet.has(String(m.id))) return true;
+                const tmdbId = String(m.tmdb_id || '').trim();
+                if (curatedSet.has(baseId) || curatedSet.has(tmdbId) || curatedSet.has(String(m.id))) return true;
                 const nome = (m.nome || '').toLowerCase();
                 if (nome.includes('sobrenatural')) return false;
                 return xmasRegex.test(nome);
             });
 
+            const matched = dedupeCatalogByTitlePreferDub(rawMatched);
+
             matched.sort((a, b) => {
-                const idxA = curatedOrder.indexOf(String(a.id).split('_')[0]);
-                const idxB = curatedOrder.indexOf(String(b.id).split('_')[0]);
+                const aKey = curatedSet.has(String(a.tmdb_id || '')) ? String(a.tmdb_id) : String(a.id).split('_')[0];
+                const bKey = curatedSet.has(String(b.tmdb_id || '')) ? String(b.tmdb_id) : String(b.id).split('_')[0];
+                const idxA = curatedOrder.indexOf(aKey);
+                const idxB = curatedOrder.indexOf(bKey);
                 if (idxA !== -1 && idxB !== -1) return idxA - idxB;
                 if (idxA !== -1) return -1;
                 if (idxB !== -1) return 1;
@@ -5496,15 +6311,16 @@
 
         function categorizeChristmasMovie(m) {
             const baseId = String(m.id).split('_')[0];
+            const tmdbId = String(m.tmdb_id || '').trim();
             const horrorIds = new Set(['287903', '801937']);
             const familyIds = new Set(['645757', '508965', '360920', '8871', '13313', '13459', '15167', '1399914', '81188']);
             const nome = (m.nome || '').toLowerCase();
             const cat = (m.categoria || '').toLowerCase();
 
-            if (horrorIds.has(baseId) || /krampus|sangrento|terror/i.test(nome) || cat.includes('terror')) {
+            if (horrorIds.has(baseId) || horrorIds.has(tmdbId) || /krampus|sangrento|terror/i.test(nome) || cat.includes('terror')) {
                 return 'horror';
             }
-            if (familyIds.has(baseId) || cat.includes('anima') || cat.includes('família')) {
+            if (familyIds.has(baseId) || familyIds.has(tmdbId) || cat.includes('anima') || cat.includes('família')) {
                 return 'family';
             }
             return 'classics';
@@ -5520,9 +6336,10 @@
                 btnEl.classList.add('active');
             }
 
-            const items = filterKey === 'all'
+            const items = (filterKey === 'all'
                 ? allXmas
-                : allXmas.filter(m => categorizeChristmasMovie(m) === filterKey);
+                : allXmas.filter(m => categorizeChristmasMovie(m) === filterKey)
+            ).slice(0, 10);
 
             row.innerHTML = '';
             const frag = document.createDocumentFragment();
@@ -5589,7 +6406,7 @@
 
             const row = section.querySelector('#christmas-row');
             const frag = document.createDocumentFragment();
-            christmasMovies.forEach(m => frag.appendChild(createMovieCard(m)));
+            christmasMovies.slice(0, 10).forEach(m => frag.appendChild(createMovieCard(m)));
             row.appendChild(frag);
 
             return section;
@@ -5599,119 +6416,63 @@
             const list = [];
 
             // DISNEY SECTION
-            const disneyKeywords = ['disney', 'pixar', 'marvel', 'star wars', 'mickey', 'frozen', 'moana', 'rei leão', 'lion king', 'avengers', 'vingadores', 'encanto', 'ratatouille', 'toy story', 'nemo', 'coco', 'cruella', 'malévola', 'aladdin', 'cinderela', 'bela e a fera', 'luca', 'soul', 'divertida mente', 'inside out', 'onward', 'dois irmãos', 'elementos', 'elemental', 'wish'];
+            const disneyKeywords = ['disney', 'pixar', 'marvel', 'star wars', 'mickey', 'frozen', 'moana', 'rei leão', 'lion king', 'avengers', 'vingadores', 'encanto', 'ratatouille', 'toy story', 'nemo', 'coco', 'cruella', 'malévola', 'aladdin', 'cinderela', 'bela e a fera', 'luca', 'soul', 'divertida mente', 'inside out', 'onward', 'dois irmãos', 'elementos', 'elemental', 'wish', 'carros', 'monstros', 'incriveis', 'incríveis', 'lilo', 'zootopia', 'mulan', 'tarzan', 'hercules', 'hércules', 'valente', 'raya', 'wall-e'];
             
-            const disneyMovies = shuffleArray(filteredMovies.filter(m => {
+            const rawDisney = filteredMovies.filter(m => {
                 if (!m) return false;
                 const nomeLower = String(m.nome || '').toLowerCase();
+                const catLower = String(m.categoria || '').toLowerCase();
+                const tid = String(m.tmdb_id || '').trim();
                 return (nomeLower && disneyKeywords.some(key => nomeLower.includes(key))) ||
-                    m.id === '502356' || m.id === '1022789';
-            }));
+                    catLower.includes('disney') ||
+                    m.id === '502356' || m.id === '1022789' ||
+                    tid === '502356' || tid === '1022789';
+            });
+            const disneyMovies = shuffleArray(dedupeCatalogByTitlePreferDub(rawDisney)).slice(0, 10);
 
             if (disneyMovies.length > 0) {
                 const disneySection = document.createElement('div');
-                disneySection.className = 'section-container disney-spotlight-wrapper';
-                disneySection.style.marginBottom = '35px';
-
-                const firstDisneyId = disneyMovies[0].id;
+                disneySection.className = 'section-container';
 
                 disneySection.innerHTML = `
-                    <div class="hotd-card-container" style="position: relative; width: 100%; border-radius: 20px; overflow: hidden; background: #0a0b10; border: 1px solid rgba(106, 90, 205, 0.3); box-shadow: 0 15px 40px rgba(0,0,0,0.85);">
-                        <div class="hotd-card-bg" style="position: absolute; inset: 0; background-image: url('https://image.tmdb.org/t/p/original/p5ozvmdgsmbWe0H8Xk7Rc8SCwAB.jpg'); background-size: cover; background-position: center top; opacity: 0.65;"></div>
-                        <div class="hotd-card-overlay" style="position: absolute; inset: 0; background: linear-gradient(to right, rgba(10, 11, 16, 0.98) 0%, rgba(10, 11, 16, 0.8) 45%, rgba(10, 11, 16, 0.45) 100%), linear-gradient(to top, rgba(10, 11, 16, 0.95) 0%, transparent 60%);"></div>
-                        
-                        <div class="hotd-card-content" style="position: relative; z-index: 2; padding: 45px 50px; display: flex; flex-direction: column; justify-content: flex-end; min-height: 380px;">
-                            <!-- Title -->
-                            <h1 style="font-size: 42px; font-weight: 900; color: #ffffff; margin: 0 0 14px; letter-spacing: -0.5px; text-shadow: 0 4px 20px rgba(0,0,0,0.9); font-family: 'Montserrat', sans-serif;">Disney & Pixar Magic</h1>
-
-                            <!-- Description -->
-                            <p style="color: #d1d5db; font-size: 14px; line-height: 1.6; max-width: 620px; margin-bottom: 28px; text-shadow: 0 2px 8px rgba(0,0,0,0.9);">
-                                Mergulhe no universo fantástico da Disney e Pixar. Descubra animações inesquecíveis, clássicos premiados e grandes produções repletas de aventura, magia e emoção para toda a família.
-                            </p>
-
-                            <!-- Bottom Row -->
-                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px;">
-                                <!-- Left Sub-links / Tabs -->
-                                <div style="display: flex; align-items: center; gap: 24px; font-size: 14px; font-weight: 500; color: rgba(255,255,255,0.85);">
-                                    <span style="color: #ffffff; font-weight: 700; cursor: pointer; border-bottom: 2px solid #6A5ACD; padding-bottom: 4px;" onclick="openDetails('${firstDisneyId}')">Informações</span>
-                                    <span style="cursor: pointer; transition: color 0.2s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='rgba(255,255,255,0.85)'" onclick="openCurrentHeroTrailer('Disney Pixar')">Trailer</span>
-                                    <span style="cursor: pointer; transition: color 0.2s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='rgba(255,255,255,0.85)'" onclick="alert('Avaliação dos Fãs: 9.9/10 (Mais de 500 mil avaliações)')">Avaliações</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="section-header" style="margin-top: 25px; margin-bottom: 15px;">
-                        <h3 style="font-size: 18px; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-                            <i class="fas fa-magic" style="color: #a78bfa;"></i> Catálogo Disney & Pixar
-                        </h3>
+                    <div class="section-header">
+                        <h2 class="section-title"><i class="fas fa-magic" style="color: #a78bfa;"></i> Catálogo Disney</h2>
                     </div>
                     <div class="movie-row" id="disney-row"></div>
                 `;
 
                 const row = disneySection.querySelector('#disney-row');
-                disneyMovies.forEach(m => {
-                    const card = createMovieCard(m);
-                    row.appendChild(card);
-                });
+                const frag = document.createDocumentFragment();
+                disneyMovies.forEach(m => frag.appendChild(createMovieCard(m)));
+                row.appendChild(frag);
                 list.push({ element: disneySection });
             }
 
-            // HARRY POTTER / MUNDO BRUXO SECTION
-            const hpKeywords = ['harry potter', 'animais fantásticos', 'fantastic beasts', 'pedra filosofal', 'câmara secreta', 'prisioneiro de azkaban', 'cálice de fogo', 'ordem da fênix', 'enigma do príncipe', 'relíquias da morte', 'dumbledore', 'grindelwald', 'bruxo', 'wizarding world'];
+            // FILMES DA SAGA HARRY POTTER
+            const hpKeywords = ['harry potter', 'animais fantásticos', 'fantastic beasts', 'pedra filosofal', 'câmara secreta', 'prisioneiro de azkaban', 'cálice de fogo', 'ordem da fênix', 'enigma do príncipe', 'relíquias da morte', 'dumbledore', 'grindelwald', 'wizarding world'];
             
-            const hpMovies = filteredMovies.filter(m => {
-                if (!m || !m.nome) return false;
+            const rawHp = filteredMovies.filter(m => {
+                if (!m || m.isSerie || !m.nome) return false;
                 const nomeLower = String(m.nome).toLowerCase();
                 return hpKeywords.some(key => nomeLower.includes(key));
             });
+            const hpMovies = dedupeCatalogByTitlePreferDub(rawHp).slice(0, 10);
 
             if (hpMovies.length > 0) {
                 const hpSection = document.createElement('div');
-                hpSection.className = 'section-container hp-spotlight-wrapper';
-                hpSection.style.marginBottom = '35px';
-
-                const firstHpId = hpMovies[0].id;
+                hpSection.className = 'section-container';
 
                 hpSection.innerHTML = `
-                    <div class="hotd-card-container" style="position: relative; width: 100%; border-radius: 20px; overflow: hidden; background: #0a0b10; border: 1px solid rgba(234, 179, 8, 0.3); box-shadow: 0 15px 40px rgba(0,0,0,0.85);">
-                        <div class="hotd-card-bg" style="position: absolute; inset: 0; background-image: url('https://image.tmdb.org/t/p/original/1XAC6RPT01UX9EQGy2JVn5c8pgy.jpg'); background-size: cover; background-position: center top; opacity: 0.65;"></div>
-                        <div class="hotd-card-overlay" style="position: absolute; inset: 0; background: linear-gradient(to right, rgba(10, 11, 16, 0.98) 0%, rgba(10, 11, 16, 0.8) 45%, rgba(10, 11, 16, 0.45) 100%), linear-gradient(to top, rgba(10, 11, 16, 0.95) 0%, transparent 60%);"></div>
-                        
-                        <div class="hotd-card-content" style="position: relative; z-index: 2; padding: 45px 50px; display: flex; flex-direction: column; justify-content: flex-end; min-height: 380px;">
-                            <!-- Title -->
-                            <h1 style="font-size: 42px; font-weight: 900; color: #ffffff; margin: 0 0 14px; letter-spacing: -0.5px; text-shadow: 0 4px 20px rgba(0,0,0,0.9); font-family: 'Montserrat', sans-serif;">Mundo Bruxo - Harry Potter</h1>
-
-                            <!-- Description -->
-                            <p style="color: #d1d5db; font-size: 14px; line-height: 1.6; max-width: 620px; margin-bottom: 28px; text-shadow: 0 2px 8px rgba(0,0,0,0.9);">
-                                Embarque no Expresso de Hogwarts e explore o Mundo Bruxo de J.K. Rowling. Acompanhe a jornada do menino que sobreviveu, as relíquias lendárias e os mistérios dos animais fantásticos.
-                            </p>
-
-                            <!-- Bottom Row -->
-                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px;">
-                                <!-- Left Sub-links / Tabs -->
-                                <div style="display: flex; align-items: center; gap: 24px; font-size: 14px; font-weight: 500; color: rgba(255,255,255,0.85);">
-                                    <span style="color: #ffffff; font-weight: 700; cursor: pointer; border-bottom: 2px solid #facc15; padding-bottom: 4px;" onclick="openDetails('${firstHpId}')">Informações</span>
-                                    <span style="cursor: pointer; transition: color 0.2s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='rgba(255,255,255,0.85)'" onclick="openCurrentHeroTrailer('Harry Potter')">Trailer</span>
-                                    <span style="cursor: pointer; transition: color 0.2s;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='rgba(255,255,255,0.85)'" onclick="alert('Avaliação dos Fãs: 9.9/10 (Mais de 800 mil avaliações)')">Avaliações</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="section-header" style="margin-top: 25px; margin-bottom: 15px;">
-                        <h3 style="font-size: 18px; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-                            <i class="fas fa-hat-wizard" style="color: #facc15;"></i> Filmes da Saga
-                        </h3>
+                    <div class="section-header">
+                        <h2 class="section-title"><i class="fas fa-hat-wizard" style="color: #facc15;"></i> Filmes da Saga Harry Potter</h2>
                     </div>
                     <div class="movie-row" id="hp-row"></div>
                 `;
 
                 const row = hpSection.querySelector('#hp-row');
-                hpMovies.forEach(m => {
-                    const card = createMovieCard(m);
-                    row.appendChild(card);
-                });
+                const frag = document.createDocumentFragment();
+                hpMovies.forEach(m => frag.appendChild(createMovieCard(m)));
+                row.appendChild(frag);
                 list.push({ element: hpSection });
             }
 
@@ -6015,10 +6776,12 @@
                     .replace(/'/g, '&#39;');
             };
             const appendMovieCards = (rowEl, items) => {
-                if (!rowEl) return;
+                if (!rowEl || !Array.isArray(items) || items.length === 0) return;
+                const limitedItems = items.slice(0, 10);
                 const frag = document.createDocumentFragment();
-                items.forEach(m => {
-                    if (!m) return;
+                for (let i = 0; i < limitedItems.length; i++) {
+                    const m = limitedItems[i];
+                    if (!m) continue;
                     const card = document.createElement('div');
                     card.className = 'movie-card';
                     card.tabIndex = 0;
@@ -6032,12 +6795,12 @@
                     `;
                     attachCardPreviewBehavior(card, m);
                     frag.appendChild(card);
-                });
+                }
                 rowEl.appendChild(frag);
             };
 
-            // Lançamentos / Recent Releases section (com shuffle)
-            const recentList = shuffleArray(filteredMovies).slice(0, 15);
+            // Lançamentos / Recent Releases section (com shuffle, limite de 10 itens)
+            const recentList = shuffleArray(filteredMovies).slice(0, 10);
             if (recentList.length > 0) {
                 const section = document.createElement('div');
                 section.className = 'section-container';
@@ -6055,8 +6818,8 @@
                 list.push({ element: section });
             }
 
-            // Categoria especial "Séries" contendo todas as séries únicas (com shuffle)
-            const seriesList = shuffleArray(filteredMovies.filter(m => m && m.isSerie));
+            // Categoria especial "Séries" contendo séries únicas (com shuffle, limite de 10 itens)
+            const seriesList = shuffleArray(filteredMovies.filter(m => m && m.isSerie)).slice(0, 10);
             if (seriesList.length > 0) {
                 const section = document.createElement('div');
                 section.className = 'section-container';
@@ -6115,7 +6878,7 @@
 
             shuffleArray(categoryGroups).forEach(group => {
                 const isHarryPotterSaga = String(group.category || '').toLowerCase().includes('harry potter');
-                const items = isHarryPotterSaga ? group.items : shuffleArray(group.items);
+                const items = (isHarryPotterSaga ? group.items : shuffleArray(group.items)).slice(0, 10);
 
                 const section = document.createElement('div');
                 section.className = 'section-container';
@@ -6401,7 +7164,7 @@
             wrapEl.innerHTML = '';
 
             const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            if (!trailerKey || prefersReducedMotion) {
+            if (!trailerKey || _isWeakDevice || prefersReducedMotion) {
                 if (soundBtnEl) soundBtnEl.classList.add('hidden');
                 return;
             }
@@ -6923,7 +7686,7 @@
 
     <!-- SUPABASE SYSTEM INTEGRATION FOR ACTIVE LIVE ROOMS & FRIEND REQUESTS -->
     <script type="module">
-        import { supabase, extractSrcIfIframe, getFallbackAvatar, initGlobalAvatarSync } from './supabaseClient.js';
+        import { supabase, extractSrcIfIframe, getFallbackAvatar, initGlobalAvatarSync, getPendingFriendRequestsCached } from './supabaseClient.js';
         import { verifyStrictSupabaseAuth, watchStrictAuthState, forceSignOutAndRedirect, purgeLocalAuthState } from './authGuard.js';
 
         // Claim pre-render lock control and deferred starter synchronously before any async boundary
@@ -6936,10 +7699,10 @@
         let isPrivateRoom = false;
         let selectedWpMovie = null;
         let activeFriendRequest = null;
-        let friendReqChannel = null;
+        let socialUpdateBound = false;
         const processedRequests = new Set();
 
-        async function refreshPendingFriendRequests() {
+        async function refreshPendingFriendRequests(forceRefresh = false) {
             if (!currentUser) {
                 window._pendingFriendReqCount = 0;
                 if (typeof window.populateHeaderNotifications === 'function') {
@@ -6950,7 +7713,7 @@
                 return;
             }
 
-            const { data, error } = await supabase.rpc('get_pending_friend_requests');
+            const { data, error } = await getPendingFriendRequestsCached(currentUser.id, { forceRefresh });
             if (error) {
                 console.warn('Erro ao consultar pedidos de amizade:', error);
                 return;
@@ -7020,34 +7783,27 @@
 
             watchStrictAuthState({
                 onRevoked: async (reason) => {
-                    if (friendReqChannel) {
-                        supabase.removeChannel(friendReqChannel);
-                        friendReqChannel = null;
-                    }
                     await forceSignOutAndRedirect(reason);
                 }
             });
+
+            if (!socialUpdateBound) {
+                socialUpdateBound = true;
+                window.addEventListener('pk:social-update', (evt) => {
+                    const kind = evt?.detail?.kind || '';
+                    if (kind === 'friend_received_db' || kind === 'friend_received') {
+                        refreshPendingFriendRequests(true);
+                    }
+                });
+            }
 
             initGlobalAvatarSync({
                 onUserLoaded: (user, profile) => {
                     currentUser = user;
                     currentUserProfile = profile;
 
-                    if (friendReqChannel) {
-                        supabase.removeChannel(friendReqChannel);
-                        friendReqChannel = null;
-                    }
-
                     if (user) {
-                        refreshPendingFriendRequests();
-                        friendReqChannel = supabase
-                            .channel(`index_fr_${user.id}`)
-                            .on(
-                                'postgres_changes',
-                                { event: '*', schema: 'public', table: 'friend_requests', filter: `recipient_id=eq.${user.id}` },
-                                () => refreshPendingFriendRequests()
-                            )
-                            .subscribe();
+                        refreshPendingFriendRequests(false);
                     } else {
                         activeFriendRequest = null;
                         window._pendingFriendReqCount = 0;
@@ -7112,7 +7868,7 @@
             try {
                 const { error } = await supabase.rpc('accept_friend_request', { p_sender_id: senderId });
                 if (error) throw error;
-                await refreshPendingFriendRequests();
+                await refreshPendingFriendRequests(true);
                 if (typeof window.showComingSoonNotice === 'function' && window.alert) {
                     alert(`🎉 Parabéns! Você e ${senderName} agora são amigos!`);
                 }
@@ -7131,7 +7887,7 @@
             processedRequests.add(senderId);
             try {
                 await supabase.rpc('decline_friend_request', { p_sender_id: senderId });
-                await refreshPendingFriendRequests();
+                await refreshPendingFriendRequests(true);
             } catch (e) {
                 console.error(e);
             }
@@ -7420,7 +8176,7 @@
                 flakesRendered = true;
 
                 const isMobile = window.innerWidth <= 768;
-                const count = prefersReducedMotion ? 16 : (isLowEnd ? 18 : (isMobile ? 24 : 38));
+                const count = prefersReducedMotion ? 10 : (isLowEnd ? 12 : (isMobile ? 24 : 38));
                 const frag = document.createDocumentFragment();
 
                 for (let i = 0; i < count; i++) {

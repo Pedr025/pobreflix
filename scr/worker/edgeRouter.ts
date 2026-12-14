@@ -98,6 +98,8 @@ interface PartyRoomInviteRecord {
 }
 
 let memoryNotifications: SiteNotification[] = [];
+let memoryNotificationsFetchedAt = 0;
+const NOTIFICATIONS_CACHE_TTL_MS = 60_000;
 let memoryPartyInvites: PartyRoomInviteRecord[] = [];
 let singletonMuviService: MuviEdgeService | null = null;
 let lastReadEnvFn: (key: string) => string = () => "";
@@ -1998,6 +2000,9 @@ async function handleApiOrSpecialRoute(
 
   // ==================== SITE NOTIFICATIONS ====================
   if (pathname === "/api/notifications" && method === "GET") {
+    if (memoryNotificationsFetchedAt > 0 && Date.now() - memoryNotificationsFetchedAt < NOTIFICATIONS_CACHE_TTL_MS) {
+      return jsonResponse(200, { notifications: memoryNotifications });
+    }
     try {
       const { supabaseUrl, anonKey } = getSupabasePublicConfig(env);
       const svcClient = getServiceRoleClient(env);
@@ -2012,6 +2017,7 @@ async function handleApiOrSpecialRoute(
       if (!error && Array.isArray(data)) {
         const cleaned = normalizeNotifList(data);
         memoryNotifications = cleaned;
+        memoryNotificationsFetchedAt = Date.now();
         return jsonResponse(200, { notifications: cleaned });
       }
     } catch {}
@@ -2111,11 +2117,13 @@ async function handleApiOrSpecialRoute(
           .limit(30);
         if (!fetchErr && Array.isArray(latestRows)) {
           memoryNotifications = normalizeNotifList(latestRows);
+          memoryNotificationsFetchedAt = Date.now();
           return jsonResponse(200, { ok: true, notification: notif, notifications: memoryNotifications });
         }
       }
 
       memoryNotifications = normalizeNotifList([notif, ...memoryNotifications]);
+      memoryNotificationsFetchedAt = Date.now();
       return jsonResponse(200, { ok: true, notification: notif, notifications: memoryNotifications });
     } catch {
       return jsonResponse(500, { error: "Erro ao enviar notificação." });
@@ -2150,11 +2158,13 @@ async function handleApiOrSpecialRoute(
           .limit(30);
         if (!fetchErr && Array.isArray(latestRows)) {
           memoryNotifications = normalizeNotifList(latestRows);
+          memoryNotificationsFetchedAt = Date.now();
           return jsonResponse(200, { ok: true, notifications: memoryNotifications });
         }
       }
 
       memoryNotifications = normalizeNotifList(memoryNotifications.filter((n) => n.id !== id));
+      memoryNotificationsFetchedAt = Date.now();
       return jsonResponse(200, { ok: true, notifications: memoryNotifications });
     } catch {
       return jsonResponse(500, { error: "Erro ao remover notificação." });
