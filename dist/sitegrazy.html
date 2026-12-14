@@ -215,6 +215,7 @@
             animation: rippleJump 0.6s ease-out forwards;
         }
     </style>
+    <script src="/pkCatalogClient.js"></script>
 </head>
 
 <body class="min-h-screen bg-[#0f1015] text-[#f3efea] flex justify-center items-start antialiased selection:bg-[#d4af37]/30 selection:text-white">
@@ -714,7 +715,7 @@
 
     <!-- MAIN JAVASCRIPT LOGIC & REAL API ENGINE -->
     <script>
-        const API_FILMES = 'https://raw.githubusercontent.com/WaveLy2308/api_pobreflix_filmes/refs/heads/main/filmes.json';
+        const API_FILMES = '/api/catalog?all=1';
         const TMDB_API_KEY = 'af8b0300c48e26a8b4da9bbf571515ce';
         const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
         const TMDB_IMG_URL = 'https://image.tmdb.org/t/p/original';
@@ -817,7 +818,7 @@
                     const parsedRemote = JSON.parse(text.replace(/^\uFEFF/, '').trim());
                     if (Array.isArray(parsedRemote) && parsedRemote.length > 0) {
                         allMovies = parsedRemote;
-                        localStorage.setItem('cached_filmes_db', JSON.stringify((allMovies || []).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; })));
+                        localStorage.setItem('cached_filmes_db', JSON.stringify((allMovies || []).slice(0, 250).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; })));
                         processLoadedMovies();
                     }
                 }

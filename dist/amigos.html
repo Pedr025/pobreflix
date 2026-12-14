@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PK FILMES - Amigos</title>
+    <title>PK FILMES - Amigos e Comunidade</title>
 
     <noscript>
         <meta http-equiv="refresh" content="0;url=login.html">
@@ -163,9 +163,13 @@
             root.classList.add('pk-auth-locked');
             function getSafeNext() {
                 try {
-                    var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0] || 'index.html';
+                    var cleanPath = (window.location.pathname || '').replace(/^\/+/, '');
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
+                    if (cleanPath.toLowerCase().indexOf('profile/') === 0) {
+                        return encodeURIComponent('/' + cleanPath + qs + hash);
+                    }
+                    var seg = cleanPath.split('/')[0] || 'index.html';
                     var full = seg + qs + hash;
                     return full === 'index.html' ? '' : encodeURIComponent(full);
                 } catch (_) {
@@ -186,7 +190,7 @@
                     var _iptvKeys = [];
                     for (var _ik = 0; _ik < localStorage.length; _ik++) {
                         var _kName = localStorage.key(_ik);
-                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0 || _kName.indexOf('pk_vip_status_') === 0)) {
+                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0)) {
                             _iptvKeys.push(_kName);
                         }
                     }
@@ -254,10 +258,18 @@
 
                 function isPageContentReady() {
                     try {
-                        var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0].toLowerCase();
-                        var page = (!seg || seg === 'index' || seg === 'index.html') ? 'index.html' : (seg.indexOf('.html') !== -1 ? seg : seg + '.html');
+                        var cleanPath = (window.location.pathname || '').replace(/^\/+/, '');
+                        var seg = cleanPath.split('/')[0].toLowerCase();
+                        var page = cleanPath.toLowerCase().indexOf('profile/') === 0
+                            ? 'perfil.html'
+                            : ((!seg || seg === 'index' || seg === 'index.html') ? 'index.html' : (seg.indexOf('.html') !== -1 ? seg : seg + '.html'));
                         if (page === 'vip.html') {
                             return true;
+                        }
+                        if (page === 'perfil.html') {
+                            var hdn = document.getElementById('heroDisplayName');
+                            var pnf = document.getElementById('profileNotFoundBox');
+                            return !!((hdn && hdn.textContent && hdn.textContent.trim() !== 'Carregando...') || (pnf && !pnf.classList.contains('hidden')));
                         }
                         if (page === 'index.html' || page === 'infantil.html') {
                             var sec = document.getElementById('movieSections');
@@ -347,7 +359,9 @@
                             root.classList.remove('pk-content-loading');
                             root.classList.add('pk-auth-locked');
                             try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
-                            window.location.replace(target || 'login.html');
+                            var nextUrl = target || '/login.html';
+                            if (nextUrl.indexOf('login.html') === 0) nextUrl = '/' + nextUrl;
+                            window.location.replace(nextUrl);
                         }
                     };
                 };
@@ -365,12 +379,16 @@
 
     <style>
         :root {
-            --bg-color: #000000;
-            --surface-card: #141418;
-            --text-color: #ffffff;
-            --accent-color: #e50914;
+            --bg-canvas: #06070a;
+            --surface-elevated: #11131a;
+            --surface-card: #151722;
+            --text-primary: #ffffff;
+            --text-secondary: #a1a1aa;
+            --netflix-red: #e50914;
             --disney-blue: #0063e5;
-            --gray-text: #b3b3b3;
+            --crunchy-orange: #f47521;
+            --vip-gold: #f5b50a;
+            --border-hairline: rgba(255, 255, 255, 0.09);
             --transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
         }
 
@@ -381,36 +399,40 @@
             overflow-x: clip !important;
             width: 100% !important;
             max-width: 100vw !important;
-            background-color: #000000;
+            background-color: var(--bg-canvas);
             scroll-behavior: smooth;
         }
 
         body {
             background:
-                radial-gradient(ellipse 80% 45% at 50% -10%, rgba(0, 99, 229, 0.16), transparent 65%),
-                radial-gradient(ellipse 60% 35% at 85% 0%, rgba(229, 9, 20, 0.12), transparent 60%),
-                #000000;
-            color: var(--text-color);
+                radial-gradient(ellipse 75% 42% at 15% -5%, rgba(0, 99, 229, 0.18), transparent 62%),
+                radial-gradient(ellipse 58% 36% at 88% 2%, rgba(244, 117, 33, 0.14), transparent 58%),
+                radial-gradient(ellipse 55% 32% at 50% 10%, rgba(229, 9, 20, 0.09), transparent 62%),
+                #06070a;
+            color: var(--text-primary);
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
             min-height: 100vh;
             -webkit-font-smoothing: antialiased;
         }
 
-        /* ==================== NETFLIX + DISNEY+ STICKY HEADER ==================== */
+        /* ==================== TOPO FIXO (NETFLIX + DISNEY+ + CRUNCHYROLL) ==================== */
         .nf-header {
-            position: sticky;
+            position: fixed;
             top: 0;
+            left: 0;
+            right: 0;
             z-index: 1000;
             width: 100%;
-            background: linear-gradient(to bottom, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.9) 70%, rgba(0, 0, 0, 0.72) 100%);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-            transition: background 0.25s ease, border-color 0.25s ease;
+            background: linear-gradient(to bottom, rgba(6, 7, 10, 0.96) 0%, rgba(6, 7, 10, 0.86) 76%, rgba(6, 7, 10, 0.72) 100%);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
         }
         .nf-header.scrolled {
-            background: rgba(0, 0, 0, 0.97);
-            border-bottom-color: rgba(255, 255, 255, 0.12);
+            background: rgba(6, 7, 10, 0.98);
+            border-bottom-color: rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
         }
         .nf-header-inner {
             max-width: 1800px;
@@ -464,7 +486,7 @@
         .nf-more-wrap { position: relative; flex-shrink: 0; }
         .nf-dropdown-menu {
             position: absolute; top: calc(100% + 10px); right: 0; min-width: 225px;
-            background: rgba(16, 16, 19, 0.98); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+            background: rgba(15, 16, 22, 0.98); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
             border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; padding: 8px;
             box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85); display: none; z-index: 1200;
         }
@@ -498,11 +520,19 @@
             font-size: 18px; cursor: pointer; transition: background 0.2s ease;
         }
         .nf-icon-btn:hover { background: rgba(255, 255, 255, 0.1); }
-        .nf-notif-badge-dot {
-            position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 9999px;
-            background: #e50914; border: 1.5px solid #000000;
+        .nf-notif-badge {
+            position: absolute; top: 3px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px;
+            border-radius: 9999px; background: #e50914; color: #ffffff; font-size: 10px; font-weight: 800;
+            display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+            border: 2px solid #06070a; font-variant-numeric: tabular-nums; pointer-events: none;
         }
-        .nf-notif-menu { width: 310px; max-width: calc(100vw - 24px); padding: 12px; }
+        .nf-notif-badge.hidden { display: none !important; }
+        .nf-notif-menu { width: 340px; max-width: calc(100vw - 24px); padding: 12px; }
+        .nf-notif-title {
+            font-size: 12px; font-weight: 800; color: #ffffff; letter-spacing: 0.2px;
+            padding: 4px 6px 8px; margin-bottom: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex; align-items: center; justify-content: space-between;
+        }
         .nf-kids-btn {
             display: inline-flex; align-items: center; gap: 8px; background: transparent; border: none;
             color: #e5e5e5; font-size: 13.5px; font-weight: 600; cursor: pointer; padding: 4px 8px;
@@ -531,73 +561,423 @@
         .nf-profile-caret { font-size: 11px; color: #d4d4d8; transition: transform 0.2s ease; }
         .nf-profile-wrap.open .nf-profile-caret { transform: rotate(180deg); }
 
-        /* MAIN WORKSPACE */
+        /* Mobile Top Navigation Buttons Strip */
+        .nf-mobile-subnav {
+            display: none;
+            width: 100%;
+            padding: 2px 14px 8px;
+            gap: 7px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .nf-mobile-subnav::-webkit-scrollbar { display: none; }
+        .nf-mobile-subnav .nf-nav-link {
+            font-size: 12.5px;
+            padding: 5px 13px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.04);
+            min-height: 32px;
+        }
+        .nf-mobile-subnav .nf-nav-link.active {
+            background: linear-gradient(135deg, rgba(0, 99, 229, 0.32), rgba(244, 117, 33, 0.24));
+            border-color: rgba(255, 255, 255, 0.5);
+            color: #ffffff;
+        }
+
+        /* MAIN WORKSPACE (Offset for fixed top header) */
         main {
             width: 100%;
             max-width: 1800px;
             margin: 0 auto;
+            padding-top: 68px;
             display: flex;
             flex-direction: column;
-            min-height: calc(100vh - 66px);
+            min-height: 100vh;
         }
 
-        /* HERO BANNER */
-        .nf-hero-stage { padding: 14px 3.5% 18px; width: 100%; }
-        .banner-wrapper {
-            position: relative; width: 100%; min-height: 215px; height: clamp(210px, 28vh, 275px);
-            border-radius: 20px; overflow: hidden;
-            background:
-                radial-gradient(ellipse at top right, rgba(0, 99, 229, 0.28), transparent 60%),
-                radial-gradient(ellipse at bottom left, rgba(229, 9, 20, 0.2), transparent 55%),
-                #0d0e14;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
-            display: flex; flex-direction: column; justify-content: flex-end;
+        /* ==================== HERO SPOTLIGHT ==================== */
+        .social-hero-stage { padding: 16px 3.5% 20px; width: 100%; }
+        .social-hero-banner {
+            position: relative;
+            width: 100%;
+            min-height: 235px;
+            border-radius: 20px;
+            overflow: hidden;
+            background: #0b0d14;
+            border: 1px solid rgba(255, 255, 255, 0.11);
+            box-shadow: 0 26px 64px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
         }
         .hero-backdrop {
-            position: absolute; inset: 0; background-size: cover; background-position: center 45%;
-            z-index: 1; opacity: 0.72;
+            position: absolute; inset: 0;
+            background-size: cover; background-position: center 42%;
+            z-index: 1; opacity: 0.62;
+            transform: scale(1.02);
         }
         .hero-overlay {
-            position: absolute; inset: 0;
+            position: absolute; inset: 0; z-index: 2; pointer-events: none;
             background:
-                linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.54) 54%, rgba(0, 0, 0, 0.22) 100%),
-                linear-gradient(to right, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.5) 52%, rgba(0, 18, 46, 0.22) 100%);
-            z-index: 2; pointer-events: none;
-        }
-        .hero-n-badge {
-            position: absolute; top: 18px; left: 22px; z-index: 4;
-            font-family: 'Antonio', sans-serif; font-size: 18px; font-weight: 700;
-            color: #ffffff; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(161, 161, 170, 0.45);
-            padding: 4px 10px; border-radius: 5px; line-height: 1; pointer-events: none;
+                linear-gradient(to top, rgba(6, 7, 10, 0.97) 0%, rgba(6, 7, 10, 0.68) 54%, rgba(6, 7, 10, 0.25) 100%),
+                linear-gradient(108deg, rgba(0, 99, 229, 0.28) 0%, transparent 45%, rgba(244, 117, 33, 0.22) 100%);
         }
         .hero-inner-row {
-            position: relative; z-index: 4; padding: 24px 28px;
-            display: flex; align-items: flex-end; justify-content: space-between; gap: 20px;
+            position: relative; z-index: 4;
+            padding: 28px 32px;
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 24px;
+            flex-wrap: wrap;
+        }
+        .hero-kicker {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11.5px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #fb923c;
         }
         .hero-title {
-            font-size: clamp(24px, 3vw, 38px);
-            font-weight: 800; line-height: 1.08; color: #ffffff; letter-spacing: -0.5px; text-wrap: balance;
+            font-size: clamp(25px, 3.2vw, 40px);
+            font-weight: 800;
+            line-height: 1.08;
+            color: #ffffff;
+            letter-spacing: -0.5px;
+            text-wrap: balance;
+        }
+        .hero-stats-line {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #d4d4d8;
+            font-variant-numeric: tabular-nums;
+            margin-top: 4px;
+        }
+        .hero-stat-sep { color: rgba(255, 255, 255, 0.28); }
+        .hero-cta-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn-disney-primary {
+            min-height: 44px;
+            padding: 0 20px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, #0063e5 0%, #0b74ff 100%);
+            color: #ffffff;
+            font-size: 13.5px;
+            font-weight: 700;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 10px 26px rgba(0, 99, 229, 0.35);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            cursor: pointer;
+            white-space: nowrap;
+            text-decoration: none;
+            transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease;
+        }
+        .btn-disney-primary:hover { transform: translateY(-1px); filter: brightness(1.08); box-shadow: 0 14px 30px rgba(0, 99, 229, 0.45); }
+        .btn-crunchy-accent {
+            min-height: 44px;
+            padding: 0 18px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, #f47521 0%, #e50914 100%);
+            color: #ffffff;
+            font-size: 13.5px;
+            font-weight: 700;
+            border: none;
+            box-shadow: 0 10px 24px rgba(244, 117, 33, 0.28);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+            white-space: nowrap;
+            text-decoration: none;
+            transition: transform 0.18s ease, filter 0.18s ease;
+        }
+        .btn-crunchy-accent:hover { transform: translateY(-1px); filter: brightness(1.08); }
+
+        /* ==================== HORIZONTAL SPOTLIGHT & REQUEST STRIPS ==================== */
+        .social-section { padding: 0 3.5% 24px; width: 100%; }
+        .section-heading-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .section-heading {
+            font-size: 18px;
+            font-weight: 800;
+            color: #ffffff;
+            letter-spacing: -0.25px;
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+        }
+        .section-meta {
+            font-size: 12.5px;
+            color: #a1a1aa;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .h-scroll-row {
+            display: flex;
+            gap: 14px;
+            overflow-x: auto;
+            padding: 4px 2px 10px;
+            scroll-behavior: smooth;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .h-scroll-row::-webkit-scrollbar { display: none; }
+
+        .incoming-req-card {
+            width: 310px;
+            flex-shrink: 0;
+            border-radius: 14px;
+            background: linear-gradient(160deg, rgba(0, 99, 229, 0.14) 0%, #12141c 58%);
+            border: 1px solid rgba(0, 99, 229, 0.34);
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            cursor: pointer;
+            transition: transform 0.2s ease, border-color 0.2s ease;
+        }
+        .incoming-req-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(96, 165, 250, 0.7);
+        }
+
+        .live-party-card {
+            width: 280px;
+            flex-shrink: 0;
+            border-radius: 14px;
+            overflow: hidden;
+            background: #13151e;
+            border: 1px solid rgba(244, 117, 33, 0.34);
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .live-party-card:hover {
+            transform: translateY(-3px);
+            border-color: rgba(244, 117, 33, 0.78);
+            box-shadow: 0 16px 34px rgba(0, 0, 0, 0.75);
+        }
+
+        /* ==================== FILTER TOOLBAR & DISCOVERY GRID ==================== */
+        .discovery-toolbar {
+            background: rgba(17, 19, 26, 0.9);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 16px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+        }
+        @media (min-width: 1024px) {
+            .discovery-toolbar {
+                flex-direction: row;
+                align-items: center;
+                justify-content: space-between;
+                gap: 16px;
+            }
+        }
+        .search-field-wrap {
+            position: relative;
+            width: 100%;
+            max-width: 440px;
+        }
+        .search-field-input {
+            width: 100%;
+            height: 44px;
+            background: rgba(6, 7, 10, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.13);
+            border-radius: 11px;
+            color: #ffffff;
+            font-size: 13.5px;
+            padding: 0 38px 0 40px;
+            outline: none;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+        .search-field-input:focus {
+            border-color: #0b74ff;
+            box-shadow: 0 0 0 3px rgba(0, 99, 229, 0.22);
+        }
+        .search-field-input::placeholder { color: #71717a; }
+
+        .filter-strip {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            padding-bottom: 1px;
+        }
+        .filter-strip::-webkit-scrollbar { display: none; }
+        .filter-chip {
+            min-height: 38px;
+            padding: 0 14px;
+            border-radius: 9px;
+            font-size: 12.5px;
+            font-weight: 700;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            color: #b4b4be;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+        }
+        .filter-chip:hover { color: #ffffff; background: rgba(255, 255, 255, 0.09); }
+        .filter-chip.active {
+            background: #ffffff;
+            color: #09090b;
+            border-color: #ffffff;
+        }
+        .filter-chip[data-filter="vip"].active {
+            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+            color: #09090b;
+            border-color: #fbbf24;
+        }
+        .filter-chip[data-filter="live"].active {
+            background: linear-gradient(135deg, #f47521 0%, #e50914 100%);
+            color: #ffffff;
+            border-color: transparent;
+        }
+        .filter-chip[data-filter="requests"].active {
+            background: linear-gradient(135deg, #0063e5 0%, #0b74ff 100%);
+            color: #ffffff;
+            border-color: transparent;
+        }
+
+        /* ==================== SOCIAL MEMBER CARDS ==================== */
+        .user-card {
+            background: linear-gradient(180deg, #161822 0%, #101219 100%);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 16px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            cursor: pointer;
+            contain: layout style paint;
+            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+        }
+        .user-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(255, 255, 255, 0.32);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
+        }
+        .user-card.is-vip {
+            background: linear-gradient(180deg, rgba(245, 181, 10, 0.09) 0%, #161411 36%, #111218 100%);
+            border-color: rgba(245, 181, 10, 0.45);
+        }
+        .user-card.is-vip:hover {
+            border-color: rgba(251, 191, 36, 0.88);
+            box-shadow: 0 18px 42px rgba(245, 181, 10, 0.16), 0 18px 36px rgba(0, 0, 0, 0.85);
+        }
+        .user-card.is-live {
+            border-color: rgba(244, 117, 33, 0.52);
+        }
+        .user-card-cover {
+            height: 112px;
+            position: relative;
+            overflow: hidden;
+            background-size: cover;
+            background-position: center;
+            background-color: #161821;
+        }
+        .user-card-cover-img {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.35s ease;
+        }
+        .user-card:hover .user-card-cover-img { transform: scale(1.05); }
+        .user-card-scrim {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(to bottom, rgba(6, 7, 10, 0.16) 0%, #141620 100%);
+            z-index: 1;
+        }
+        .user-card.is-vip .user-card-scrim {
+            background: linear-gradient(to bottom, rgba(245, 181, 10, 0.08) 0%, #161411 100%);
+        }
+        .card-corner-tag {
+            position: absolute;
+            top: 10px;
+            z-index: 2;
+            padding: 3px 8px;
+            border-radius: 5px;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .card-corner-tag.vip {
+            left: 10px;
+            background: rgba(12, 10, 6, 0.88);
+            border: 1px solid rgba(245, 181, 10, 0.65);
+            color: #fbbf24;
+        }
+        .card-corner-tag.live {
+            right: 10px;
+            background: linear-gradient(135deg, #e50914 0%, #f47521 100%);
+            color: #ffffff;
+        }
+        .user-card-avatar-ring {
+            position: relative;
+            width: 68px;
+            height: 68px;
+            flex-shrink: 0;
+        }
+        .user-card-avatar-inner {
+            width: 100%;
+            height: 100%;
+            border-radius: 9999px;
+            background: #141620;
+            padding: 2.5px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+        }
+        .user-card.is-vip .user-card-avatar-inner {
+            border-color: #f5b50a;
+            box-shadow: 0 0 18px rgba(245, 181, 10, 0.32);
+        }
+        .user-card.is-live .user-card-avatar-inner {
+            border-color: #f47521;
         }
 
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-        /* USER CARD STYLES */
-        .user-card {
-            background: #141418;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            overflow: hidden;
-            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.24s ease, box-shadow 0.24s ease;
-        }
-        .user-card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 18px 36px rgba(0, 0, 0, 0.8);
-            border-color: rgba(255, 255, 255, 0.32);
-        }
-
-        /* MOBILE BOTTOM NAV (Floating Netflix Pill - 5 items, Party centered) */
+        /* ==================== MOBILE BOTTOM NAV ==================== */
         .mobile-bottom-nav {
             display: none;
             position: fixed;
@@ -606,11 +986,11 @@
             left: 50%;
             width: calc(100% - 20px);
             max-width: 410px;
-            height: 60px;
+            height: 58px;
             padding: 5px;
             border-radius: 9999px;
             z-index: 1000;
-            background: rgba(20, 20, 24, 0.92);
+            background: rgba(16, 18, 24, 0.94);
             backdrop-filter: blur(14px);
             -webkit-backdrop-filter: blur(14px);
             border: 1px solid rgba(255, 255, 255, 0.14);
@@ -643,311 +1023,35 @@
 
         @media (max-width: 960px) {
             .nf-nav { display: none; }
+            .nf-mobile-subnav { display: flex; }
             .nf-kids-label { display: none; }
+            main { padding-top: 104px; }
         }
         @media (max-width: 768px) {
-            .nf-header-inner { height: 54px; padding: 0 14px; gap: 10px; }
+            .nf-header-inner { height: 52px; padding: 0 14px; gap: 10px; }
             .nf-brand { font-size: 20px; padding: 4px 9px; }
             .nf-right-zone { gap: 6px; }
             .nf-search-btn { display: none !important; }
             .nf-kids-btn { padding: 4px; min-height: 36px; }
-            main { padding-bottom: 98px !important; }
+            main { padding-top: 94px; padding-bottom: 92px !important; }
             .mobile-bottom-nav { display: flex !important; }
-            .nf-hero-stage { padding: 10px 14px 12px; }
-            .banner-wrapper { min-height: 165px; height: auto; border-radius: 16px; }
-            .hero-n-badge { top: 12px; left: 14px; font-size: 15px; padding: 3px 8px; }
-            .hero-inner-row { padding: 46px 16px 16px; flex-direction: column; align-items: flex-start; gap: 12px; }
-            .hero-title { font-size: 22px; }
+            .social-hero-stage { padding: 10px 14px 16px; }
+            .social-section { padding: 0 14px 20px; }
+            .social-hero-banner { min-height: 185px; border-radius: 16px; }
+            .hero-inner-row { padding: 20px 16px; gap: 14px; }
+            .hero-title { font-size: 23px; }
         }
     </style>
-<script id="pkIptvHeadBootstrap">
-(function () {
-    var AUTH_KEY = 'pkfilmes_supabase_auth';
-    var USER_PREFIX = 'pk_user_iptv_config_';
-    var VIP_PREFIX = 'pk_vip_status_';
-    var USER_PH = '__PK_IPTV_USER__';
-    var PASS_PH = '__PK_IPTV_PASS__';
-    var STREAM_KEYS = ['player', 'url', 'embed_url', 'embed', 'link', 'video', 'stream', 'stream_url'];
-    var NON_IPTV_HOSTS = {
-        'awnagk.gviudclrb.com': true,
-        'fcoidok.cisantkdh.com': true,
-        'redetoons.fun': true,
-        'redetoons.cards': true,
-        'hugh.cdn.rumble.cloud': true,
-        '1a-1791.com': true,
-        'youtube.com': true,
-        'www.youtube.com': true,
-        'm.youtube.com': true,
-        'youtu.be': true
-    };
-    var XTREAM_RE = /^(https?:\/\/[^/?#]+)\/(movie|series|live)\/([^/?#]+)\/([^/?#]+)(\/.*)?$/i;
-    var ROOT_XTREAM_RE = /^(https?:\/\/[^/?#]+)\/([^/?#]+)\/([^/?#]+)\/(\d+(?:\.[a-z0-9]{2,5})?(?:[?#].*)?)$/i;
-    var KNOWN_IPTV_HOST_RE = /(?:^|\.)(?:imugosi|egecalu)\.[a-z0-9.-]+$/i;
-
-    function cleanPart(v) {
-        var s = String(v == null ? '' : v).trim();
-        if (!s || s.length > 128 || /[\s/\\@?#\x00-\x1f\x7f]/.test(s)) return '';
-        return s;
-    }
-
-    function normalizeHost(raw) {
-        var s = String(raw == null ? '' : raw).trim();
-        if (!s) return '';
-        var withScheme = /^https?:\/\//i.test(s) ? s : 'http://' + s;
-        try {
-            var u = new URL(withScheme);
-            if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
-            if (u.username || u.password) return '';
-            var h = u.hostname.toLowerCase();
-            if (!h || h === 'localhost' || h === '0.0.0.0' || h === '::1' || h === '[::1]') return '';
-            if (/^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(h)) return '';
-            return u.origin;
-        } catch (_) {
-            return '';
-        }
-    }
-
-    function normalizeCfg(raw) {
-        if (!raw || typeof raw !== 'object') return null;
-        if (raw.isVipAuto === true) return { isVipAuto: true, autoApply: true, source: 'vip' };
-        var user = cleanPart(raw.username);
-        var pass = cleanPart(raw.password);
-        if (!user || !pass) return null;
-        var host = raw.host ? normalizeHost(raw.host) : '';
-        if (raw.host && !host) return null;
-        return { username: user, password: pass, host: host };
-    }
-
-    function getAuthUid() {
-        try {
-            var raw = localStorage.getItem(AUTH_KEY);
-            if (!raw) return '';
-            var parsed = JSON.parse(raw);
-            var sess = (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
-            return (sess && sess.user && sess.user.id) ? String(sess.user.id) : '';
-        } catch (_) {
-            return '';
-        }
-    }
-
-    function isVipUser(uidOverride) {
-        var uid = String(uidOverride || getAuthUid() || '').trim();
-        if (!uid) return false;
-        try {
-            var rawVip = localStorage.getItem(VIP_PREFIX + uid);
-            if (rawVip) {
-                var parsedVip = JSON.parse(rawVip);
-                if (parsedVip && (parsedVip.isVip === true || parsedVip.vip === true || parsedVip.vip_duo === true || parsedVip.premium === true)) {
-                    return true;
-                }
-            }
-        } catch (_) {}
-        try {
-            var rawProf = localStorage.getItem('currentUserProfile');
-            if (rawProf) {
-                var prof = JSON.parse(rawProf);
-                var profUid = prof && (prof.uid || prof.id) ? String(prof.uid || prof.id) : '';
-                if (profUid === uid && (prof.isVip === true || prof.vip === true || prof.vip_duo === true || prof.premium === true)) {
-                    return true;
-                }
-            }
-        } catch (_) {}
-        return false;
-    }
-
-    function getManualUserIptvConfig(uidOverride) {
-        var uid = String(uidOverride || getAuthUid() || '').trim();
-        if (!uid) return null;
-        try {
-            var raw = localStorage.getItem(USER_PREFIX + uid);
-            if (raw) {
-                var parsed = normalizeCfg(JSON.parse(raw));
-                if (parsed && !parsed.isVipAuto) return parsed;
-            }
-        } catch (_) {}
-        try {
-            var rawAuth = localStorage.getItem(AUTH_KEY);
-            if (rawAuth) {
-                var authObj = JSON.parse(rawAuth);
-                var sess = (authObj && authObj.currentSession) ? authObj.currentSession : authObj;
-                if (sess && sess.user && String(sess.user.id) === uid) {
-                    var metaCfg = normalizeCfg(sess.user.user_metadata && sess.user.user_metadata.pk_iptv_config);
-                    if (metaCfg && !metaCfg.isVipAuto) {
-                        try { localStorage.setItem(USER_PREFIX + uid, JSON.stringify(metaCfg)); } catch (_) {}
-                        return metaCfg;
-                    }
-                }
-            }
-        } catch (_) {}
-        return null;
-    }
-
-    function getUserIptvConfig(uidOverride) {
-        var uid = String(uidOverride || getAuthUid() || '').trim();
-        if (!uid) return null;
-        var manual = getManualUserIptvConfig(uid);
-        if (manual) return manual;
-        if (isVipUser(uid)) return { isVipAuto: true, autoApply: true, source: 'vip' };
-        return null;
-    }
-
-    function isIptvStreamUrl(rawUrl) {
-        if (!rawUrl) return false;
-        var s = String(rawUrl).trim();
-        if (!s) return false;
-        var im = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
-        if (im && im[1]) s = im[1].trim();
-        if (s.indexOf(USER_PH) !== -1 || s.indexOf(PASS_PH) !== -1) return true;
-        if (/\/(?:movie|series|live)\/[^/?#]+\/[^/?#]+(?:\/|$)/i.test(s)) return true;
-        if (/\.ts(?:[?#]|$)/i.test(s)) return true;
-        try {
-            var u = new URL(s);
-            var h = u.hostname.toLowerCase();
-            if (NON_IPTV_HOSTS[h]) return false;
-            if (KNOWN_IPTV_HOST_RE.test(h)) return true;
-            if (/^\/\d+\/\d+\/\d+(?:\.[a-z0-9]+)?$/i.test(u.pathname)) return true;
-        } catch (_) {}
-        return false;
-    }
-
-    function isIptvCatalogItem(item) {
-        if (!item || typeof item !== 'object') return false;
-        var idStr = String(item.id || '').trim().toLowerCase();
-        if (idStr.indexOf('iptv-') === 0) return true;
-        for (var i = 0; i < STREAM_KEYS.length; i++) {
-            var raw = item[STREAM_KEYS[i]];
-            var val = (raw && typeof raw === 'object') ? (raw.url || raw.embed_url || raw.player || raw.link || '') : raw;
-            if (isIptvStreamUrl(val)) return true;
-        }
-        if (Array.isArray(item.temporadas)) {
-            for (var t = 0; t < item.temporadas.length; t++) {
-                var eps = item.temporadas[t] && item.temporadas[t].episodios;
-                if (Array.isArray(eps)) {
-                    for (var e = 0; e < eps.length; e++) {
-                        if (isIptvCatalogItem(eps[e])) return true;
-                    }
-                }
-            }
-        }
-        if (Array.isArray(item.episodios)) {
-            for (var k = 0; k < item.episodios.length; k++) {
-                if (isIptvCatalogItem(item.episodios[k])) return true;
-            }
-        }
-        return false;
-    }
-
-    function applyCredentialsToUrl(rawUrl, cfgOverride) {
-        var str = String(rawUrl || '').trim();
-        if (!str) return '';
-        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
-        if (!cfg || cfg.isVipAuto) return str;
-        var uEnc = encodeURIComponent(cfg.username);
-        var pEnc = encodeURIComponent(cfg.password);
-        var m = str.match(XTREAM_RE);
-        if (m) {
-            return (cfg.host || m[1]) + '/' + m[2].toLowerCase() + '/' + uEnc + '/' + pEnc + (m[5] || '');
-        }
-        var rm = str.match(ROOT_XTREAM_RE);
-        if (rm && isIptvStreamUrl(str)) {
-            return (cfg.host || rm[1]) + '/' + uEnc + '/' + pEnc + '/' + rm[4];
-        }
-        return str;
-    }
-
-    function redactCredentialsInUrl(rawUrl) {
-        var str = String(rawUrl || '').trim();
-        if (!str) return '';
-        var m = str.match(XTREAM_RE);
-        if (m) {
-            return m[1] + '/' + m[2].toLowerCase() + '/' + USER_PH + '/' + PASS_PH + (m[5] || '');
-        }
-        var rm = str.match(ROOT_XTREAM_RE);
-        if (rm && isIptvStreamUrl(str)) {
-            return rm[1] + '/' + USER_PH + '/' + PASS_PH + '/' + rm[4];
-        }
-        return str;
-    }
-
-    function rewriteItem(item, cfgOverride) {
-        if (!item || typeof item !== 'object') return item;
-        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
-        if (!cfg || cfg.isVipAuto || !isIptvCatalogItem(item)) return item;
-        var copy = Object.assign({}, item);
-        for (var i = 0; i < STREAM_KEYS.length; i++) {
-            var key = STREAM_KEYS[i];
-            var v = copy[key];
-            if (typeof v === 'string' && isIptvStreamUrl(v)) {
-                copy[key] = applyCredentialsToUrl(v, cfg);
-            } else if (v && typeof v === 'object') {
-                copy[key] = rewriteItem(v, cfg);
-            }
-        }
-        if (Array.isArray(copy.temporadas)) {
-            copy.temporadas = copy.temporadas.map(function (season) {
-                if (!season || typeof season !== 'object' || !Array.isArray(season.episodios)) return season;
-                return Object.assign({}, season, {
-                    episodios: season.episodios.map(function (ep) { return rewriteItem(ep, cfg); })
-                });
-            });
-        }
-        if (Array.isArray(copy.episodios)) {
-            copy.episodios = copy.episodios.map(function (ep) { return rewriteItem(ep, cfg); });
-        }
-        return copy;
-    }
-
-    function filterCatalog(items, cfgOverride) {
-        if (!Array.isArray(items)) return [];
-        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
-        if (!cfg) {
-            var out = [];
-            for (var i = 0; i < items.length; i++) {
-                if (items[i] && !isIptvCatalogItem(items[i])) out.push(items[i]);
-            }
-            return out;
-        }
-        if (cfg.isVipAuto) {
-            return items;
-        }
-        var mapped = new Array(items.length);
-        for (var j = 0; j < items.length; j++) {
-            mapped[j] = items[j] ? rewriteItem(items[j], cfg) : items[j];
-        }
-        return mapped;
-    }
-
-    function withPrivateProxyParam(proxyUrl, isPrivate) {
-        var s = String(proxyUrl || '').trim();
-        if (!s || !isPrivate) return s;
-        if (/[?&]private=1(?:&|$)/.test(s)) return s;
-        return s + (s.indexOf('?') !== -1 ? '&' : '?') + 'private=1';
-    }
-
-    window.__pkIptv = {
-        getUserIptvConfig: getUserIptvConfig,
-        getManualUserIptvConfig: getManualUserIptvConfig,
-        hasUserIptvConfig: function () { return !!getUserIptvConfig(); },
-        hasManualIptvConfig: function (uid) { return !!getManualUserIptvConfig(uid); },
-        isVipUser: isVipUser,
-        isIptvStreamUrl: isIptvStreamUrl,
-        isIptvCatalogItem: isIptvCatalogItem,
-        applyCredentialsToUrl: applyCredentialsToUrl,
-        redactCredentialsInUrl: redactCredentialsInUrl,
-        rewriteItem: rewriteItem,
-        filterCatalog: filterCatalog,
-        withPrivateProxyParam: withPrivateProxyParam
-    };
-})();
-</script>
-  <script type="module" crossorigin src="/assets/amigos-B2Zs6YwA.js"></script>
+    <script src="/pkCatalogClient.js"></script>
+    <script src="/pkNotificationsClient.js" defer></script>
+  <script type="module" crossorigin src="/assets/amigos-DB-KQzpg.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
-  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-BIVB1P1o.js">
-  <link rel="modulepreload" crossorigin href="/assets/auth-D1WdSTQh.js">
-  <link rel="modulepreload" crossorigin href="/assets/authGuard-D8I7deTI.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-Bjs2zeM7.js">
+  <link rel="modulepreload" crossorigin href="/assets/auth-DSjyZ8v0.js">
+  <link rel="modulepreload" crossorigin href="/assets/authGuard-CYAizmij.js">
 </head>
 
-<body class="bg-[#000000] text-white">
+<body>
     <div id="pkAuthGateOverlay" aria-hidden="true">
         <div class="pk-sk-sidebar-layout">
             <div class="pk-sk-sidebar">
@@ -973,7 +1077,7 @@
         </div>
     </div>
 
-    <!-- NETFLIX + DISNEY+ STICKY HEADER -->
+    <!-- TOPO FIXO + NAVEGAÇÃO MOBILE -->
     <header class="nf-header" id="nfHeader">
         <div class="nf-header-inner">
             <div class="nf-left-zone">
@@ -989,8 +1093,9 @@
                         </button>
                         <div class="nf-dropdown-menu left-align" role="menu">
                             <a href="catalogo.html" class="nf-dropdown-item"><i class="fas fa-th-large"></i> Catálogo Completo</a>
-                            <a href="https://linktr.ee/filmespk" target="_blank" rel="noopener noreferrer" class="nf-dropdown-item"><i class="fas fa-plus-circle"></i> <span>Pedidos</span></a>
+                            <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
                             <a href="amigos.html" class="nf-dropdown-item active"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
+                            <a href="https://linktr.ee/filmespk" target="_blank" rel="noopener noreferrer" class="nf-dropdown-item"><i class="fas fa-plus-circle"></i> <span>Pedidos</span></a>
                         </div>
                     </div>
                 </nav>
@@ -1002,21 +1107,17 @@
                 </a>
 
                 <div class="nf-notif-wrap" id="nfNotifWrap">
-                    <button type="button" id="notifBellBtn" class="nf-icon-btn" onclick="toggleHeaderDropdown('nfNotifWrap', event)" aria-label="Notificações">
+                    <button type="button" class="nf-icon-btn" id="nfNotifBtn" onclick="toggleHeaderDropdown('nfNotifWrap', event)" aria-label="Notificações">
                         <i class="far fa-bell"></i>
-                        <span id="notifBadge" class="nf-notif-badge-dot"></span>
+                        <span class="nf-notif-badge hidden" id="nfNotifBadge">0</span>
                     </button>
-                    <div id="notifDropdown" class="nf-dropdown-menu nf-notif-menu">
-                        <div class="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
-                            <span class="text-xs font-bold text-white flex items-center gap-1.5">
-                                <i class="fas fa-user-friends text-sky-400"></i> Comunidade PK
-                            </span>
-                            <button type="button" id="clearNotifBtn" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold transition cursor-pointer">Fechar</button>
+                    <div class="nf-dropdown-menu nf-notif-menu" id="nfNotifMenu">
+                        <div class="nf-notif-title">
+                            <span>Notificações</span>
+                            <button type="button" id="clearNotifBtn" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer">Limpar</button>
                         </div>
-                        <div class="flex flex-col gap-2 text-xs text-gray-300 leading-snug">
-                            <div class="p-2.5 rounded-lg bg-white/5 border border-white/10">
-                                Conecte-se com outros membros e assista filmes juntos em tempo real no PK Party.
-                            </div>
+                        <div id="nfNotifList">
+                            <div style="color: #8c8c8c; font-size: 12px; padding: 12px 8px; text-align: center;">Carregando notificações...</div>
                         </div>
                     </div>
                 </div>
@@ -1038,7 +1139,7 @@
                         <a href="login.html?view=profiles" class="nf-dropdown-item"><i class="fas fa-users-cog"></i> Trocar Perfil</a>
                         <a href="amigos.html" class="nf-dropdown-item active"><i class="fas fa-user-friends"></i> <span>Amigos</span></a>
                         <a href="pkparty.html" class="nf-dropdown-item"><i class="fas fa-users"></i> <span>PK Party</span></a>
-                        <a href="https://linktr.ee/filmespk" target="_blank" rel="noopener noreferrer" class="nf-dropdown-item"><i class="fas fa-plus-circle"></i> <span>Pedidos</span></a>
+                        <a href="vip.html" class="nf-dropdown-item"><i class="fas fa-crown text-amber-400"></i> <span>Seja VIP</span></a>
                         <a href="catalogo.html" class="nf-dropdown-item"><i class="fas fa-film"></i> Catálogo</a>
                         <div class="nf-dropdown-divider"></div>
                         <button type="button" id="headerLogoutBtn" class="nf-dropdown-item" style="color: #f87171;">
@@ -1048,101 +1149,155 @@
                 </div>
             </div>
         </div>
+
+        <!-- BOTÕES DE NAVEGAÇÃO NO MOBILE -->
+        <nav class="nf-mobile-subnav" aria-label="Navegação rápida mobile">
+            <a href="index.html" class="nf-nav-link">Início</a>
+            <a href="catalogo.html?tipo=serie" class="nf-nav-link">Séries</a>
+            <a href="catalogo.html?tipo=filme" class="nf-nav-link">Filmes</a>
+            <a href="catalogo.html" class="nf-nav-link">Catálogo</a>
+            <a href="pkparty.html" class="nf-nav-link">PK Party</a>
+            <a href="vip.html" class="nf-nav-link">Seja VIP</a>
+            <a href="canais.html" class="nf-nav-link">Canais ao Vivo</a>
+            <a href="amigos.html" class="nf-nav-link active">Amigos</a>
+        </nav>
     </header>
 
     <main>
-        <!-- 1. HERO SPOTLIGHT -->
-        <section class="nf-hero-stage" aria-label="Comunidade e Amigos">
-            <div class="banner-wrapper">
+        <!-- 1. HERO SPOTLIGHT SOCIAL -->
+        <section class="social-hero-stage" aria-label="Comunidade e Amigos">
+            <div class="social-hero-banner">
                 <div class="hero-backdrop" id="amigosHeroBackdrop"></div>
                 <div class="hero-overlay"></div>
-                <div class="hero-n-badge" aria-hidden="true">AMIGOS</div>
                 <div class="hero-inner-row">
-                    <div class="max-w-xl flex flex-col gap-2">
-                        <div class="flex items-center gap-2 text-xs font-semibold text-gray-300">
-                            <span>Comunidade PK</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Sessões em Grupo</span>
-                        </div>
-                        <h1 class="hero-title">Encontre amigos para assistir junto</h1>
-                        <p class="text-xs md:text-sm text-gray-300 leading-relaxed max-w-lg hidden sm:block">
-                            Explore os perfis da comunidade, adicione amigos e convide a galera para maratonar no PK Party.
+                    <div class="max-w-2xl flex flex-col gap-2">
+                        <span class="hero-kicker">
+                            <i class="fas fa-clapperboard"></i> Comunidade PK Filmes
+                        </span>
+                        <h1 class="hero-title">Conecte-se e maratone com amigos</h1>
+                        <p class="text-xs sm:text-sm text-zinc-300 leading-relaxed max-w-xl">
+                            Descubra perfis, veja quem está assistindo ao vivo no PK Party e receba alertas instantâneos de pedidos aceitos.
                         </p>
+                        <div class="hero-stats-line" id="heroStatsLine">
+                            <span id="statMembers">-- membros</span>
+                            <span class="hero-stat-sep" aria-hidden="true">·</span>
+                            <span id="statLive" class="text-orange-400">0 ao vivo</span>
+                            <span class="hero-stat-sep" aria-hidden="true">·</span>
+                            <span id="statFriends" class="text-sky-400">0 amigos</span>
+                            <span class="hero-stat-sep" aria-hidden="true">·</span>
+                            <span id="statRequests">0 pedidos</span>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-3 flex-shrink-0">
-                        <button type="button" onclick="openMyFriendsModal()" class="px-5 min-h-[44px] bg-[#0063e5] hover:bg-[#0472ff] text-white font-extrabold text-xs md:text-sm rounded-full shadow-lg flex items-center gap-2.5 transition cursor-pointer whitespace-nowrap">
+                    <div class="hero-cta-row">
+                        <button type="button" onclick="openMyFriendsModal()" class="btn-disney-primary">
                             <i class="fas fa-user-friends"></i>
-                            <span>Meus Amigos</span>
-                            <span id="friendsBadgeDesktop" class="px-2 py-0.5 bg-black/30 rounded-full text-[11px] font-extrabold tabular-nums">0</span>
+                            <span>Meus Amigos (<span id="friendsBadgeDesktop" class="tabular-nums">0</span>)</span>
                         </button>
+                        <a href="pkparty.html" class="btn-crunchy-accent">
+                            <i class="fas fa-tv"></i>
+                            <span>Criar Sala</span>
+                        </a>
                     </div>
                 </div>
             </div>
         </section>
 
-        <!-- 2. MAIN CONTENT AREA -->
-        <div class="px-[14px] md:px-[3.5%] pb-10 w-full space-y-6">
+        <!-- 2. SOLICITAÇÕES RECEBIDAS (visível quando há pedidos pendentes) -->
+        <section id="incomingRequestsSection" class="social-section hidden" aria-label="Solicitações de amizade recebidas">
+            <div class="section-heading-row">
+                <h2 class="section-heading">
+                    <i class="fas fa-user-plus text-sky-400"></i>
+                    <span>Pedidos de Amizade Recebidos</span>
+                </h2>
+                <span id="incomingCountLabel" class="section-meta">0 pendentes</span>
+            </div>
+            <div id="incomingRequestsRow" class="h-scroll-row"></div>
+        </section>
 
-            <!-- SEARCH BAR & FILTERS -->
-            <div class="bg-[#141418] border border-white/10 rounded-2xl p-4 sm:p-5 shadow-xl">
-                <div class="flex flex-col md:flex-row gap-3.5 items-center justify-between">
-                    <div class="relative w-full md:max-w-xl">
-                        <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-                        <input id="searchInput" type="text" oninput="filterUsers()" placeholder="Pesquisar amigos por nome..." class="w-full h-11 bg-black/75 border border-white/15 focus:border-sky-400 text-white rounded-xl pl-11 pr-10 text-xs sm:text-sm outline-none transition placeholder-gray-500">
-                        <button id="clearSearchBtn" type="button" onclick="clearSearch()" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white hidden transition cursor-pointer">
-                            <i class="fas fa-times-circle"></i>
-                        </button>
-                    </div>
+        <!-- 3. AO VIVO AGORA NO PK PARTY -->
+        <section id="liveNowSection" class="social-section hidden" aria-label="Assistindo ao vivo no PK Party">
+            <div class="section-heading-row">
+                <h2 class="section-heading">
+                    <i class="fas fa-fire text-orange-400"></i>
+                    <span>Assistindo Agora no PK Party</span>
+                </h2>
+                <span id="liveCountLabel" class="section-meta">0 salas abertas</span>
+            </div>
+            <div id="liveNowRow" class="h-scroll-row"></div>
+        </section>
 
-                    <div class="flex items-center gap-2 overflow-x-auto w-full md:w-auto no-scrollbar pb-0.5 text-xs">
-                        <button type="button" onclick="setFilter('all')" class="filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-white text-black font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap" data-filter="all">Todos</button>
-                        <button type="button" onclick="setFilter('vip')" class="filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-black/60 border border-white/10 text-gray-300 hover:text-white font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap" data-filter="vip"><i class="fas fa-crown text-amber-400 mr-1.5"></i>VIPs</button>
-                        <button type="button" onclick="setFilter('border')" class="filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-black/60 border border-white/10 text-gray-300 hover:text-white font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap" data-filter="border"><i class="fas fa-circle-notch text-sky-400 mr-1.5"></i>Com Borda</button>
-                        <button type="button" onclick="setFilter('bg')" class="filter-chip min-h-[40px] px-4 py-2 rounded-xl bg-black/60 border border-white/10 text-gray-300 hover:text-white font-bold transition flex-shrink-0 cursor-pointer whitespace-nowrap" data-filter="bg"><i class="fas fa-photo-video text-red-400 mr-1.5"></i>Fundo Animado</button>
-                    </div>
+        <!-- 4. EXPLORAR COMUNIDADE -->
+        <section class="social-section space-y-5" aria-label="Explorar membros da comunidade">
+            <div class="discovery-toolbar">
+                <div class="search-field-wrap">
+                    <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 text-sm"></i>
+                    <input id="searchInput" type="text" oninput="filterUsers()" placeholder="Buscar por nome, @usuário ou bio..." class="search-field-input">
+                    <button id="clearSearchBtn" type="button" onclick="clearSearch()" aria-label="Limpar busca" class="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white hidden transition cursor-pointer">
+                        <i class="fas fa-times-circle"></i>
+                    </button>
+                </div>
+
+                <div class="filter-strip" role="tablist" aria-label="Filtrar comunidade">
+                    <button type="button" onclick="setFilter('all')" class="filter-chip active" data-filter="all">Todos</button>
+                    <button type="button" onclick="setFilter('friends')" class="filter-chip" data-filter="friends">
+                        <i class="fas fa-user-check text-emerald-400"></i>
+                        <span>Amigos</span>
+                    </button>
+                    <button type="button" onclick="setFilter('live')" class="filter-chip" data-filter="live">
+                        <i class="fas fa-tv text-orange-400"></i>
+                        <span>Ao Vivo</span>
+                    </button>
+                    <button type="button" onclick="setFilter('requests')" class="filter-chip" data-filter="requests">
+                        <i class="fas fa-bell text-sky-400"></i>
+                        <span>Pedidos (<span id="requestsTabCount">0</span>)</span>
+                    </button>
+                    <button type="button" onclick="setFilter('vip')" class="filter-chip" data-filter="vip">
+                        <i class="fas fa-crown text-amber-400"></i>
+                        <span>VIPs</span>
+                    </button>
+                    <button type="button" onclick="setFilter('border')" class="filter-chip" data-filter="border">
+                        <i class="fas fa-circle-notch text-sky-400"></i>
+                        <span>Com Borda</span>
+                    </button>
+                    <button type="button" onclick="setFilter('bg')" class="filter-chip" data-filter="bg">
+                        <i class="fas fa-image text-orange-400"></i>
+                        <span>Com Capa</span>
+                    </button>
                 </div>
             </div>
 
-            <!-- RESULTS HEADER -->
-            <div class="flex items-center justify-between px-0.5">
-                <div class="flex items-baseline gap-2.5">
-                    <h2 class="text-lg md:text-xl font-extrabold text-white tracking-tight">Comunidade PK Filmes</h2>
-                    <span id="resultsCount" class="text-xs text-gray-400 font-medium tabular-nums">Carregando...</span>
+            <div class="section-heading-row mb-0">
+                <div class="flex items-baseline gap-2.5 flex-wrap">
+                    <h2 class="section-heading">Comunidade PK Filmes</h2>
+                    <span id="resultsCount" class="section-meta">Carregando...</span>
                 </div>
-                <div class="text-xs text-gray-400 font-medium hidden sm:block">
-                    Clique no cartão para ver o perfil completo
-                </div>
+                <span class="text-xs text-zinc-400 hidden sm:inline">Toque em qualquer cartão para abrir o perfil</span>
             </div>
 
-            <!-- USERS GRID -->
-            <div id="usersGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5">
-                <!-- Injected via JavaScript -->
-            </div>
+            <div id="usersGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5"></div>
 
-            <!-- EMPTY SEARCH STATE -->
-            <div id="emptySearchState" class="hidden flex-col items-center justify-center py-14 text-center bg-[#141418] border border-white/10 rounded-2xl p-8 space-y-4">
-                <div class="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-gray-400 text-2xl">
+            <div id="emptySearchState" class="hidden flex-col items-center justify-center py-14 text-center bg-[#11131a] border border-white/10 rounded-2xl p-8 space-y-4">
+                <div class="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-zinc-400 text-2xl">
                     <i class="fas fa-user-slash"></i>
                 </div>
                 <div>
-                    <h3 class="text-base font-extrabold text-white">Nenhum amigo encontrado</h3>
-                    <p class="text-xs text-gray-400 mt-1 max-w-sm">Não encontramos nenhum usuário com esses termos. Tente buscar por outro nome.</p>
+                    <h3 class="text-base font-extrabold text-white">Nenhum membro encontrado</h3>
+                    <p class="text-xs text-zinc-400 mt-1 max-w-sm">Ajuste os filtros ou limpe a busca para explorar todos os perfis da comunidade.</p>
                 </div>
-                <button type="button" onclick="clearSearch()" class="px-5 min-h-[40px] bg-white hover:bg-gray-200 text-black rounded-xl text-xs font-extrabold transition cursor-pointer">
-                    Ver todos os usuários
+                <button type="button" onclick="resetFiltersAndSearch()" class="px-5 min-h-[40px] bg-white hover:bg-zinc-200 text-black rounded-xl text-xs font-extrabold transition cursor-pointer">
+                    Ver todos os membros
                 </button>
             </div>
 
-            <!-- VER MAIS CONTAINER -->
-            <div id="loadMoreContainer" class="hidden justify-center pt-4 pb-2">
-                <button type="button" onclick="loadMoreUsers()" class="px-7 min-h-[44px] bg-[#141418] hover:bg-zinc-900 text-white font-extrabold text-xs rounded-xl border border-white/15 transition flex items-center gap-2 cursor-pointer">
-                    <i class="fas fa-chevron-down"></i> Ver Mais
+            <div id="loadMoreContainer" class="hidden justify-center pt-2 pb-2">
+                <button type="button" onclick="loadMoreUsers()" class="px-7 min-h-[44px] bg-[#141620] hover:bg-[#1c1f2e] text-white font-extrabold text-xs rounded-xl border border-white/15 transition flex items-center gap-2 cursor-pointer">
+                    <i class="fas fa-chevron-down"></i> Carregar Mais
                 </button>
             </div>
-        </div>
+        </section>
     </main>
 
-    <!-- MOBILE BOTTOM NAVIGATION (5 items, Party centered — Amigos accessed from top profile menu) -->
+    <!-- MOBILE BOTTOM NAVIGATION -->
     <nav class="mobile-bottom-nav" aria-label="Navegação inferior mobile">
         <a href="index.html" class="mobile-nav-item">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1181,72 +1336,9 @@
         </a>
     </nav>
 
-    <!-- MODAL: VER PERFIL COMPLETO DO USUÁRIO -->
-    <div id="userProfileModal" class="fixed inset-0 z-[2000] bg-black/85 backdrop-blur-md hidden flex items-center justify-center p-4 transition-all duration-300">
-        <div class="bg-[#141418] border border-white/15 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl relative flex flex-col max-h-[90vh]">
-            <div id="modalBanner" class="h-44 sm:h-52 bg-cover bg-center relative transition-all duration-300">
-                <div id="modalBannerOverlay" class="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-[#141418]"></div>
-                <button type="button" onclick="closeUserProfileModal()" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/60 hover:bg-black text-white flex items-center justify-center text-xs transition border border-white/10 z-10 cursor-pointer">
-                    <i class="fas fa-times"></i>
-                </button>
-                <div id="modalVipBadge" class="absolute top-4 left-4 hidden bg-amber-500 text-zinc-950 font-black text-[10px] px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-lg">
-                    <i class="fas fa-crown"></i> MEMBRO VIP
-                </div>
-            </div>
-
-            <div class="p-6 pt-0 relative flex flex-col flex-grow overflow-y-auto space-y-5 -mt-14">
-                <div class="flex items-end justify-between">
-                    <div class="relative w-24 h-24 flex-shrink-0">
-                        <div class="w-full h-full rounded-full bg-[#141418] p-1.5 overflow-hidden shadow-2xl">
-                            <img id="modalAvatar" src="" alt="Avatar do usuário" referrerpolicy="no-referrer" class="w-full h-full rounded-full object-cover">
-                        </div>
-                        <img id="modalBorder" src="" alt="" referrerpolicy="no-referrer" class="absolute -inset-[18%] w-[136%] h-[136%] object-contain pointer-events-none max-w-none z-10 hidden">
-                    </div>
-                    <div class="flex items-center gap-2 mb-2">
-                        <span id="modalOnlineStatus" class="text-xs font-semibold text-emerald-400">Comunidade PK</span>
-                    </div>
-                </div>
-
-                <div>
-                    <h3 id="modalName" class="text-xl font-extrabold text-white leading-snug"></h3>
-                    <p id="modalEmail" class="text-xs text-sky-400 font-bold hidden items-center gap-1.5 mt-0.5">
-                        <i class="fab fa-google"></i> <span></span>
-                    </p>
-                </div>
-
-                <div class="bg-black/45 border border-white/10 rounded-2xl p-3.5 space-y-1">
-                    <span class="text-[11px] font-bold text-gray-400">Biografia</span>
-                    <p id="modalBio" class="text-xs text-gray-300 leading-relaxed italic">"Apaixonado por cinema, filmes de ação e maratonas de séries!"</p>
-                </div>
-
-                <div class="grid grid-cols-3 gap-2 tabular-nums">
-                    <div class="bg-black/45 border border-white/10 rounded-xl p-2.5 text-center">
-                        <span class="block text-[10px] text-gray-400 font-bold uppercase">Filmes</span>
-                        <span id="modalStatMovies" class="text-sm font-extrabold text-white">0</span>
-                    </div>
-                    <div class="bg-black/45 border border-white/10 rounded-xl p-2.5 text-center">
-                        <span class="block text-[10px] text-gray-400 font-bold uppercase">Nível</span>
-                        <span id="modalStatLevel" class="text-sm font-extrabold text-sky-400">LVL 1</span>
-                    </div>
-                    <div class="bg-black/45 border border-white/10 rounded-xl p-2.5 text-center">
-                        <span class="block text-[10px] text-gray-400 font-bold uppercase">Vínculo</span>
-                        <span id="modalStatFriends" class="text-sm font-extrabold text-gray-200">Comunidade</span>
-                    </div>
-                </div>
-
-                <div class="pt-1">
-                    <button id="btnSendFriendRequest" type="button" onclick="handleFriendRequestAction()" class="w-full min-h-[46px] bg-[#0063e5] hover:bg-[#0472ff] text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg flex items-center justify-center gap-2.5 transition cursor-pointer">
-                        <i class="fas fa-user-plus text-base"></i>
-                        <span>Enviar Pedido de Amizade</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- MODAL: MEUS AMIGOS -->
+    <!-- MODAL: MEUS AMIGOS & SOLICITAÇÕES -->
     <div id="myFriendsModal" class="fixed inset-0 z-[2000] bg-black/85 backdrop-blur-md hidden flex items-center justify-center p-4 transition-all duration-300">
-        <div class="bg-[#141418] border border-white/15 rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl relative flex flex-col max-h-[85vh]">
+        <div class="bg-[#12141c] border border-white/15 rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl relative flex flex-col max-h-[85vh]">
             <div class="p-5 border-b border-white/10 flex items-center justify-between bg-black/40">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-xl bg-[#0063e5]/20 border border-[#0063e5]/40 flex items-center justify-center text-sky-400">
@@ -1254,16 +1346,26 @@
                     </div>
                     <div>
                         <h3 class="text-base font-extrabold text-white">Meus Amigos</h3>
-                        <p class="text-[11px] text-gray-400 font-medium">Sua lista de amigos confirmados no PK FILMES</p>
+                        <p class="text-[11px] text-zinc-400 font-medium">Toque em um amigo para abrir o perfil ou convidar para assistir</p>
                     </div>
                 </div>
-                <button type="button" onclick="closeMyFriendsModal()" class="w-9 h-9 rounded-full bg-white/5 hover:bg-white/15 text-gray-300 hover:text-white flex items-center justify-center text-xs transition cursor-pointer">
+                <button type="button" onclick="closeMyFriendsModal()" aria-label="Fechar" class="w-9 h-9 rounded-full bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white flex items-center justify-center text-xs transition cursor-pointer">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
 
-            <div id="myFriendsList" class="p-5 overflow-y-auto space-y-3 flex-grow">
-                <!-- Injected via JS -->
+            <div id="myFriendsList" class="p-5 overflow-y-auto space-y-3 flex-grow"></div>
+        </div>
+    </div>
+
+    <!-- MODAL: CONFIRMAÇÃO DE REMOÇÃO DE AMIGO -->
+    <div id="confirmRemoveModal" class="fixed inset-0 z-[2100] bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-[#12141c] border border-white/15 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+            <h4 class="text-base font-extrabold text-white">Remover amigo</h4>
+            <p class="text-xs text-zinc-300 leading-relaxed" id="confirmRemoveText">Deseja realmente desfazer a amizade?</p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button type="button" onclick="closeConfirmRemoveModal()" class="px-4 min-h-[38px] rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer">Cancelar</button>
+                <button type="button" id="confirmRemoveActionBtn" class="px-4 min-h-[38px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold cursor-pointer">Remover</button>
             </div>
         </div>
     </div>
@@ -1302,16 +1404,7 @@
                 nfHeader.classList.toggle('scrolled', window.scrollY > 12);
             }, { passive: true });
         }
-
-        const clearNotifBtn = document.getElementById('clearNotifBtn');
-        if (clearNotifBtn) {
-            clearNotifBtn.addEventListener('click', () => {
-                document.getElementById('notifBadge')?.classList.add('hidden');
-                document.querySelectorAll('.nf-dropdown-menu.open').forEach(m => m.classList.remove('open'));
-            });
-        }
     </script>
 
-    <!-- SUPABASE MODULE & SCRIPT (Preserves all existing friend/request logic) -->
 </body>
 </html>

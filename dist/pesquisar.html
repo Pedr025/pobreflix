@@ -7,7 +7,6 @@
     <title>Pesquisar - PK FILMES</title>
 
     <noscript>
-        <meta http-equiv="refresh" content="0;url=login.html">
         <style>
             body > *:not(#pkAuthGateOverlay) { display: none !important; visibility: hidden !important; }
         </style>
@@ -163,9 +162,13 @@
             root.classList.add('pk-auth-locked');
             function getSafeNext() {
                 try {
-                    var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0] || 'index.html';
+                    var cleanPath = (window.location.pathname || '').replace(/^\/+/, '');
                     var qs = window.location.search || '';
                     var hash = window.location.hash || '';
+                    if (cleanPath.toLowerCase().indexOf('profile/') === 0) {
+                        return encodeURIComponent('/' + cleanPath + qs + hash);
+                    }
+                    var seg = cleanPath.split('/')[0] || 'index.html';
                     var full = seg + qs + hash;
                     return full === 'index.html' ? '' : encodeURIComponent(full);
                 } catch (_) {
@@ -186,7 +189,7 @@
                     var _iptvKeys = [];
                     for (var _ik = 0; _ik < localStorage.length; _ik++) {
                         var _kName = localStorage.key(_ik);
-                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0 || _kName.indexOf('pk_vip_status_') === 0)) {
+                        if (_kName && (_kName.indexOf('pk_user_iptv_config_') === 0 || _kName.indexOf('pk_admin_iptv_config_') === 0)) {
                             _iptvKeys.push(_kName);
                         }
                     }
@@ -254,10 +257,18 @@
 
                 function isPageContentReady() {
                     try {
-                        var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0].toLowerCase();
-                        var page = (!seg || seg === 'index' || seg === 'index.html') ? 'index.html' : (seg.indexOf('.html') !== -1 ? seg : seg + '.html');
+                        var cleanPath = (window.location.pathname || '').replace(/^\/+/, '');
+                        var seg = cleanPath.split('/')[0].toLowerCase();
+                        var page = cleanPath.toLowerCase().indexOf('profile/') === 0
+                            ? 'perfil.html'
+                            : ((!seg || seg === 'index' || seg === 'index.html') ? 'index.html' : (seg.indexOf('.html') !== -1 ? seg : seg + '.html'));
                         if (page === 'vip.html') {
                             return true;
+                        }
+                        if (page === 'perfil.html') {
+                            var hdn = document.getElementById('heroDisplayName');
+                            var pnf = document.getElementById('profileNotFoundBox');
+                            return !!((hdn && hdn.textContent && hdn.textContent.trim() !== 'Carregando...') || (pnf && !pnf.classList.contains('hidden')));
                         }
                         if (page === 'index.html' || page === 'infantil.html') {
                             var sec = document.getElementById('movieSections');
@@ -347,7 +358,9 @@
                             root.classList.remove('pk-content-loading');
                             root.classList.add('pk-auth-locked');
                             try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
-                            window.location.replace(target || 'login.html');
+                            var nextUrl = target || '/login.html';
+                            if (nextUrl.indexOf('login.html') === 0) nextUrl = '/' + nextUrl;
+                            window.location.replace(nextUrl);
                         }
                     };
                 };
@@ -1709,823 +1722,12 @@
             }
         }
     </style>
-<script id="pkIptvHeadBootstrap">
-(function () {
-    var AUTH_KEY = 'pkfilmes_supabase_auth';
-    var USER_PREFIX = 'pk_user_iptv_config_';
-    var VIP_PREFIX = 'pk_vip_status_';
-    var USER_PH = '__PK_IPTV_USER__';
-    var PASS_PH = '__PK_IPTV_PASS__';
-    var STREAM_KEYS = ['player', 'url', 'embed_url', 'embed', 'link', 'video', 'stream', 'stream_url'];
-    var NON_IPTV_HOSTS = {
-        'awnagk.gviudclrb.com': true,
-        'fcoidok.cisantkdh.com': true,
-        'redetoons.fun': true,
-        'redetoons.cards': true,
-        'hugh.cdn.rumble.cloud': true,
-        '1a-1791.com': true,
-        'youtube.com': true,
-        'www.youtube.com': true,
-        'm.youtube.com': true,
-        'youtu.be': true
-    };
-    var XTREAM_RE = /^(https?:\/\/[^/?#]+)\/(movie|series|live)\/([^/?#]+)\/([^/?#]+)(\/.*)?$/i;
-    var ROOT_XTREAM_RE = /^(https?:\/\/[^/?#]+)\/([^/?#]+)\/([^/?#]+)\/(\d+(?:\.[a-z0-9]{2,5})?(?:[?#].*)?)$/i;
-    var KNOWN_IPTV_HOST_RE = /(?:^|\.)(?:imugosi|egecalu)\.[a-z0-9.-]+$/i;
-
-    function cleanPart(v) {
-        var s = String(v == null ? '' : v).trim();
-        if (!s || s.length > 128 || /[\s/\\@?#\x00-\x1f\x7f]/.test(s)) return '';
-        return s;
-    }
-
-    function normalizeHost(raw) {
-        var s = String(raw == null ? '' : raw).trim();
-        if (!s) return '';
-        var withScheme = /^https?:\/\//i.test(s) ? s : 'http://' + s;
-        try {
-            var u = new URL(withScheme);
-            if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
-            if (u.username || u.password) return '';
-            var h = u.hostname.toLowerCase();
-            if (!h || h === 'localhost' || h === '0.0.0.0' || h === '::1' || h === '[::1]') return '';
-            if (/^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(h)) return '';
-            return u.origin;
-        } catch (_) {
-            return '';
-        }
-    }
-
-    function normalizeCfg(raw) {
-        if (!raw || typeof raw !== 'object') return null;
-        if (raw.isVipAuto === true) return { isVipAuto: true, autoApply: true, source: 'vip' };
-        var user = cleanPart(raw.username);
-        var pass = cleanPart(raw.password);
-        if (!user || !pass) return null;
-        var host = raw.host ? normalizeHost(raw.host) : '';
-        if (raw.host && !host) return null;
-        return { username: user, password: pass, host: host };
-    }
-
-    function getAuthUid() {
-        try {
-            var raw = localStorage.getItem(AUTH_KEY);
-            if (!raw) return '';
-            var parsed = JSON.parse(raw);
-            var sess = (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
-            return (sess && sess.user && sess.user.id) ? String(sess.user.id) : '';
-        } catch (_) {
-            return '';
-        }
-    }
-
-    function isVipUser(uidOverride) {
-        var uid = String(uidOverride || getAuthUid() || '').trim();
-        if (!uid) return false;
-        try {
-            var rawVip = localStorage.getItem(VIP_PREFIX + uid);
-            if (rawVip) {
-                var parsedVip = JSON.parse(rawVip);
-                if (parsedVip && (parsedVip.isVip === true || parsedVip.vip === true || parsedVip.vip_duo === true || parsedVip.premium === true)) {
-                    return true;
-                }
-            }
-        } catch (_) {}
-        try {
-            var rawProf = localStorage.getItem('currentUserProfile');
-            if (rawProf) {
-                var prof = JSON.parse(rawProf);
-                var profUid = prof && (prof.uid || prof.id) ? String(prof.uid || prof.id) : '';
-                if (profUid === uid && (prof.isVip === true || prof.vip === true || prof.vip_duo === true || prof.premium === true)) {
-                    return true;
-                }
-            }
-        } catch (_) {}
-        return false;
-    }
-
-    function getManualUserIptvConfig(uidOverride) {
-        var uid = String(uidOverride || getAuthUid() || '').trim();
-        if (!uid) return null;
-        try {
-            var raw = localStorage.getItem(USER_PREFIX + uid);
-            if (raw) {
-                var parsed = normalizeCfg(JSON.parse(raw));
-                if (parsed && !parsed.isVipAuto) return parsed;
-            }
-        } catch (_) {}
-        try {
-            var rawAuth = localStorage.getItem(AUTH_KEY);
-            if (rawAuth) {
-                var authObj = JSON.parse(rawAuth);
-                var sess = (authObj && authObj.currentSession) ? authObj.currentSession : authObj;
-                if (sess && sess.user && String(sess.user.id) === uid) {
-                    var metaCfg = normalizeCfg(sess.user.user_metadata && sess.user.user_metadata.pk_iptv_config);
-                    if (metaCfg && !metaCfg.isVipAuto) {
-                        try { localStorage.setItem(USER_PREFIX + uid, JSON.stringify(metaCfg)); } catch (_) {}
-                        return metaCfg;
-                    }
-                }
-            }
-        } catch (_) {}
-        return null;
-    }
-
-    function getUserIptvConfig(uidOverride) {
-        var uid = String(uidOverride || getAuthUid() || '').trim();
-        if (!uid) return null;
-        var manual = getManualUserIptvConfig(uid);
-        if (manual) return manual;
-        if (isVipUser(uid)) return { isVipAuto: true, autoApply: true, source: 'vip' };
-        return null;
-    }
-
-    function isIptvStreamUrl(rawUrl) {
-        if (!rawUrl) return false;
-        var s = String(rawUrl).trim();
-        if (!s) return false;
-        var im = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
-        if (im && im[1]) s = im[1].trim();
-        if (s.indexOf(USER_PH) !== -1 || s.indexOf(PASS_PH) !== -1) return true;
-        if (/\/(?:movie|series|live)\/[^/?#]+\/[^/?#]+(?:\/|$)/i.test(s)) return true;
-        if (/\.ts(?:[?#]|$)/i.test(s)) return true;
-        try {
-            var u = new URL(s);
-            var h = u.hostname.toLowerCase();
-            if (NON_IPTV_HOSTS[h]) return false;
-            if (KNOWN_IPTV_HOST_RE.test(h)) return true;
-            if (/^\/\d+\/\d+\/\d+(?:\.[a-z0-9]+)?$/i.test(u.pathname)) return true;
-        } catch (_) {}
-        return false;
-    }
-
-    function isIptvCatalogItem(item) {
-        if (!item || typeof item !== 'object') return false;
-        var idStr = String(item.id || '').trim().toLowerCase();
-        if (idStr.indexOf('iptv-') === 0) return true;
-        for (var i = 0; i < STREAM_KEYS.length; i++) {
-            var raw = item[STREAM_KEYS[i]];
-            var val = (raw && typeof raw === 'object') ? (raw.url || raw.embed_url || raw.player || raw.link || '') : raw;
-            if (isIptvStreamUrl(val)) return true;
-        }
-        if (Array.isArray(item.temporadas)) {
-            for (var t = 0; t < item.temporadas.length; t++) {
-                var eps = item.temporadas[t] && item.temporadas[t].episodios;
-                if (Array.isArray(eps)) {
-                    for (var e = 0; e < eps.length; e++) {
-                        if (isIptvCatalogItem(eps[e])) return true;
-                    }
-                }
-            }
-        }
-        if (Array.isArray(item.episodios)) {
-            for (var k = 0; k < item.episodios.length; k++) {
-                if (isIptvCatalogItem(item.episodios[k])) return true;
-            }
-        }
-        return false;
-    }
-
-    function applyCredentialsToUrl(rawUrl, cfgOverride) {
-        var str = String(rawUrl || '').trim();
-        if (!str) return '';
-        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
-        if (!cfg || cfg.isVipAuto) return str;
-        var uEnc = encodeURIComponent(cfg.username);
-        var pEnc = encodeURIComponent(cfg.password);
-        var m = str.match(XTREAM_RE);
-        if (m) {
-            return (cfg.host || m[1]) + '/' + m[2].toLowerCase() + '/' + uEnc + '/' + pEnc + (m[5] || '');
-        }
-        var rm = str.match(ROOT_XTREAM_RE);
-        if (rm && isIptvStreamUrl(str)) {
-            return (cfg.host || rm[1]) + '/' + uEnc + '/' + pEnc + '/' + rm[4];
-        }
-        return str;
-    }
-
-    function redactCredentialsInUrl(rawUrl) {
-        var str = String(rawUrl || '').trim();
-        if (!str) return '';
-        var m = str.match(XTREAM_RE);
-        if (m) {
-            return m[1] + '/' + m[2].toLowerCase() + '/' + USER_PH + '/' + PASS_PH + (m[5] || '');
-        }
-        var rm = str.match(ROOT_XTREAM_RE);
-        if (rm && isIptvStreamUrl(str)) {
-            return rm[1] + '/' + USER_PH + '/' + PASS_PH + '/' + rm[4];
-        }
-        return str;
-    }
-
-    function rewriteItem(item, cfgOverride) {
-        if (!item || typeof item !== 'object') return item;
-        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
-        if (!cfg || cfg.isVipAuto || !isIptvCatalogItem(item)) return item;
-        var copy = Object.assign({}, item);
-        for (var i = 0; i < STREAM_KEYS.length; i++) {
-            var key = STREAM_KEYS[i];
-            var v = copy[key];
-            if (typeof v === 'string' && isIptvStreamUrl(v)) {
-                copy[key] = applyCredentialsToUrl(v, cfg);
-            } else if (v && typeof v === 'object') {
-                copy[key] = rewriteItem(v, cfg);
-            }
-        }
-        if (Array.isArray(copy.temporadas)) {
-            copy.temporadas = copy.temporadas.map(function (season) {
-                if (!season || typeof season !== 'object' || !Array.isArray(season.episodios)) return season;
-                return Object.assign({}, season, {
-                    episodios: season.episodios.map(function (ep) { return rewriteItem(ep, cfg); })
-                });
-            });
-        }
-        if (Array.isArray(copy.episodios)) {
-            copy.episodios = copy.episodios.map(function (ep) { return rewriteItem(ep, cfg); });
-        }
-        return copy;
-    }
-
-    function filterCatalog(items, cfgOverride) {
-        if (!Array.isArray(items)) return [];
-        var cfg = normalizeCfg(cfgOverride) || getUserIptvConfig();
-        if (!cfg) {
-            var out = [];
-            for (var i = 0; i < items.length; i++) {
-                if (items[i] && !isIptvCatalogItem(items[i])) out.push(items[i]);
-            }
-            return out;
-        }
-        if (cfg.isVipAuto) {
-            return items;
-        }
-        var mapped = new Array(items.length);
-        for (var j = 0; j < items.length; j++) {
-            mapped[j] = items[j] ? rewriteItem(items[j], cfg) : items[j];
-        }
-        return mapped;
-    }
-
-    function withPrivateProxyParam(proxyUrl, isPrivate) {
-        var s = String(proxyUrl || '').trim();
-        if (!s || !isPrivate) return s;
-        if (/[?&]private=1(?:&|$)/.test(s)) return s;
-        return s + (s.indexOf('?') !== -1 ? '&' : '?') + 'private=1';
-    }
-
-    window.__pkIptv = {
-        getUserIptvConfig: getUserIptvConfig,
-        getManualUserIptvConfig: getManualUserIptvConfig,
-        hasUserIptvConfig: function () { return !!getUserIptvConfig(); },
-        hasManualIptvConfig: function (uid) { return !!getManualUserIptvConfig(uid); },
-        isVipUser: isVipUser,
-        isIptvStreamUrl: isIptvStreamUrl,
-        isIptvCatalogItem: isIptvCatalogItem,
-        applyCredentialsToUrl: applyCredentialsToUrl,
-        redactCredentialsInUrl: redactCredentialsInUrl,
-        rewriteItem: rewriteItem,
-        filterCatalog: filterCatalog,
-        withPrivateProxyParam: withPrivateProxyParam
-    };
-})();
-</script>
-<script id="pkIptvContentGate">
-(function () {
-    if (window.__pkIptvContentGateInstalled) return;
-    window.__pkIptvContentGateInstalled = true;
-
-    var AUTH_KEY = 'pkfilmes_supabase_auth';
-    var USER_IPTV_PREFIX = 'pk_user_iptv_config_';
-    var VIP_PREFIX = 'pk_vip_status_';
-    var OWN_PROFILE_PREFIX = 'pk_own_profile_';
-    var RELOAD_GUARD_KEY = 'pk_iptv_gate_reloaded_at';
-    var USER_PH = '__PK_IPTV_USER__';
-    var PASS_PH = '__PK_IPTV_PASS__';
-    var STREAM_KEYS = ['player', 'url', 'embed_url', 'embed', 'link', 'video', 'stream', 'stream_url'];
-
-    var NON_IPTV_HOSTS = {
-        'awnagk.gviudclrb.com': true,
-        'fcoidok.cisantkdh.com': true,
-        'redetoons.fun': true,
-        'redetoons.cards': true,
-        'hugh.cdn.rumble.cloud': true,
-        '1a-1791.com': true,
-        'youtube.com': true,
-        'www.youtube.com': true,
-        'm.youtube.com': true,
-        'youtu.be': true
-    };
-
-    var XTREAM_URL_RE = /\/(?:movie|series|live)\/[^/?#]+\/[^/?#]+(?:\/|$)/i;
-    var TS_EXT_RE = /\.ts(?:[?#]|$)/i;
-    var ROOT_XTREAM_PATH_RE = /^\/[^/?#]+\/[^/?#]+\/\d+(?:\.(?:mp4|mkv|avi|m3u8|ts|flv|mov|m4v))?$/i;
-    var KNOWN_IPTV_HOST_RE = /(?:^|\.)(?:imugosi|egecalu)\.[a-z0-9.-]+$/i;
-    var PANEL_QUERY_RE = /(?:^|[/?&])(?:player_api|panel_api|get)\.php(?:[?#]|$)/i;
-    var IFRAME_SRC_RE = /<iframe[^>]+src=["']([^"']+)["']/i;
-
-    var origStorageGetItem = Storage.prototype.getItem;
-    var origStorageSetItem = Storage.prototype.setItem;
-    var origFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
-
-    var iptvBlockedIds = new Set();
-    var nonIptvIds = new Set();
-    var storageFilterCache = Object.create(null);
-    var isInsideStorageHook = false;
-
-    function safeLocalGet(key) {
-        try {
-            return origStorageGetItem.call(window.localStorage, key);
-        } catch (_) {
-            return null;
-        }
-    }
-
-    function safeSessionGet(key) {
-        try {
-            return origStorageGetItem.call(window.sessionStorage, key);
-        } catch (_) {
-            return null;
-        }
-    }
-
-    function isVipObj(obj) {
-        return Boolean(
-            obj &&
-            typeof obj === 'object' &&
-            (obj.isVip === true || obj.vip === true || obj.vip_duo === true || obj.premium === true)
-        );
-    }
-
-    function cleanCredPart(v) {
-        var s = String(v == null ? '' : v).trim();
-        if (!s || s.length > 128 || /[\s/\\@?#\x00-\x1f\x7f]/.test(s)) return '';
-        return s;
-    }
-
-    function hasValidManualCfgObj(cfg) {
-        if (!cfg || typeof cfg !== 'object' || cfg.isVipAuto === true) return false;
-        var u = cleanCredPart(cfg.username);
-        var p = cleanCredPart(cfg.password);
-        if (u && p) return true;
-        var m3u = String(cfg.m3uUrl || cfg.playlistUrl || cfg.url || '').trim();
-        return /^https?:\/\//i.test(m3u);
-    }
-
-    function getParsedAuthSession() {
-        try {
-            var rawAuth = safeLocalGet(AUTH_KEY);
-            if (!rawAuth) return null;
-            var parsed = JSON.parse(rawAuth);
-            return (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
-        } catch (_) {
-            return null;
-        }
-    }
-
-    function getCurrentUid() {
-        var sess = getParsedAuthSession();
-        return (sess && sess.user && sess.user.id) ? String(sess.user.id).trim() : '';
-    }
-
-    function isUserVip() {
-        var uid = getCurrentUid();
-
-        try {
-            var verifiedProfile = window.__pkVerifiedAuthResult && window.__pkVerifiedAuthResult.profile;
-            if (isVipObj(verifiedProfile)) return true;
-        } catch (_) {}
-
-        if (uid) {
-            try {
-                var rawVip = safeLocalGet(VIP_PREFIX + uid);
-                if (rawVip && isVipObj(JSON.parse(rawVip))) return true;
-            } catch (_) {}
-
-            try {
-                var rawOwn = safeSessionGet(OWN_PROFILE_PREFIX + uid);
-                if (rawOwn) {
-                    var ownParsed = JSON.parse(rawOwn);
-                    if (ownParsed && isVipObj(ownParsed.data)) return true;
-                }
-            } catch (_) {}
-        }
-
-        try {
-            var rawProf = safeLocalGet('currentUserProfile');
-            if (rawProf) {
-                var prof = JSON.parse(rawProf);
-                var profUid = prof && (prof.uid || prof.id) ? String(prof.uid || prof.id).trim() : '';
-                if ((!uid || profUid === uid) && isVipObj(prof)) return true;
-            }
-        } catch (_) {}
-
-        return false;
-    }
-
-    function getManualCfgObj() {
-        var sess = getParsedAuthSession();
-        var uid = (sess && sess.user && sess.user.id) ? String(sess.user.id).trim() : '';
-
-        if (uid) {
-            try {
-                var rawCfg = safeLocalGet(USER_IPTV_PREFIX + uid);
-                if (rawCfg) {
-                    var parsedCfg = JSON.parse(rawCfg);
-                    if (hasValidManualCfgObj(parsedCfg)) return parsedCfg;
-                }
-            } catch (_) {}
-        }
-
-        try {
-            var metaCfg = sess && sess.user && sess.user.user_metadata && sess.user.user_metadata.pk_iptv_config;
-            if (hasValidManualCfgObj(metaCfg)) return metaCfg;
-        } catch (_) {}
-
-        return null;
-    }
-
-    function hasConfiguredIptvInProfile() {
-        return Boolean(getManualCfgObj());
-    }
-
-    function hasIptvAccess() {
-        return isUserVip() || hasConfiguredIptvInProfile();
-    }
-
-    function isIptvUrl(rawUrl) {
-        if (!rawUrl) return false;
-        var s = String(rawUrl).trim();
-        if (!s) return false;
-        if (s.charAt(0) === '<') {
-            var im = s.match(IFRAME_SRC_RE);
-            if (im && im[1]) s = im[1].trim();
-        }
-        if (s.indexOf(USER_PH) !== -1 || s.indexOf(PASS_PH) !== -1) return true;
-        if (XTREAM_URL_RE.test(s)) return true;
-        if (TS_EXT_RE.test(s)) return true;
-        if (PANEL_QUERY_RE.test(s)) return true;
-        if (s.indexOf('imugosi.') !== -1 || s.indexOf('egecalu.') !== -1) return true;
-
-        if (
-            s.indexOf('awnagk.gviudclrb.com') !== -1 ||
-            s.indexOf('fcoidok.cisantkdh.com') !== -1 ||
-            s.indexOf('redetoons.fun') !== -1 ||
-            s.indexOf('redetoons.cards') !== -1 ||
-            s.indexOf('hugh.cdn.rumble.cloud') !== -1 ||
-            s.indexOf('1a-1791.com') !== -1 ||
-            s.indexOf('youtube.com') !== -1 ||
-            s.indexOf('youtu.be') !== -1
-        ) {
-            return false;
-        }
-
-        try {
-            var u = new URL(s);
-            var h = u.hostname.toLowerCase();
-            if (NON_IPTV_HOSTS[h]) return false;
-            if (KNOWN_IPTV_HOST_RE.test(h)) return true;
-            if (ROOT_XTREAM_PATH_RE.test(u.pathname)) return true;
-        } catch (_) {}
-
-        return false;
-    }
-
-    function isIptvItem(item) {
-        if (!item || typeof item !== 'object') return false;
-        if (item.iptv === true || item.isIptv === true) return true;
-
-        var srcFlag = String(item.source || item.tipo || '').trim().toLowerCase();
-        if (srcFlag === 'iptv') return true;
-
-        var idStr = String(item.id || '').trim().toLowerCase();
-        if (idStr.indexOf('iptv') === 0) return true;
-
-        var fbStr = String(item.fallbackId || '').trim().toLowerCase();
-        if (fbStr.indexOf('iptv') === 0) return true;
-
-        for (var i = 0; i < STREAM_KEYS.length; i++) {
-            var raw = item[STREAM_KEYS[i]];
-            if (!raw) continue;
-            var candidate = typeof raw === 'object' ? (raw.url || raw.embed_url || raw.player || raw.link || '') : raw;
-            if (isIptvUrl(candidate)) return true;
-        }
-
-        if (Array.isArray(item.temporadas)) {
-            for (var t = 0; t < item.temporadas.length; t++) {
-                var eps = item.temporadas[t] && item.temporadas[t].episodios;
-                if (Array.isArray(eps)) {
-                    for (var e = 0; e < eps.length; e++) {
-                        if (isIptvItem(eps[e])) return true;
-                    }
-                }
-            }
-        }
-
-        if (Array.isArray(item.episodios)) {
-            for (var k = 0; k < item.episodios.length; k++) {
-                if (isIptvItem(item.episodios[k])) return true;
-            }
-        }
-
-        return false;
-    }
-
-    function trackItemIds(item, iptvFlag) {
-        if (!item || typeof item !== 'object' || item.id == null) return;
-        var fullId = String(item.id);
-        var uIdx = fullId.indexOf('_');
-        var baseId = uIdx !== -1 ? fullId.slice(0, uIdx) : fullId;
-        if (iptvFlag) {
-            if (!nonIptvIds.has(fullId)) iptvBlockedIds.add(fullId);
-            if (!nonIptvIds.has(baseId)) iptvBlockedIds.add(baseId);
-        } else {
-            nonIptvIds.add(fullId);
-            nonIptvIds.add(baseId);
-            iptvBlockedIds.delete(fullId);
-            iptvBlockedIds.delete(baseId);
-        }
-    }
-
-    function isBlockedIptvId(rawId) {
-        if (rawId == null) return false;
-        var fullId = String(rawId).trim();
-        if (!fullId) return false;
-        if (fullId.toLowerCase().indexOf('iptv') === 0) return true;
-        var uIdx = fullId.indexOf('_');
-        var baseId = uIdx !== -1 ? fullId.slice(0, uIdx) : fullId;
-        if (nonIptvIds.has(fullId) || nonIptvIds.has(baseId)) return false;
-        return iptvBlockedIds.has(fullId) || iptvBlockedIds.has(baseId);
-    }
-
-    function filterCatalogItems(list) {
-        if (!Array.isArray(list)) return [];
-        var manualCfg = getManualCfgObj();
-        var vip = isUserVip();
-
-        if (!vip && !manualCfg) {
-            var clean = [];
-            for (var i = 0; i < list.length; i++) {
-                var item = list[i];
-                if (!item || typeof item !== 'object') continue;
-                var iptv = isIptvItem(item);
-                trackItemIds(item, iptv);
-                if (!iptv) {
-                    clean.push(item);
-                }
-            }
-            return clean;
-        }
-
-        if (manualCfg && window.__pkIptv && typeof window.__pkIptv.filterCatalog === 'function') {
-            try {
-                return window.__pkIptv.filterCatalog(list, manualCfg);
-            } catch (_) {}
-        }
-
-        return list;
-    }
-
-    function isCatalogJsonUrl(urlStr) {
-        if (!urlStr) return false;
-        var s = String(urlStr);
-        if (s.indexOf('kids_tmdb_cache') !== -1 || s.indexOf('themoviedb.org') !== -1 || s.indexOf('supabase.co') !== -1) {
-            return false;
-        }
-        if (s.indexOf('filmes.json') !== -1) return true;
-        if ((s.indexOf('raw.githubusercontent.com/') !== -1 || s.indexOf('cdn.jsdelivr.net/gh/') !== -1) && /\.json(?:[?#]|$)/i.test(s)) {
-            return true;
-        }
-        try {
-            var repo = safeLocalGet('gh_githubRepo');
-            var ghPath = safeLocalGet('gh_githubPath');
-            if (repo && ghPath && s.indexOf(repo) !== -1 && s.indexOf(ghPath) !== -1) {
-                return true;
-            }
-        } catch (_) {}
-        return false;
-    }
-
-    // 1. Intercept fetch() for catalog JSON sources (filmes.json / GitHub catalog)
-    if (origFetch) {
-        window.fetch = function (input, init) {
-            var reqUrl = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : '');
-            var promise = origFetch(input, init);
-            if (!isCatalogJsonUrl(reqUrl)) {
-                return promise;
-            }
-
-            // Pure VIP without manual IPTV override: pass response straight through with zero JSON overhead
-            if (isUserVip() && !getManualCfgObj()) {
-                return promise;
-            }
-
-            return promise.then(function (res) {
-                if (!res || !res.ok) return res;
-                return res.text().then(function (rawText) {
-                    try {
-                        var trimmed = String(rawText || '').replace(/^\uFEFF/, '').trim();
-                        if (!trimmed || trimmed.charAt(0) !== '[') {
-                            var passHeaders = new Headers(res.headers);
-                            passHeaders.delete('content-length');
-                            passHeaders.delete('content-encoding');
-                            return new Response(rawText, {
-                                status: res.status,
-                                statusText: res.statusText,
-                                headers: passHeaders
-                            });
-                        }
-
-                        var parsed = JSON.parse(trimmed);
-                        if (!Array.isArray(parsed)) {
-                            var objHeaders = new Headers(res.headers);
-                            objHeaders.delete('content-length');
-                            objHeaders.delete('content-encoding');
-                            return new Response(rawText, {
-                                status: res.status,
-                                statusText: res.statusText,
-                                headers: objHeaders
-                            });
-                        }
-
-                        var filtered = filterCatalogItems(parsed);
-                        var outHeaders = new Headers(res.headers);
-                        outHeaders.delete('content-length');
-                        outHeaders.delete('content-encoding');
-                        outHeaders.set('content-type', 'application/json; charset=utf-8');
-
-                        return new Response(JSON.stringify(filtered), {
-                            status: res.status,
-                            statusText: res.statusText,
-                            headers: outHeaders
-                        });
-                    } catch (_) {
-                        var errHeaders = new Headers(res.headers);
-                        errHeaders.delete('content-length');
-                        errHeaders.delete('content-encoding');
-                        return new Response(rawText, {
-                            status: res.status,
-                            statusText: res.statusText,
-                            headers: errHeaders
-                        });
-                    }
-                });
-            });
-        };
-    }
-
-    // 2. Intercept localStorage reads only for catalog/progress/list keys (zero recursion)
-    Storage.prototype.getItem = function (key) {
-        var raw = origStorageGetItem.call(this, key);
-        if (isInsideStorageHook || raw == null || typeof key !== 'string') {
-            return raw;
-        }
-        try {
-            if (this !== window.localStorage) {
-                return raw;
-            }
-        } catch (_) {
-            return raw;
-        }
-
-        var isCatalogCacheKey = key === 'cached_filmes_db' || key.indexOf('cached_githubData_') === 0;
-        var isProgressKey = key.indexOf('progress_') === 0;
-        var isUserListKey = key === 'playingNow' || key === 'myWatchlist' || key === 'myLikedTitles';
-        if (!isCatalogCacheKey && !isProgressKey && !isUserListKey) {
-            return raw;
-        }
-
-        isInsideStorageHook = true;
-        try {
-            if (isCatalogCacheKey) {
-                var manualCfg = getManualCfgObj();
-                var vip = isUserVip();
-                if (vip && !manualCfg) {
-                    return raw;
-                }
-                var access = vip || Boolean(manualCfg);
-                var manualCfgKey = manualCfg ? ((manualCfg.username || '') + '|' + (manualCfg.host || '')) : '';
-                var cacheSig = (access ? '1' : '0') + ':' + manualCfgKey + ':' + raw.length + ':' + raw.slice(0, 64);
-                var cachedEntry = storageFilterCache[key];
-                if (cachedEntry && cachedEntry.sig === cacheSig) {
-                    return cachedEntry.value;
-                }
-                try {
-                    var parsedDb = JSON.parse(raw);
-                    if (Array.isArray(parsedDb)) {
-                        var outDb = filterCatalogItems(parsedDb);
-                        var outStr = JSON.stringify(outDb);
-                        storageFilterCache[key] = { sig: cacheSig, value: outStr };
-                        return outStr;
-                    }
-                } catch (_) {}
-                return raw;
-            }
-
-            if (!hasIptvAccess()) {
-                if (isProgressKey) {
-                    var progId = key.slice('progress_'.length);
-                    if (isBlockedIptvId(progId)) return null;
-                    try {
-                        var progObj = JSON.parse(raw);
-                        if (progObj && typeof progObj === 'object' && (isIptvItem(progObj) || isBlockedIptvId(progObj.id))) {
-                            return null;
-                        }
-                    } catch (_) {}
-                    return raw;
-                }
-
-                if (key === 'playingNow') {
-                    try {
-                        var playingObj = JSON.parse(raw);
-                        if (playingObj && typeof playingObj === 'object' && (isIptvItem(playingObj) || isBlockedIptvId(playingObj.id))) {
-                            return null;
-                        }
-                    } catch (_) {}
-                    return raw;
-                }
-
-                if (key === 'myWatchlist' || key === 'myLikedTitles') {
-                    try {
-                        var arr = JSON.parse(raw);
-                        if (Array.isArray(arr)) {
-                            var filteredArr = arr.filter(function (entry) {
-                                if (entry && typeof entry === 'object') {
-                                    return !isIptvItem(entry) && !isBlockedIptvId(entry.id);
-                                }
-                                return !isBlockedIptvId(entry);
-                            });
-                            return JSON.stringify(filteredArr);
-                        }
-                    } catch (_) {}
-                }
-            }
-
-            return raw;
-        } finally {
-            isInsideStorageHook = false;
-        }
-    };
-
-    // Invalidate localStorage read cache whenever cached_filmes_db is updated
-    Storage.prototype.setItem = function (key, value) {
-        try {
-            if (this === window.localStorage && typeof key === 'string' && storageFilterCache[key]) {
-                delete storageFilterCache[key];
-            }
-        } catch (_) {}
-        return origStorageSetItem.call(this, key, value);
-    };
-
-    // 3. Synchronize automatically if Supabase profile/VIP or Meu Perfil IPTV config changes after initial boot
-    var initialAccessState = hasIptvAccess();
-
-    function handleAccessStateSync() {
-        storageFilterCache = Object.create(null);
-        var nextAccessState = hasIptvAccess();
-        if (nextAccessState === initialAccessState) return;
-        initialAccessState = nextAccessState;
-
-        if (!nextAccessState) {
-            try {
-                var rawCached = safeLocalGet('cached_filmes_db');
-                if (rawCached) {
-                    var parsed = JSON.parse(rawCached);
-                    if (Array.isArray(parsed)) {
-                        var cleaned = parsed.filter(function (it) { return it && !isIptvItem(it); });
-                        origStorageSetItem.call(window.localStorage, 'cached_filmes_db', JSON.stringify(cleaned));
-                    }
-                }
-            } catch (_) {}
-        }
-
-        try {
-            var lastReloadAt = Number(safeSessionGet(RELOAD_GUARD_KEY) || 0);
-            if (Date.now() - lastReloadAt > 6000) {
-                origStorageSetItem.call(window.sessionStorage, RELOAD_GUARD_KEY, String(Date.now()));
-                window.location.reload();
-            }
-        } catch (_) {}
-    }
-
-    window.addEventListener('pk-iptv-config-changed', handleAccessStateSync);
-    window.addEventListener('storage', function (evt) {
-        if (
-            !evt ||
-            !evt.key ||
-            evt.key.indexOf(VIP_PREFIX) === 0 ||
-            evt.key.indexOf(USER_IPTV_PREFIX) === 0 ||
-            evt.key === 'currentUserProfile' ||
-            evt.key === AUTH_KEY
-        ) {
-            handleAccessStateSync();
-        }
-    });
-})();
-</script>
-  <script type="module" crossorigin src="/assets/pesquisar-FFWUy0j_.js"></script>
+    <script src="/pkCatalogClient.js"></script>
+    <script src="/pkNotificationsClient.js" defer></script>
+  <script type="module" crossorigin src="/assets/pesquisar-Cq4oQLDp.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
-  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-BIVB1P1o.js">
-  <link rel="modulepreload" crossorigin href="/assets/authGuard-D8I7deTI.js">
+  <link rel="modulepreload" crossorigin href="/assets/supabaseClient-Bjs2zeM7.js">
+  <link rel="modulepreload" crossorigin href="/assets/authGuard-CYAizmij.js">
 </head>
 
 <body oncontextmenu="return false;">
@@ -2931,7 +2133,7 @@
     </div>
 
     <script>
-        const API_FILMES = 'https://raw.githubusercontent.com/WaveLy2308/api_pobreflix_filmes/refs/heads/main/filmes.json';
+        const API_FILMES = '/api/catalog?all=1';
         const TMDB_API_KEY = 'af8b0300c48e26a8b4da9bbf571515ce';
         const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
         const TMDB_IMG_URL = 'https://image.tmdb.org/t/p/original';
@@ -2995,41 +2197,19 @@
         window.showComingSoonNotice = showComingSoonNotice;
 
         function populateHeaderNotifications() {
-            const listEl = document.getElementById('nfNotifList');
-            const badgeEl = document.getElementById('nfNotifBadge');
-            const recentItems = (Array.isArray(allMovies) && allMovies.length > 0) ? allMovies.slice(0, 4) : [];
-            const totalCount = recentItems.length > 0 ? Math.min(recentItems.length, 3) : 0;
-
-            if (badgeEl) {
-                if (totalCount > 0) {
-                    badgeEl.textContent = String(totalCount);
-                    badgeEl.classList.remove('hidden');
-                } else {
-                    badgeEl.classList.add('hidden');
-                }
+            if (window.PKNotifications && typeof window.PKNotifications.refresh === 'function') {
+                window.PKNotifications.refresh({ force: false });
             }
-
-            if (!listEl) return;
-            let html = '';
-            recentItems.forEach(m => {
-                html += `
-                    <div class="nf-notif-item" onclick="openDetails('${m.id}')">
-                        <img class="nf-notif-thumb" src="${m.capa}" alt="${m.nome}" loading="lazy">
-                        <div style="min-width:0; flex:1;">
-                            <div style="font-size:12.5px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${m.nome}</div>
-                            <div style="font-size:11px; color:#a3a3a3;">Disponível no catálogo</div>
-                        </div>
-                    </div>
-                `;
-            });
-            listEl.innerHTML = html || '<div style="color: #8c8c8c; font-size: 12px; padding: 12px 8px; text-align: center;">Nenhuma novidade no momento.</div>';
         }
 
         /* ==================== SMART SEARCH LOGIC ==================== */
         const smartCorrections = {
             'shek': 'shrek',
+            'xrek': 'shrek',
+            'srhek': 'shrek',
             'homem aranha': 'spider-man',
             'vingadore': 'avengers',
+            'vingadores': 'avengers',
             'batman': 'the batman',
             'harry': 'harry potter',
             'senhor dos aneis': 'lord of the rings',
@@ -3068,6 +2248,7 @@
             "enrolados": ["tangled"],
             "inside out": ["divertida mente", "divertidamente"],
             "divertida mente": ["inside out", "divertidamente"],
+            "divertidamente": ["divertida mente", "inside out"],
             "finding nemo": ["procurando nemo"],
             "procurando nemo": ["finding nemo"],
             "the lion king": ["o rei leao", "rei leao"],
@@ -3139,39 +2320,103 @@
             "furiosos": "furious", "furious": "furiosos"
         };
 
+        const SEARCH_STOP_WORDS = new Set(['o', 'a', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'no', 'na', 'um', 'uma', 'the', 'of', 'and', 'in', 'a', 'an']);
+        let _catalogReady = false;
+        let _pendingSearchTerm = '';
+        let _searchRenderSeq = 0;
+        const _searchIndexMap = new WeakMap();
+
         function normalizeString(str) {
             return String(str || '').normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
         }
 
+        function cleanSearchText(str) {
+            return normalizeString(str)
+                .replace(/\[[^\]]*\]/g, ' ')
+                .replace(/[^a-z0-9\s]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        function phoneticNormalize(word) {
+            if (!word) return '';
+            let w = String(word).toLowerCase();
+            w = w
+                .replace(/ph/g, 'f')
+                .replace(/sh|ch|sch/g, 'x')
+                .replace(/th/g, 't')
+                .replace(/qu/g, 'k')
+                .replace(/ck/g, 'k')
+                .replace(/c([ei])/g, 's$1')
+                .replace(/c/g, 'k')
+                .replace(/z/g, 's')
+                .replace(/y/g, 'i')
+                .replace(/w/g, 'v')
+                .replace(/oo/g, 'u')
+                .replace(/ee/g, 'i')
+                .replace(/^h+/, '')
+                .replace(/(.)\1+/g, '$1');
+            return w;
+        }
+
+        function buildMovieSearchMeta(movie) {
+            if (!movie || typeof movie !== 'object') return null;
+            const rawName = String(movie.nome || '');
+            const isLeg = Boolean(movie.is_legendado || /\[legendado\]|\[l\]/i.test(rawName));
+            const titleClean = cleanSearchText(rawName);
+            const titleNoTag = normalizeString(rawName.replace(/\[[^\]]*\]/g, ' '));
+            const titleCompact = titleClean.replace(/\s+/g, '');
+            const words = titleClean ? titleClean.split(' ').filter(Boolean) : [];
+            const contentWords = words.filter(w => !SEARCH_STOP_WORDS.has(w));
+            const phoneticWords = words.map(phoneticNormalize);
+            const catClean = cleanSearchText(movie.categoria || '');
+            const meta = {
+                rawNorm: normalizeString(rawName),
+                titleClean,
+                titleNoTag,
+                titleCompact,
+                words,
+                contentWords: contentWords.length > 0 ? contentWords : words,
+                phoneticWords,
+                catClean,
+                isLeg
+            };
+            _searchIndexMap.set(movie, meta);
+            return meta;
+        }
+
+        function getMovieSearchMeta(movie) {
+            return _searchIndexMap.get(movie) || buildMovieSearchMeta(movie);
+        }
+
         function getQueryAliases(query) {
-            const normalized = normalizeString(query);
-            const aliases = [normalized];
+            const normalized = cleanSearchText(query);
+            const aliases = normalized ? [normalized] : [];
+            const addAlias = (val) => {
+                const clean = cleanSearchText(val);
+                if (clean && !aliases.includes(clean)) aliases.push(clean);
+            };
 
             for (const [key, list] of Object.entries(translationMap)) {
-                const normKey = normalizeString(key);
-                const normList = list.map(normalizeString);
-                if (normalized.includes(normKey)) {
-                    normList.forEach(item => {
-                        const replaced = normalized.replace(normKey, item);
-                        if (!aliases.includes(replaced)) aliases.push(replaced);
-                    });
+                const normKey = cleanSearchText(key);
+                const normList = list.map(cleanSearchText).filter(Boolean);
+                if (normKey && normalized.includes(normKey)) {
+                    normList.forEach(item => addAlias(normalized.replace(normKey, item)));
                 }
                 for (const item of normList) {
-                    if (normalized.includes(item)) {
-                        const replacedKey = normalized.replace(item, normKey);
-                        if (!aliases.includes(replacedKey)) aliases.push(replacedKey);
+                    if (item && normalized.includes(item)) {
+                        addAlias(normalized.replace(item, normKey));
                     }
                 }
             }
 
-            const words = normalized.split(/[\s\-]+/);
+            const words = normalized.split(' ').filter(Boolean);
             if (words.length > 0) {
-                const translatedWords = words.map(w => wordTranslationMap[normalizeString(w)] || w);
+                const translatedWords = words.map(w => wordTranslationMap[w] || w);
                 const translatedPhrase = translatedWords.join(' ');
-                if (!aliases.includes(translatedPhrase)) aliases.push(translatedPhrase);
+                addAlias(translatedPhrase);
                 if (translatedWords.length === 2) {
-                    const reordered = [translatedWords[1], translatedWords[0]].join(' ');
-                    if (!aliases.includes(reordered)) aliases.push(reordered);
+                    addAlias([translatedWords[1], translatedWords[0]].join(' '));
                 }
             }
             return aliases;
@@ -3186,15 +2431,43 @@
                 0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
                 0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C, 0x017E: 0x9E, 0x0178: 0x9F
             };
-            try {
-                const len = result.length;
-                const bytes = new Uint8Array(len);
-                for (let i = 0; i < len; i++) {
-                    const code = result.charCodeAt(i);
-                    bytes[i] = win1252ToByte[code] || (code & 0xFF);
+            let canDecodeAsSingleBytes = true;
+            let hasHighByte = false;
+            for (let i = 0; i < result.length; i++) {
+                const code = result.charCodeAt(i);
+                if (code > 0xFF && win1252ToByte[code] === undefined) {
+                    canDecodeAsSingleBytes = false;
+                    break;
                 }
-                result = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-            } catch (e) {}
+                if (code >= 0xC2) {
+                    hasHighByte = true;
+                }
+            }
+            if (canDecodeAsSingleBytes && hasHighByte && /[\u00C2-\u00F4][\u0080-\u00BF\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178]/.test(result)) {
+                try {
+                    const len = result.length;
+                    const bytes = new Uint8Array(len);
+                    for (let i = 0; i < len; i++) {
+                        const code = result.charCodeAt(i);
+                        bytes[i] = win1252ToByte[code] !== undefined ? win1252ToByte[code] : (code & 0xFF);
+                    }
+                    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+                    if (decoded && decoded !== result) result = decoded;
+                } catch (e) {}
+            }
+            if (/[\u00C2\u00C3\u00E2]/.test(result)) {
+                const replacements = {
+                    '\u00C3\u00A1': '\u00E1', '\u00C3\u00A2': '\u00E2', '\u00C3\u00A3': '\u00E3', '\u00C3\u00A0': '\u00E0',
+                    '\u00C3\u00A9': '\u00E9', '\u00C3\u00AA': '\u00EA', '\u00C3\u00AD': '\u00ED', '\u00C3\u00B3': '\u00F3',
+                    '\u00C3\u00B4': '\u00F4', '\u00C3\u00B5': '\u00F5', '\u00C3\u00BA': '\u00FA', '\u00C3\u00A7': '\u00E7',
+                    '\u00C3\u0081': '\u00C1', '\u00C3\u0082': '\u00C2', '\u00C3\u0083': '\u00C3', '\u00C3\u0089': '\u00C9',
+                    '\u00C3\u008A': '\u00CA', '\u00C3\u008D': '\u00CD', '\u00C3\u0093': '\u00D3', '\u00C3\u0094': '\u00D4',
+                    '\u00C3\u0095': '\u00D5', '\u00C3\u009A': '\u00DA', '\u00C3\u0087': '\u00C7'
+                };
+                for (const [bad, good] of Object.entries(replacements)) {
+                    result = result.split(bad).join(good);
+                }
+            }
             result = result.replace(/\s*-\s*(?:🕷️|🕸️)?\s*PK\s*$/gi, '');
             result = result.replace(/\s*-\s*PK\s*$/gi, '');
             return result.trim();
@@ -3217,6 +2490,25 @@
         async function init() {
             try {
                 localStorage.removeItem('redirectOnBack');
+                setupSearch();
+
+                const urlParams = new URLSearchParams(window.location.search);
+                const initialQ = urlParams.get('q');
+                if (initialQ) {
+                    const input = document.getElementById('searchInput');
+                    if (input) {
+                        input.value = initialQ;
+                        document.getElementById('clearSearchBtn').style.display = 'inline-flex';
+                        _pendingSearchTerm = initialQ;
+                    }
+                }
+
+                // Iniciar busca de tendências em paralelo sem atrasar o catálogo
+                getTrendingMovies().then(list => {
+                    trendingMovies = list;
+                    updateBackgroundImage();
+                }).catch(() => {});
+
                 let apiURL = API_FILMES;
                 const repo = localStorage.getItem('gh_githubRepo');
                 const path = localStorage.getItem('gh_githubPath');
@@ -3227,69 +2519,88 @@
                 const movieMap = new Map();
                 function addMovieItem(m) {
                     if (!m) return;
-                    const key = m.id ? String(m.id) : (m.nome ? m.nome + '_' + (m.player || m.url || '') : null);
+                    const key = m.id ? String(m.id) : (m.nome ? m.nome + '_' + (m.player || m.url || m.muvi_id || '') : null);
                     if (key && !movieMap.has(key)) movieMap.set(key, m);
                 }
 
-                try {
-                    const cached = localStorage.getItem('cached_filmes_db');
-                    if (cached) {
-                        const parsed = JSON.parse(cached);
-                        if (Array.isArray(parsed)) parsed.forEach(addMovieItem);
+                if (window.PKCatalog && typeof window.PKCatalog.fetchCatalog === 'function') {
+                    const catalogList = await window.PKCatalog.fetchCatalog();
+                    if (Array.isArray(catalogList)) {
+                        catalogList.forEach(addMovieItem);
                     }
-                } catch (e) {}
+                }
 
-                const urlsToFetch = [API_FILMES];
-                if (apiURL && apiURL !== API_FILMES) urlsToFetch.push(apiURL);
+                if (movieMap.size < 300) {
+                    const urlsToFetch = window.PKCatalog
+                        ? ['/data/redemuvi-catalog.json']
+                        : [API_FILMES, '/data/redemuvi-catalog.json'];
+                    if (!window.PKCatalog && apiURL && apiURL !== API_FILMES) urlsToFetch.push(apiURL);
 
-                const fetchedLists = await Promise.all(urlsToFetch.map(fetchMoviesFromUrl));
-                fetchedLists.forEach(list => {
-                    if (Array.isArray(list)) list.forEach(addMovieItem);
-                });
+                    const fetchedLists = await Promise.all([...new Set(urlsToFetch)].map(fetchMoviesFromUrl));
+                    fetchedLists.forEach(list => {
+                        if (Array.isArray(list)) list.forEach(addMovieItem);
+                    });
+                }
+
+                if (movieMap.size === 0) {
+                    try {
+                        if (window.PKCatalog && typeof window.PKCatalog.getCachedDb === 'function') {
+                            window.PKCatalog.getCachedDb().forEach(addMovieItem);
+                        }
+                        const cached = localStorage.getItem('cached_filmes_db');
+                        if (cached) {
+                            const parsed = JSON.parse(cached);
+                            if (Array.isArray(parsed)) parsed.forEach(addMovieItem);
+                        }
+                    } catch (e) {}
+                }
 
                 let rawMovies = Array.from(movieMap.values());
-                if (rawMovies.length > 0) {
-                    try { localStorage.setItem('cached_filmes_db', JSON.stringify((rawMovies || []).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; }))); } catch (e) {}
+                if (rawMovies.length > 0 && window.PKCatalog && typeof window.PKCatalog.saveSlimCache === 'function') {
+                    window.PKCatalog.saveSlimCache(rawMovies);
+                } else if (rawMovies.length > 0) {
+                    try { localStorage.setItem('cached_filmes_db', JSON.stringify((rawMovies || []).slice(0, 250).map(function(m){ if (!m || typeof m !== 'object') return m; var c = Object.assign({}, m); delete c.rave; return c; }))); } catch (e) {}
                 }
 
                 rawMovies.forEach(m => {
-                    m.nome = fixMojibake(m.nome);
-                    m.categoria = fixMojibake(m.categoria);
+                    if (m.nome && (/[\u00C2\u00C3]/.test(m.nome) || /-\s*PK\s*$/i.test(m.nome))) {
+                        m.nome = fixMojibake(m.nome);
+                    }
+                    if (m.categoria && /[\u00C2\u00C3]/.test(m.categoria)) {
+                        m.categoria = fixMojibake(m.categoria);
+                    }
                 });
 
                 const seenSeries = new Set();
                 allMovies = rawMovies.map(m => {
                     const movie = { ...m };
-                    if (movie.id && String(movie.id).includes('_S')) {
-                        movie.nome = movie.nome.split(' - ')[0];
+                    if (movie.isSerie || (movie.id && String(movie.id).includes('_S'))) {
+                        movie.nome = String(movie.nome || '').split(' - ')[0].trim();
                         movie.isSerie = true;
                     }
                     return movie;
                 }).filter(m => {
                     if (m.isSerie) {
-                        if (seenSeries.has(m.nome)) return false;
-                        seenSeries.add(m.nome);
+                        const seriesKey = cleanSearchText(m.nome) || m.nome;
+                        if (seenSeries.has(seriesKey)) return false;
+                        seenSeries.add(seriesKey);
                     }
                     return true;
                 });
 
+                allMovies.forEach(buildMovieSearchMeta);
+                _catalogReady = true;
+
                 populateHeaderNotifications();
-                trendingMovies = await getTrendingMovies();
-                updateBackgroundImage();
                 renderTop10();
                 renderRecommended();
-                setupSearch();
                 renderHistory();
 
-                const urlParams = new URLSearchParams(window.location.search);
-                const q = urlParams.get('q');
-                if (q) {
-                    const input = document.getElementById('searchInput');
-                    if (input) {
-                        input.value = q;
-                        document.getElementById('clearSearchBtn').style.display = 'inline-flex';
-                        performSearch(q);
-                    }
+                const input = document.getElementById('searchInput');
+                const activeTerm = (input && input.value.trim()) || _pendingSearchTerm;
+                if (activeTerm) {
+                    _pendingSearchTerm = '';
+                    performSearch(activeTerm);
                 }
             } catch (error) {
                 console.error('Erro de inicialização:', error);
@@ -3320,7 +2631,10 @@
             if (!Array.isArray(allMovies) || allMovies.length === 0) return null;
             if (tmdbId) {
                 const idStr = String(tmdbId).split('_')[0];
-                const byId = allMovies.find(m => m && m.id && String(m.id).split('_')[0] === idStr);
+                const byId = allMovies.find(m => m && (
+                    (window.PKCatalog && window.PKCatalog.getTmdbId(m) === idStr) ||
+                    (m.id && String(m.id).split('_')[0] === idStr)
+                ));
                 if (byId) return byId;
             }
             const normalizedTMDB = normalizeString(tmdbTitle);
@@ -3381,7 +2695,7 @@
                     const movieTitle = m.title || m.original_title || '';
                     const matched = findCatalogMatch(movieTitle, m.id);
                     if (!matched || !matched.id) continue;
-                    const baseId = String(matched.id).split('_')[0];
+                    const baseId = (window.PKCatalog && window.PKCatalog.getTmdbId(matched)) || String(matched.id).split('_')[0];
                     if (seenBaseIds.has(baseId)) continue;
                     seenBaseIds.add(baseId);
                     resolvedEntries.push({ catalog: matched, tmdb: m });
@@ -3525,6 +2839,8 @@
         }
 
         function clearSearch() {
+            _searchRenderSeq++;
+            _pendingSearchTerm = '';
             const input = document.getElementById('searchInput');
             if (input) input.value = '';
             document.getElementById('clearSearchBtn').style.display = 'none';
@@ -3538,7 +2854,8 @@
         function setupSearch() {
             const input = document.getElementById('searchInput');
             const bubble = document.getElementById('historyBubble');
-            if (!input) return;
+            if (!input || input.dataset.pkSearchBound === '1') return;
+            input.dataset.pkSearchBound = '1';
 
             input.addEventListener('focus', () => {
                 if (input.value.trim() === '') renderHistory();
@@ -3551,12 +2868,12 @@
                 clearTimeout(searchTimeout);
                 if (term.length > 0) {
                     document.getElementById('clearSearchBtn').style.display = 'inline-flex';
-                    searchTimeout = setTimeout(() => performSearch(term), 280);
+                    searchTimeout = setTimeout(() => performSearch(term), 200);
                 } else {
                     clearSearch();
                 }
             });
-            input.addEventListener('keypress', (e) => {
+            input.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
                     clearTimeout(searchTimeout);
                     const term = input.value.trim();
@@ -3569,87 +2886,248 @@
         }
 
         function levenshtein(a, b) {
-            if (a.length === 0) return b.length;
-            if (b.length === 0) return a.length;
-            const matrix = [];
-            for (let i = 0; i <= b.length; i++) matrix[i] = [i];
-            for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
-            for (let i = 1; i <= b.length; i++) {
-                for (let j = 1; j <= a.length; j++) {
-                    matrix[i][j] = b.charAt(i - 1) === a.charAt(j - 1)
-                        ? matrix[i - 1][j - 1]
-                        : Math.min(matrix[i - 1][j - 1] + 1, matrix[i][j - 1] + 1, matrix[i - 1][j] + 1);
+            const alen = a.length;
+            const blen = b.length;
+            if (alen === 0) return blen;
+            if (blen === 0) return alen;
+            const matrix = Array.from({ length: alen + 1 }, () => new Array(blen + 1));
+            for (let i = 0; i <= alen; i++) matrix[i][0] = i;
+            for (let j = 0; j <= blen; j++) matrix[0][j] = j;
+            for (let i = 1; i <= alen; i++) {
+                const ai = a.charCodeAt(i - 1);
+                for (let j = 1; j <= blen; j++) {
+                    const cost = ai === b.charCodeAt(j - 1) ? 0 : 1;
+                    let val = Math.min(
+                        matrix[i - 1][j] + 1,
+                        matrix[i][j - 1] + 1,
+                        matrix[i - 1][j - 1] + cost
+                    );
+                    if (i > 1 && j > 1 && ai === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === b.charCodeAt(j - 1)) {
+                        val = Math.min(val, matrix[i - 2][j - 2] + 1);
+                    }
+                    matrix[i][j] = val;
                 }
             }
-            return matrix[b.length][a.length];
+            return matrix[alen][blen];
         }
 
-        function calculateSearchScore(searchTerm, movie) {
-            const queryNorm = normalizeString(searchTerm);
-            const titleNorm = normalizeString(movie.nome || '');
-            const catNorm = normalizeString(movie.categoria || '');
-            if (!queryNorm || !titleNorm) return 0;
-            if (titleNorm === queryNorm) return 100;
-            if (titleNorm.startsWith(queryNorm)) return 80;
-            if (titleNorm.includes(queryNorm)) return 60;
-            if (catNorm.includes(queryNorm)) return 30;
+        function getSmartWordSimilarity(qw, qwPhonetic, titleWords, titlePhoneticWords) {
+            let best = 0;
+            const qLen = qw.length;
+            const maxEdit = qLen <= 3 ? 1 : (qLen <= 6 ? 2 : 3);
 
-            const qWords = queryNorm.split(/\s+/).filter(Boolean);
-            const tWords = titleNorm.split(/\s+/).filter(Boolean);
-            let totalScore = 0;
-            for (const qw of qWords) {
-                let bestWordScore = 0;
-                if (titleNorm.includes(qw)) bestWordScore = 20;
-                else if (catNorm.includes(qw)) bestWordScore = 10;
-                else {
-                    for (const tw of tWords) {
-                        const dist = levenshtein(qw, tw);
-                        const maxLen = Math.max(qw.length, tw.length);
-                        if (maxLen > 0) {
-                            const similarity = 1 - (dist / maxLen);
-                            if (similarity > 0.5) bestWordScore = Math.max(bestWordScore, similarity * 15);
+            for (let i = 0; i < titleWords.length; i++) {
+                const tw = titleWords[i];
+                if (!tw) continue;
+                if (tw === qw) return 1.0;
+                if (qLen >= 2 && tw.startsWith(qw)) {
+                    best = Math.max(best, 0.88);
+                    continue;
+                }
+                if (qLen >= 3 && tw.includes(qw)) {
+                    best = Math.max(best, 0.78);
+                    continue;
+                }
+
+                const tp = titlePhoneticWords[i] || '';
+                if (qwPhonetic && tp) {
+                    if (tp === qwPhonetic) {
+                        best = Math.max(best, 0.94);
+                        continue;
+                    }
+                    if (qwPhonetic.length >= 3 && tp.startsWith(qwPhonetic)) {
+                        best = Math.max(best, 0.82);
+                    }
+                    if (Math.abs(qwPhonetic.length - tp.length) <= maxEdit) {
+                        const pDist = levenshtein(qwPhonetic, tp);
+                        const pMax = Math.max(qwPhonetic.length, tp.length);
+                        const pSim = pMax > 0 ? (1 - pDist / pMax) : 0;
+                        if (pDist <= maxEdit && pSim >= 0.6) {
+                            best = Math.max(best, pSim * 0.9);
                         }
                     }
                 }
-                totalScore += bestWordScore;
+
+                if (Math.abs(qLen - tw.length) <= maxEdit) {
+                    const dist = levenshtein(qw, tw);
+                    const maxLen = Math.max(qLen, tw.length);
+                    const sim = maxLen > 0 ? (1 - dist / maxLen) : 0;
+                    if (dist <= maxEdit && sim >= 0.58) {
+                        best = Math.max(best, sim * 0.92);
+                    }
+                }
             }
-            return totalScore;
+            return best;
+        }
+
+        function calculateSearchScore(searchTerm, movie) {
+            const meta = getMovieSearchMeta(movie);
+            if (!meta || !meta.titleClean) return { score: 0, isExact: false, isFuzzyMatch: false };
+
+            const queryNormRaw = normalizeString(searchTerm);
+            const queryClean = cleanSearchText(searchTerm);
+            const queryCompact = queryClean.replace(/\s+/g, '');
+            if (!queryClean) return { score: 0, isExact: false, isFuzzyMatch: false };
+
+            // 1. Correspondência exata (com ou sem pontuação / [Legendado])
+            if (meta.rawNorm === queryNormRaw || meta.titleNoTag === queryNormRaw || meta.titleClean === queryClean || (queryCompact.length >= 3 && meta.titleCompact === queryCompact)) {
+                return { score: 1200 - (meta.isLeg ? 15 : 0), isExact: true, isFuzzyMatch: false };
+            }
+            // 2. Começa com o termo exato
+            if (meta.titleClean.startsWith(queryClean + ' ') || meta.titleClean.startsWith(queryClean) || (queryCompact.length >= 3 && meta.titleCompact.startsWith(queryCompact))) {
+                return { score: 920 - (meta.isLeg ? 15 : 0), isExact: true, isFuzzyMatch: false };
+            }
+            // 3. Contém a frase exata
+            if (meta.titleClean.includes(queryClean) || (queryCompact.length >= 4 && meta.titleCompact.includes(queryCompact))) {
+                return { score: 740 - (meta.isLeg ? 15 : 0), isExact: false, isFuzzyMatch: false };
+            }
+
+            // 4. Correspondência inteligente por palavras + fonética + tolerância a erros (ex: shek -> shrek)
+            const qAllWords = queryClean.split(' ').filter(Boolean);
+            const qContent = qAllWords.filter(w => !SEARCH_STOP_WORDS.has(w));
+            const qWords = qContent.length > 0 ? qContent : qAllWords;
+
+            let matchedCount = 0;
+            let exactWordCount = 0;
+            let fuzzyOnlyCount = 0;
+            let wordScoreSum = 0;
+
+            for (let i = 0; i < qWords.length; i++) {
+                const qw = qWords[i];
+                const qwPhonetic = phoneticNormalize(qw);
+                const sim = getSmartWordSimilarity(qw, qwPhonetic, meta.words, meta.phoneticWords);
+                if (sim >= 0.58) {
+                    matchedCount++;
+                    if (sim >= 0.99) exactWordCount++;
+                    else if (sim < 0.85) fuzzyOnlyCount++;
+                    wordScoreSum += sim * 100;
+                } else if (meta.catClean && qw.length >= 3 && meta.catClean.includes(qw)) {
+                    matchedCount += 0.5;
+                    wordScoreSum += 22;
+                }
+            }
+
+            const ratio = qWords.length > 0 ? (matchedCount / qWords.length) : 0;
+            if (matchedCount >= qWords.length) {
+                const avgSim = wordScoreSum / qWords.length;
+                const bonus = exactWordCount === qWords.length ? 300 : 140;
+                return {
+                    score: Math.round(avgSim * 3.2 + bonus - (meta.isLeg ? 15 : 0)),
+                    isExact: false,
+                    isFuzzyMatch: fuzzyOnlyCount > 0 && exactWordCount < qWords.length
+                };
+            }
+
+            if (qWords.length >= 2 && ratio >= 0.5 && wordScoreSum >= 70) {
+                return {
+                    score: Math.round(wordScoreSum * 1.4 - (meta.isLeg ? 10 : 0)),
+                    isExact: false,
+                    isFuzzyMatch: true
+                };
+            }
+
+            // 5. Correspondência por categoria
+            if (meta.catClean && queryClean.length >= 3) {
+                if (meta.catClean === queryClean) return { score: 220, isExact: false, isFuzzyMatch: false };
+                if (meta.catClean.includes(queryClean)) return { score: 150, isExact: false, isFuzzyMatch: false };
+            }
+
+            return { score: 0, isExact: false, isFuzzyMatch: false };
         }
 
         function performSearch(searchTerm) {
-            const originalTerm = searchTerm.trim();
+            const originalTerm = String(searchTerm || '').trim();
             const term = originalTerm.toLowerCase();
             if (!term) return;
 
             document.getElementById('clearSearchBtn').style.display = 'inline-flex';
 
-            let correctedTerm = term;
-            let correctionApplied = false;
-            for (const key in smartCorrections) {
-                if (term.includes(key)) {
-                    correctedTerm = term.replace(new RegExp(key, 'gi'), smartCorrections[key]);
-                    correctionApplied = true;
-                    break;
+            if (!_catalogReady && allMovies.length === 0) {
+                _pendingSearchTerm = originalTerm;
+                return;
+            }
+
+            const originalClean = cleanSearchText(originalTerm);
+            const candidateQueries = new Map();
+            const addQueryCandidate = (q, weight, isCorrection = false) => {
+                const clean = cleanSearchText(q);
+                if (!clean) return;
+                const prev = candidateQueries.get(clean);
+                if (!prev || weight > prev.weight) {
+                    candidateQueries.set(clean, { q: clean, weight, isCorrection });
+                }
+            };
+
+            // Sempre manter a busca original com maior peso para nunca quebrar títulos exatos
+            addQueryCandidate(originalTerm, 1.0, false);
+
+            // Adicionar correções inteligentes apenas como alternativas paralelas
+            const termCleanWords = originalClean.split(' ').filter(Boolean);
+            let correctedTermDisplay = '';
+            for (const [key, replacement] of Object.entries(smartCorrections)) {
+                const keyClean = cleanSearchText(key);
+                if (!keyClean) continue;
+                if (originalClean === keyClean) {
+                    addQueryCandidate(replacement, 0.96, true);
+                    correctedTermDisplay = replacement;
+                } else if (keyClean.includes(' ') ? originalClean.includes(keyClean) : termCleanWords.includes(keyClean)) {
+                    const replaced = originalClean.replace(new RegExp(`\\b${keyClean}\\b`, 'g'), replacement);
+                    addQueryCandidate(replaced, 0.92, true);
+                    if (!correctedTermDisplay) correctedTermDisplay = replaced;
                 }
             }
 
-            const expandedQueries = getQueryAliases(correctedTerm);
-            const scoredMovies = allMovies.map(m => {
-                const normalizedTitle = normalizeString(m.nome || '');
-                const normalizedCategory = normalizeString(m.categoria || '');
-                let maxScore = 0;
-                for (const eq of expandedQueries) {
-                    const eqWords = eq.split(/\s+/).filter(Boolean);
-                    const hasAllWords = eqWords.every(word => normalizedTitle.includes(word) || normalizedCategory.includes(word));
-                    const score = calculateSearchScore(eq, m);
-                    maxScore = Math.max(maxScore, hasAllWords ? score + 200 : score);
+            // Adicionar traduções/aliases (sem sobrescrever a busca original)
+            const baseAliases = getQueryAliases(originalTerm);
+            baseAliases.forEach((alias, idx) => {
+                if (alias !== originalClean) {
+                    addQueryCandidate(alias, idx === 0 ? 1.0 : 0.85, false);
                 }
-                return { movie: m, score: maxScore };
+            });
+            if (correctedTermDisplay) {
+                getQueryAliases(correctedTermDisplay).forEach(alias => addQueryCandidate(alias, 0.82, true));
+            }
+
+            const queriesList = Array.from(candidateQueries.values());
+            const matches = [];
+
+            for (let i = 0; i < allMovies.length; i++) {
+                const m = allMovies[i];
+                let bestScore = 0;
+                let bestUsedCorrection = false;
+                let bestIsFuzzy = false;
+
+                for (let j = 0; j < queriesList.length; j++) {
+                    const qEntry = queriesList[j];
+                    const res = calculateSearchScore(qEntry.q, m);
+                    if (res.score <= 0) continue;
+                    const weighted = Math.round(res.score * qEntry.weight);
+                    if (weighted > bestScore) {
+                        bestScore = weighted;
+                        bestUsedCorrection = qEntry.isCorrection;
+                        bestIsFuzzy = res.isFuzzyMatch;
+                    }
+                }
+
+                if (bestScore >= 55) {
+                    matches.push({
+                        movie: m,
+                        score: bestScore,
+                        usedCorrection: bestUsedCorrection,
+                        isFuzzy: bestIsFuzzy,
+                        nameLen: String(m.nome || '').length
+                    });
+                }
+            }
+
+            matches.sort((a, b) => {
+                if (b.score !== a.score) return b.score - a.score;
+                return a.nameLen - b.nameLen;
             });
 
-            const matches = scoredMovies.filter(item => item.score > 12).sort((a, b) => b.score - a.score);
             const filtered = matches.map(item => item.movie);
-            const isFuzzy = filtered.length > 0 && matches[0].score < 40;
+            const topMatch = matches[0];
+            const isFuzzy = Boolean(topMatch && (topMatch.isFuzzy || topMatch.usedCorrection) && topMatch.score < 900);
 
             const resultsSection = document.getElementById('resultsSection');
             const recommendedSection = document.getElementById('recommendedSection');
@@ -3667,6 +3145,7 @@
             categoriesSection.style.display = 'none';
 
             if (filtered.length === 0) {
+                _searchRenderSeq++;
                 resultsSection.style.display = 'block';
                 resultsHeader.style.display = 'none';
                 emptyState.style.display = 'block';
@@ -3681,17 +3160,16 @@
             if (isFuzzy) {
                 resultsTitle.textContent = `Você quis dizer "${filtered[0].nome}"?`;
                 resultsSubtitle.textContent = `${filtered.length} sugestão(ões) encontrada(s) para "${originalTerm}"`;
-            } else if (correctionApplied && correctedTerm !== term) {
-                resultsTitle.textContent = `Resultados para "${correctedTerm}"`;
-                resultsSubtitle.textContent = `${filtered.length} resultado${filtered.length > 1 ? 's' : ''} encontrado${filtered.length > 1 ? 's' : ''}`;
             } else {
                 resultsTitle.textContent = `Resultados para "${originalTerm}"`;
                 resultsSubtitle.textContent = `${filtered.length} resultado${filtered.length > 1 ? 's' : ''} encontrado${filtered.length > 1 ? 's' : ''}`;
             }
 
+            const renderSeq = ++_searchRenderSeq;
             resultsGrid.innerHTML = '';
             let index = 0;
             const renderBatch = () => {
+                if (renderSeq !== _searchRenderSeq) return;
                 const end = Math.min(index + 24, filtered.length);
                 const fragment = document.createDocumentFragment();
                 for (let i = index; i < end; i++) {
@@ -3786,7 +3264,7 @@
         }
 
         async function fetchTitlePreviewData(item) {
-            const rawId = item.tmdbId || (item.id ? String(item.id).split('_')[0] : null);
+            const rawId = item.tmdbId || (window.PKCatalog ? window.PKCatalog.getTmdbId(item) : '') || (item.id ? String(item.id).split('_')[0] : null);
             const isTv = Boolean(item.isSerie || (item.id && String(item.id).includes('_S')));
             const cacheKey = `${isTv ? 'tv' : 'movie'}_${rawId || item.nome}`;
             if (_tmdbPreviewCache.has(cacheKey)) return _tmdbPreviewCache.get(cacheKey);
@@ -3943,7 +3421,15 @@
             const isLk = getLikedArray().includes(data.actionKey);
             if (listBtn) { listBtn.classList.toggle('active', inWl); listBtn.innerHTML = inWl ? '<i class="fas fa-check"></i>' : '<i class="fas fa-plus"></i>'; listBtn.onclick = (e) => { e.stopPropagation(); toggleTitleWatchlist(data.actionKey, listBtn); }; }
             if (likeBtn) { likeBtn.classList.toggle('active', isLk); likeBtn.innerHTML = isLk ? '<i class="fas fa-thumbs-up"></i>' : '<i class="far fa-thumbs-up"></i>'; likeBtn.onclick = (e) => { e.stopPropagation(); toggleTitleLike(data.actionKey, likeBtn); }; }
-            if (playBtn) playBtn.onclick = (e) => { e.stopPropagation(); window.location.href = `player.html?id=${encodeURIComponent(data.id)}`; };
+            if (playBtn) playBtn.onclick = (e) => {
+                e.stopPropagation();
+                const catItem = window.PKCatalog
+                    ? (window.PKCatalog.findItemInCatalog(allMovies, data.id) || { id: data.id, isSerie: data.isTv })
+                    : { id: data.id, isSerie: data.isTv };
+                window.location.href = window.PKCatalog
+                    ? window.PKCatalog.buildPlayerUrl(catItem)
+                    : `player.html?id=${encodeURIComponent(data.id)}`;
+            };
             if (moreBtn) moreBtn.onclick = (e) => { e.stopPropagation(); openDetails(data.id); };
             if (mediaArea) mediaArea.onclick = () => openDetails(data.id);
 
