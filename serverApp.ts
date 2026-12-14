@@ -2501,21 +2501,31 @@ ${ldJson}
     );
   };
 
+  const isRlsAdminPermError = (err: any) => {
+    const code = String(err?.code || "");
+    const msg = String(err?.message || "").toLowerCase();
+    return code === "42501" && msg.includes("is_app_admin");
+  };
+
   const isNotifTypeConstraintError = (err: any) => {
     const code = String(err?.code || "");
     const msg = String(err?.message || "").toLowerCase();
     return code === "23514" && msg.includes("type");
   };
 
-  const fetchSiteNotificationsDb = async (db: any, includeCreatedBy = false) => {
+  const fetchSiteNotificationsDb = async (db: any, includeCreatedBy = false, anonOnly = false) => {
     const fullCols = includeCreatedBy
       ? "id, type, title, message, link, cover, target_uid, created_at, created_by"
       : "id, type, title, message, link, cover, target_uid, created_at";
-    let res = await db
+    let query = db
       .from("site_notifications")
       .select(fullCols)
       .order("created_at", { ascending: false })
       .limit(40);
+    if (anonOnly) {
+      query = query.is("target_uid", null);
+    }
+    let res = await query;
     if (res.error && isMissingTargetUidColError(res.error)) {
       const legacyCols = includeCreatedBy
         ? "id, type, title, message, link, cover, created_at, created_by"
@@ -2553,6 +2563,7 @@ ${ldJson}
   app.get("/api/notifications", async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");
     let viewerUid: string | null = null;
+    let authedClient: any = null;
     try {
       const authHeader = String(req.headers.authorization || "");
       const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
@@ -2565,6 +2576,7 @@ ${ldJson}
         const { user } = await verifySupabaseAccessTokenCached(callerClient, token);
         if (user?.id && UUID_RE.test(user.id)) {
           viewerUid = user.id;
+          authedClient = callerClient;
         }
       }
     } catch {}
@@ -2572,18 +2584,20 @@ ${ldJson}
     try {
       const { supabaseUrl, anonKey } = getSupabasePublicConfig();
       const svcClient = getServiceRoleClient();
+      const isAnonQuery = !svcClient && !authedClient;
       const db =
         svcClient ||
+        authedClient ||
         createClient(supabaseUrl, anonKey, {
           auth: { persistSession: false, autoRefreshToken: false }
         });
-      const { data, error } = await fetchSiteNotificationsDb(db, false);
+      const { data, error } = await fetchSiteNotificationsDb(db, false, isAnonQuery);
       if (!error && Array.isArray(data)) {
         const merged = mergeWithLocalTargeted(data);
         writeLocalNotifications(merged);
         return res.json({ notifications: filterPublicNotificationsForViewer(merged, viewerUid) });
       }
-      if (error && !isMissingNotifTableError(error)) {
+      if (error && !isMissingNotifTableError(error) && !isRlsAdminPermError(error)) {
         console.warn("[Public Notifications Query Warning]:", error.message || error);
       }
     } catch (err: any) {

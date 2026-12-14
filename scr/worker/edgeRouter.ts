@@ -101,6 +101,7 @@ interface PartyRoomInviteRecord {
 
 let memoryNotifications: SiteNotification[] = [];
 let memoryNotificationsFetchedAt = 0;
+let memoryNotificationsScope = "";
 const NOTIFICATIONS_CACHE_TTL_MS = 60_000;
 let memoryPartyInvites: PartyRoomInviteRecord[] = [];
 let singletonMuviService: MuviEdgeService | null = null;
@@ -587,15 +588,19 @@ function isNotifTypeConstraintError(err: any): boolean {
   return code === "23514" && msg.includes("type");
 }
 
-async function fetchSiteNotificationsDbEdge(db: any, includeCreatedBy = false) {
+async function fetchSiteNotificationsDbEdge(db: any, includeCreatedBy = false, anonOnly = false) {
   const fullCols = includeCreatedBy
     ? "id, type, title, message, link, cover, target_uid, created_at, created_by"
     : "id, type, title, message, link, cover, target_uid, created_at";
-  let res = await db
+  let query = db
     .from("site_notifications")
     .select(fullCols)
     .order("created_at", { ascending: false })
     .limit(40);
+  if (anonOnly) {
+    query = query.is("target_uid", null);
+  }
+  let res = await query;
   if (res.error && isMissingTargetUidColError(res.error)) {
     const legacyCols = includeCreatedBy
       ? "id, type, title, message, link, cover, created_at, created_by"
@@ -2073,6 +2078,7 @@ async function handleApiOrSpecialRoute(
   // ==================== SITE NOTIFICATIONS ====================
   if (pathname === "/api/notifications" && method === "GET") {
     let viewerUid: string | null = null;
+    let authedClient: any = null;
     try {
       const authHeader = String(sanitizedReq.headers.get("authorization") || "");
       const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
@@ -2085,11 +2091,19 @@ async function handleApiOrSpecialRoute(
         const { user } = await verifySupabaseAccessTokenCached(callerClient, token);
         if (user?.id && UUID_RE.test(user.id)) {
           viewerUid = user.id;
+          authedClient = callerClient;
         }
       }
     } catch {}
 
-    if (memoryNotificationsFetchedAt > 0 && Date.now() - memoryNotificationsFetchedAt < NOTIFICATIONS_CACHE_TTL_MS) {
+    const svcClient = getServiceRoleClient(env);
+    const reqScope = svcClient ? "svc" : (viewerUid || "anon");
+    const canUseCache =
+      memoryNotificationsFetchedAt > 0 &&
+      Date.now() - memoryNotificationsFetchedAt < NOTIFICATIONS_CACHE_TTL_MS &&
+      (memoryNotificationsScope === "svc" || memoryNotificationsScope === reqScope || (!viewerUid && memoryNotificationsScope === "anon"));
+
+    if (canUseCache) {
       return jsonResponse(
         200,
         { notifications: filterPublicNotificationsForViewerEdge(memoryNotifications, viewerUid) },
@@ -2098,15 +2112,17 @@ async function handleApiOrSpecialRoute(
     }
     try {
       const { supabaseUrl, anonKey } = getSupabasePublicConfig(env);
-      const svcClient = getServiceRoleClient(env);
+      const isAnonQuery = !svcClient && !authedClient;
       const db =
         svcClient ||
+        authedClient ||
         createClient(supabaseUrl, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { data, error } = await fetchSiteNotificationsDbEdge(db, false);
+      const { data, error } = await fetchSiteNotificationsDbEdge(db, false, isAnonQuery);
       if (!error && Array.isArray(data)) {
         const cleaned = mergeWithLocalTargetedEdge(data);
         memoryNotifications = cleaned;
         memoryNotificationsFetchedAt = Date.now();
+        memoryNotificationsScope = reqScope;
         return jsonResponse(
           200,
           { notifications: filterPublicNotificationsForViewerEdge(cleaned, viewerUid) },

@@ -151,6 +151,9 @@ let initialChatLoaded = false;
 let supportMessageAnchorId = null;
 let lastRenderedChatHash = '';
 let activeReplyTo = null;
+let pendingOutgoingMessages = [];
+let lastServerMessages = [];
+let lastServerPollVotes = {};
 
 let catalogMoviesToRender = [];
 let catalogRenderedCount = 0;
@@ -2320,6 +2323,9 @@ export function resetPlayerAndChatState() {
   initialChatLoaded = false;
   supportMessageAnchorId = null;
   lastRenderedChatHash = '';
+  pendingOutgoingMessages = [];
+  lastServerMessages = [];
+  lastServerPollVotes = {};
   latestTvMessages = [];
   latestTvPollVotesByMsg = {};
   window._lastRoomState = null;
@@ -2373,7 +2379,7 @@ export function clearReply() {
 }
 
 export async function sendChatMessageText(text, forcedType = null) {
-  const { roomUuid, user } = getCtx();
+  const { roomUuid, user, profile, isAdmin } = getCtx();
   if (!roomUuid || !user) return;
   const trimmed = String(text || '').trim();
   if (!trimmed) return;
@@ -2391,10 +2397,42 @@ export async function sendChatMessageText(text, forcedType = null) {
     contentToSend = normalized;
   }
 
-  const replyToId = activeReplyTo?.id || null;
+  const replySnapshotCopy = activeReplyTo ? { ...activeReplyTo } : null;
+  const rawReplyId = activeReplyTo?.id || null;
+  const replyToId = rawReplyId && !String(rawReplyId).startsWith('temp_') ? rawReplyId : null;
   clearReply();
 
-  const { error } = await supabase.rpc('send_room_message', {
+  const tempId = `temp_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
+  const senderName =
+    profile?.display_name ||
+    profile?.displayName ||
+    user.user_metadata?.display_name ||
+    user.email?.split('@')[0] ||
+    'Usuário';
+  const optimisticMsg = {
+    id: tempId,
+    room_id: roomUuid,
+    sender_id: user.id,
+    sender_name: senderName,
+    sender_avatar: profile?.photo_url || profile?.photoURL || '',
+    sender_border: profile?.border_url || profile?.borderURL || '',
+    sender_vip: Boolean(profile?.vip),
+    is_admin: Boolean(isAdmin),
+    msg_type: msgType,
+    content: contentToSend,
+    reply_to_id: replyToId,
+    reply_snapshot: replySnapshotCopy
+      ? { id: replyToId || replySnapshotCopy.id, senderName: replySnapshotCopy.senderName, text: replySnapshotCopy.text }
+      : null,
+    poll_data: null,
+    created_at: new Date().toISOString(),
+    _isSending: true
+  };
+
+  pendingOutgoingMessages.push(optimisticMsg);
+  handleChatUpdate(lastServerMessages, lastServerPollVotes);
+
+  const { data: savedMsg, error } = await supabase.rpc('send_room_message', {
     p_room_id: roomUuid,
     p_msg_type: msgType,
     p_content: contentToSend,
@@ -2402,9 +2440,26 @@ export async function sendChatMessageText(text, forcedType = null) {
     p_poll_data: null
   });
 
+  pendingOutgoingMessages = pendingOutgoingMessages.filter((m) => m.id !== tempId);
+
   if (error) {
     console.error('Erro ao enviar mensagem:', error);
+    handleChatUpdate(lastServerMessages, lastServerPollVotes);
     showToast(error.message || 'Erro ao enviar mensagem.');
+    return;
+  }
+
+  if (savedMsg && savedMsg.id) {
+    if (typeof callbacks.onMessageSent === 'function') {
+      callbacks.onMessageSent(savedMsg);
+    } else {
+      if (!lastServerMessages.some((m) => m.id === savedMsg.id)) {
+        lastServerMessages = [...lastServerMessages, savedMsg];
+      }
+      handleChatUpdate(lastServerMessages, lastServerPollVotes);
+    }
+  } else {
+    handleChatUpdate(lastServerMessages, lastServerPollVotes);
   }
 }
 
@@ -2478,8 +2533,10 @@ function normalizePollVotesMap(rawVotes) {
 }
 
 export function handleChatUpdate(rawMessages = [], pollVotesByMessage = {}) {
-  latestTvMessages = Array.isArray(rawMessages) ? rawMessages : [];
-  latestTvPollVotesByMsg = pollVotesByMessage && typeof pollVotesByMessage === 'object' ? pollVotesByMessage : {};
+  lastServerMessages = Array.isArray(rawMessages) ? rawMessages : [];
+  lastServerPollVotes = pollVotesByMessage && typeof pollVotesByMessage === 'object' ? pollVotesByMessage : {};
+  latestTvMessages = lastServerMessages;
+  latestTvPollVotesByMsg = lastServerPollVotes;
   scheduleTvSync();
 
   const chatMessages = document.getElementById('chatMessages');
@@ -2492,7 +2549,11 @@ export function handleChatUpdate(rawMessages = [], pollVotesByMessage = {}) {
     localStorage.setItem(privacyKey, 'true');
   }
 
-  const normalized = rawMessages.map((m) => ({
+  const mergedRaw = pendingOutgoingMessages.length > 0
+    ? [...rawMessages, ...pendingOutgoingMessages]
+    : rawMessages;
+
+  const normalized = mergedRaw.map((m) => ({
     ...m,
     type: m.msg_type || m.type || 'text',
     text: m.content ?? m.text ?? '',
@@ -2503,6 +2564,7 @@ export function handleChatUpdate(rawMessages = [], pollVotesByMessage = {}) {
     senderVip: Boolean(m.sender_vip ?? m.senderVip),
     isAdmin: Boolean(m.is_admin ?? m.isAdmin),
     isSystem: (m.msg_type || m.type) === 'system' || Boolean(m.isSystem),
+    isSending: Boolean(m._isSending),
     replyTo: m.reply_snapshot || m.replyTo || null,
     poll: m.poll_data
       ? {
@@ -2543,13 +2605,13 @@ export function handleChatUpdate(rawMessages = [], pollVotesByMessage = {}) {
 
   if (!initialChatLoaded) {
     normalized.forEach((m) => {
-      if (m?.id) sessionMessageIds.add(m.id);
+      if (m?.id && !m.isSending) sessionMessageIds.add(m.id);
     });
     initialChatLoaded = true;
   } else {
     let addedNew = false;
     normalized.forEach((m) => {
-      if (m?.id && !sessionMessageIds.has(m.id)) {
+      if (m?.id && !m.isSending && !sessionMessageIds.has(m.id)) {
         sessionMessageIds.add(m.id);
         sessionNewMessageCount++;
         addedNew = true;
@@ -2575,10 +2637,17 @@ export function handleChatUpdate(rawMessages = [], pollVotesByMessage = {}) {
     else finalMessages.push(supportMsg);
   }
 
+  const pendingSignature = finalMessages
+    .filter((m) => m.isSending)
+    .map((m) => m.id)
+    .join('+');
+
   const currentHash =
     finalMessages.length +
     '_' +
     (finalMessages.length > 0 ? finalMessages[finalMessages.length - 1].id || '' : '') +
+    '_' +
+    pendingSignature +
     '_' +
     finalMessages
       .map((m) => {
@@ -2806,16 +2875,21 @@ export function handleChatUpdate(rawMessages = [], pollVotesByMessage = {}) {
           </div>`;
       }
 
+      const sendingStatusHtml = msg.isSending
+        ? '<span class="text-[9px] text-gray-400/85 italic mt-0.5 px-1 select-none leading-none">enviando</span>'
+        : '';
+
       if (isMe) {
         div.className = 'flex items-start justify-end gap-2 my-1.5 max-w-[92%] ml-auto group';
         div.innerHTML = `
           <div class="flex items-center gap-1.5 min-w-0">
-            <button type="button" class="chat-reply-btn opacity-70 md:opacity-0 group-hover:opacity-100 transition duration-200 text-gray-400 hover:text-sky-400 w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer flex-shrink-0" data-id="${escapeHtml(msg.id)}" data-name="${escapeHtml(senderName)}" data-text="${escapeHtml(rawText)}" title="Responder">
+            ${msg.isSending ? '' : `<button type="button" class="chat-reply-btn opacity-70 md:opacity-0 group-hover:opacity-100 transition duration-200 text-gray-400 hover:text-sky-400 w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer flex-shrink-0" data-id="${escapeHtml(msg.id)}" data-name="${escapeHtml(senderName)}" data-text="${escapeHtml(rawText)}" title="Responder">
               <i class="fas fa-reply text-xs"></i>
-            </button>
+            </button>`}
             <div class="flex flex-col items-end min-w-0">
               ${nameLabelHtml}
               ${contentHtml}
+              ${sendingStatusHtml}
             </div>
           </div>
           ${avatarHtml}`;
