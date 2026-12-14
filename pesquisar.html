@@ -7,7 +7,6 @@
     <title>Pesquisar - PK FILMES</title>
 
     <noscript>
-        <meta http-equiv="refresh" content="0;url=login.html">
         <style>
             body > *:not(#pkAuthGateOverlay) { display: none !important; visibility: hidden !important; }
         </style>
@@ -1972,8 +1971,11 @@
         /* ==================== SMART SEARCH LOGIC ==================== */
         const smartCorrections = {
             'shek': 'shrek',
+            'xrek': 'shrek',
+            'srhek': 'shrek',
             'homem aranha': 'spider-man',
             'vingadore': 'avengers',
+            'vingadores': 'avengers',
             'batman': 'the batman',
             'harry': 'harry potter',
             'senhor dos aneis': 'lord of the rings',
@@ -2012,6 +2014,7 @@
             "enrolados": ["tangled"],
             "inside out": ["divertida mente", "divertidamente"],
             "divertida mente": ["inside out", "divertidamente"],
+            "divertidamente": ["divertida mente", "inside out"],
             "finding nemo": ["procurando nemo"],
             "procurando nemo": ["finding nemo"],
             "the lion king": ["o rei leao", "rei leao"],
@@ -2083,39 +2086,103 @@
             "furiosos": "furious", "furious": "furiosos"
         };
 
+        const SEARCH_STOP_WORDS = new Set(['o', 'a', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'no', 'na', 'um', 'uma', 'the', 'of', 'and', 'in', 'a', 'an']);
+        let _catalogReady = false;
+        let _pendingSearchTerm = '';
+        let _searchRenderSeq = 0;
+        const _searchIndexMap = new WeakMap();
+
         function normalizeString(str) {
             return String(str || '').normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
         }
 
+        function cleanSearchText(str) {
+            return normalizeString(str)
+                .replace(/\[[^\]]*\]/g, ' ')
+                .replace(/[^a-z0-9\s]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        function phoneticNormalize(word) {
+            if (!word) return '';
+            let w = String(word).toLowerCase();
+            w = w
+                .replace(/ph/g, 'f')
+                .replace(/sh|ch|sch/g, 'x')
+                .replace(/th/g, 't')
+                .replace(/qu/g, 'k')
+                .replace(/ck/g, 'k')
+                .replace(/c([ei])/g, 's$1')
+                .replace(/c/g, 'k')
+                .replace(/z/g, 's')
+                .replace(/y/g, 'i')
+                .replace(/w/g, 'v')
+                .replace(/oo/g, 'u')
+                .replace(/ee/g, 'i')
+                .replace(/^h+/, '')
+                .replace(/(.)\1+/g, '$1');
+            return w;
+        }
+
+        function buildMovieSearchMeta(movie) {
+            if (!movie || typeof movie !== 'object') return null;
+            const rawName = String(movie.nome || '');
+            const isLeg = Boolean(movie.is_legendado || /\[legendado\]|\[l\]/i.test(rawName));
+            const titleClean = cleanSearchText(rawName);
+            const titleNoTag = normalizeString(rawName.replace(/\[[^\]]*\]/g, ' '));
+            const titleCompact = titleClean.replace(/\s+/g, '');
+            const words = titleClean ? titleClean.split(' ').filter(Boolean) : [];
+            const contentWords = words.filter(w => !SEARCH_STOP_WORDS.has(w));
+            const phoneticWords = words.map(phoneticNormalize);
+            const catClean = cleanSearchText(movie.categoria || '');
+            const meta = {
+                rawNorm: normalizeString(rawName),
+                titleClean,
+                titleNoTag,
+                titleCompact,
+                words,
+                contentWords: contentWords.length > 0 ? contentWords : words,
+                phoneticWords,
+                catClean,
+                isLeg
+            };
+            _searchIndexMap.set(movie, meta);
+            return meta;
+        }
+
+        function getMovieSearchMeta(movie) {
+            return _searchIndexMap.get(movie) || buildMovieSearchMeta(movie);
+        }
+
         function getQueryAliases(query) {
-            const normalized = normalizeString(query);
-            const aliases = [normalized];
+            const normalized = cleanSearchText(query);
+            const aliases = normalized ? [normalized] : [];
+            const addAlias = (val) => {
+                const clean = cleanSearchText(val);
+                if (clean && !aliases.includes(clean)) aliases.push(clean);
+            };
 
             for (const [key, list] of Object.entries(translationMap)) {
-                const normKey = normalizeString(key);
-                const normList = list.map(normalizeString);
-                if (normalized.includes(normKey)) {
-                    normList.forEach(item => {
-                        const replaced = normalized.replace(normKey, item);
-                        if (!aliases.includes(replaced)) aliases.push(replaced);
-                    });
+                const normKey = cleanSearchText(key);
+                const normList = list.map(cleanSearchText).filter(Boolean);
+                if (normKey && normalized.includes(normKey)) {
+                    normList.forEach(item => addAlias(normalized.replace(normKey, item)));
                 }
                 for (const item of normList) {
-                    if (normalized.includes(item)) {
-                        const replacedKey = normalized.replace(item, normKey);
-                        if (!aliases.includes(replacedKey)) aliases.push(replacedKey);
+                    if (item && normalized.includes(item)) {
+                        addAlias(normalized.replace(item, normKey));
                     }
                 }
             }
 
-            const words = normalized.split(/[\s\-]+/);
+            const words = normalized.split(' ').filter(Boolean);
             if (words.length > 0) {
-                const translatedWords = words.map(w => wordTranslationMap[normalizeString(w)] || w);
+                const translatedWords = words.map(w => wordTranslationMap[w] || w);
                 const translatedPhrase = translatedWords.join(' ');
-                if (!aliases.includes(translatedPhrase)) aliases.push(translatedPhrase);
+                addAlias(translatedPhrase);
                 if (translatedWords.length === 2) {
-                    const reordered = [translatedWords[1], translatedWords[0]].join(' ');
-                    if (!aliases.includes(reordered)) aliases.push(reordered);
+                    addAlias([translatedWords[1], translatedWords[0]].join(' '));
                 }
             }
             return aliases;
@@ -2130,15 +2197,43 @@
                 0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
                 0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C, 0x017E: 0x9E, 0x0178: 0x9F
             };
-            try {
-                const len = result.length;
-                const bytes = new Uint8Array(len);
-                for (let i = 0; i < len; i++) {
-                    const code = result.charCodeAt(i);
-                    bytes[i] = win1252ToByte[code] || (code & 0xFF);
+            let canDecodeAsSingleBytes = true;
+            let hasHighByte = false;
+            for (let i = 0; i < result.length; i++) {
+                const code = result.charCodeAt(i);
+                if (code > 0xFF && win1252ToByte[code] === undefined) {
+                    canDecodeAsSingleBytes = false;
+                    break;
                 }
-                result = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-            } catch (e) {}
+                if (code >= 0xC2) {
+                    hasHighByte = true;
+                }
+            }
+            if (canDecodeAsSingleBytes && hasHighByte && /[\u00C2-\u00F4][\u0080-\u00BF\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178]/.test(result)) {
+                try {
+                    const len = result.length;
+                    const bytes = new Uint8Array(len);
+                    for (let i = 0; i < len; i++) {
+                        const code = result.charCodeAt(i);
+                        bytes[i] = win1252ToByte[code] !== undefined ? win1252ToByte[code] : (code & 0xFF);
+                    }
+                    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+                    if (decoded && decoded !== result) result = decoded;
+                } catch (e) {}
+            }
+            if (/[\u00C2\u00C3\u00E2]/.test(result)) {
+                const replacements = {
+                    '\u00C3\u00A1': '\u00E1', '\u00C3\u00A2': '\u00E2', '\u00C3\u00A3': '\u00E3', '\u00C3\u00A0': '\u00E0',
+                    '\u00C3\u00A9': '\u00E9', '\u00C3\u00AA': '\u00EA', '\u00C3\u00AD': '\u00ED', '\u00C3\u00B3': '\u00F3',
+                    '\u00C3\u00B4': '\u00F4', '\u00C3\u00B5': '\u00F5', '\u00C3\u00BA': '\u00FA', '\u00C3\u00A7': '\u00E7',
+                    '\u00C3\u0081': '\u00C1', '\u00C3\u0082': '\u00C2', '\u00C3\u0083': '\u00C3', '\u00C3\u0089': '\u00C9',
+                    '\u00C3\u008A': '\u00CA', '\u00C3\u008D': '\u00CD', '\u00C3\u0093': '\u00D3', '\u00C3\u0094': '\u00D4',
+                    '\u00C3\u0095': '\u00D5', '\u00C3\u009A': '\u00DA', '\u00C3\u0087': '\u00C7'
+                };
+                for (const [bad, good] of Object.entries(replacements)) {
+                    result = result.split(bad).join(good);
+                }
+            }
             result = result.replace(/\s*-\s*(?:🕷️|🕸️)?\s*PK\s*$/gi, '');
             result = result.replace(/\s*-\s*PK\s*$/gi, '');
             return result.trim();
@@ -2161,6 +2256,25 @@
         async function init() {
             try {
                 localStorage.removeItem('redirectOnBack');
+                setupSearch();
+
+                const urlParams = new URLSearchParams(window.location.search);
+                const initialQ = urlParams.get('q');
+                if (initialQ) {
+                    const input = document.getElementById('searchInput');
+                    if (input) {
+                        input.value = initialQ;
+                        document.getElementById('clearSearchBtn').style.display = 'inline-flex';
+                        _pendingSearchTerm = initialQ;
+                    }
+                }
+
+                // Iniciar busca de tendências em paralelo sem atrasar o catálogo
+                getTrendingMovies().then(list => {
+                    trendingMovies = list;
+                    updateBackgroundImage();
+                }).catch(() => {});
+
                 let apiURL = API_FILMES;
                 const repo = localStorage.getItem('gh_githubRepo');
                 const path = localStorage.getItem('gh_githubPath');
@@ -2171,69 +2285,88 @@
                 const movieMap = new Map();
                 function addMovieItem(m) {
                     if (!m) return;
-                    const key = m.id ? String(m.id) : (m.nome ? m.nome + '_' + (m.player || m.url || '') : null);
+                    const key = m.id ? String(m.id) : (m.nome ? m.nome + '_' + (m.player || m.url || m.muvi_id || '') : null);
                     if (key && !movieMap.has(key)) movieMap.set(key, m);
                 }
 
-                try {
-                    const cached = localStorage.getItem('cached_filmes_db');
-                    if (cached) {
-                        const parsed = JSON.parse(cached);
-                        if (Array.isArray(parsed)) parsed.forEach(addMovieItem);
+                if (window.PKCatalog && typeof window.PKCatalog.fetchCatalog === 'function') {
+                    const catalogList = await window.PKCatalog.fetchCatalog();
+                    if (Array.isArray(catalogList)) {
+                        catalogList.forEach(addMovieItem);
                     }
-                } catch (e) {}
+                }
 
-                const urlsToFetch = [API_FILMES];
-                if (apiURL && apiURL !== API_FILMES) urlsToFetch.push(apiURL);
+                if (movieMap.size < 300) {
+                    const urlsToFetch = window.PKCatalog
+                        ? ['/data/redemuvi-catalog.json']
+                        : [API_FILMES, '/data/redemuvi-catalog.json'];
+                    if (!window.PKCatalog && apiURL && apiURL !== API_FILMES) urlsToFetch.push(apiURL);
 
-                const fetchedLists = await Promise.all(urlsToFetch.map(fetchMoviesFromUrl));
-                fetchedLists.forEach(list => {
-                    if (Array.isArray(list)) list.forEach(addMovieItem);
-                });
+                    const fetchedLists = await Promise.all([...new Set(urlsToFetch)].map(fetchMoviesFromUrl));
+                    fetchedLists.forEach(list => {
+                        if (Array.isArray(list)) list.forEach(addMovieItem);
+                    });
+                }
+
+                if (movieMap.size === 0) {
+                    try {
+                        if (window.PKCatalog && typeof window.PKCatalog.getCachedDb === 'function') {
+                            window.PKCatalog.getCachedDb().forEach(addMovieItem);
+                        }
+                        const cached = localStorage.getItem('cached_filmes_db');
+                        if (cached) {
+                            const parsed = JSON.parse(cached);
+                            if (Array.isArray(parsed)) parsed.forEach(addMovieItem);
+                        }
+                    } catch (e) {}
+                }
 
                 let rawMovies = Array.from(movieMap.values());
-                if (rawMovies.length > 0) {
+                if (rawMovies.length > 0 && window.PKCatalog && typeof window.PKCatalog.saveSlimCache === 'function') {
+                    window.PKCatalog.saveSlimCache(rawMovies);
+                } else if (rawMovies.length > 0) {
                     try { localStorage.setItem('cached_filmes_db', JSON.stringify(rawMovies)); } catch (e) {}
                 }
 
                 rawMovies.forEach(m => {
-                    m.nome = fixMojibake(m.nome);
-                    m.categoria = fixMojibake(m.categoria);
+                    if (m.nome && (/[\u00C2\u00C3]/.test(m.nome) || /-\s*PK\s*$/i.test(m.nome))) {
+                        m.nome = fixMojibake(m.nome);
+                    }
+                    if (m.categoria && /[\u00C2\u00C3]/.test(m.categoria)) {
+                        m.categoria = fixMojibake(m.categoria);
+                    }
                 });
 
                 const seenSeries = new Set();
                 allMovies = rawMovies.map(m => {
                     const movie = { ...m };
-                    if (movie.id && String(movie.id).includes('_S')) {
-                        movie.nome = movie.nome.split(' - ')[0];
+                    if (movie.isSerie || (movie.id && String(movie.id).includes('_S'))) {
+                        movie.nome = String(movie.nome || '').split(' - ')[0].trim();
                         movie.isSerie = true;
                     }
                     return movie;
                 }).filter(m => {
                     if (m.isSerie) {
-                        if (seenSeries.has(m.nome)) return false;
-                        seenSeries.add(m.nome);
+                        const seriesKey = cleanSearchText(m.nome) || m.nome;
+                        if (seenSeries.has(seriesKey)) return false;
+                        seenSeries.add(seriesKey);
                     }
                     return true;
                 });
 
+                allMovies.forEach(buildMovieSearchMeta);
+                _catalogReady = true;
+
                 populateHeaderNotifications();
-                trendingMovies = await getTrendingMovies();
-                updateBackgroundImage();
                 renderTop10();
                 renderRecommended();
-                setupSearch();
                 renderHistory();
 
-                const urlParams = new URLSearchParams(window.location.search);
-                const q = urlParams.get('q');
-                if (q) {
-                    const input = document.getElementById('searchInput');
-                    if (input) {
-                        input.value = q;
-                        document.getElementById('clearSearchBtn').style.display = 'inline-flex';
-                        performSearch(q);
-                    }
+                const input = document.getElementById('searchInput');
+                const activeTerm = (input && input.value.trim()) || _pendingSearchTerm;
+                if (activeTerm) {
+                    _pendingSearchTerm = '';
+                    performSearch(activeTerm);
                 }
             } catch (error) {
                 console.error('Erro de inicialização:', error);
@@ -2469,6 +2602,8 @@
         }
 
         function clearSearch() {
+            _searchRenderSeq++;
+            _pendingSearchTerm = '';
             const input = document.getElementById('searchInput');
             if (input) input.value = '';
             document.getElementById('clearSearchBtn').style.display = 'none';
@@ -2482,7 +2617,8 @@
         function setupSearch() {
             const input = document.getElementById('searchInput');
             const bubble = document.getElementById('historyBubble');
-            if (!input) return;
+            if (!input || input.dataset.pkSearchBound === '1') return;
+            input.dataset.pkSearchBound = '1';
 
             input.addEventListener('focus', () => {
                 if (input.value.trim() === '') renderHistory();
@@ -2495,12 +2631,12 @@
                 clearTimeout(searchTimeout);
                 if (term.length > 0) {
                     document.getElementById('clearSearchBtn').style.display = 'inline-flex';
-                    searchTimeout = setTimeout(() => performSearch(term), 280);
+                    searchTimeout = setTimeout(() => performSearch(term), 200);
                 } else {
                     clearSearch();
                 }
             });
-            input.addEventListener('keypress', (e) => {
+            input.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
                     clearTimeout(searchTimeout);
                     const term = input.value.trim();
@@ -2513,87 +2649,248 @@
         }
 
         function levenshtein(a, b) {
-            if (a.length === 0) return b.length;
-            if (b.length === 0) return a.length;
-            const matrix = [];
-            for (let i = 0; i <= b.length; i++) matrix[i] = [i];
-            for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
-            for (let i = 1; i <= b.length; i++) {
-                for (let j = 1; j <= a.length; j++) {
-                    matrix[i][j] = b.charAt(i - 1) === a.charAt(j - 1)
-                        ? matrix[i - 1][j - 1]
-                        : Math.min(matrix[i - 1][j - 1] + 1, matrix[i][j - 1] + 1, matrix[i - 1][j] + 1);
+            const alen = a.length;
+            const blen = b.length;
+            if (alen === 0) return blen;
+            if (blen === 0) return alen;
+            const matrix = Array.from({ length: alen + 1 }, () => new Array(blen + 1));
+            for (let i = 0; i <= alen; i++) matrix[i][0] = i;
+            for (let j = 0; j <= blen; j++) matrix[0][j] = j;
+            for (let i = 1; i <= alen; i++) {
+                const ai = a.charCodeAt(i - 1);
+                for (let j = 1; j <= blen; j++) {
+                    const cost = ai === b.charCodeAt(j - 1) ? 0 : 1;
+                    let val = Math.min(
+                        matrix[i - 1][j] + 1,
+                        matrix[i][j - 1] + 1,
+                        matrix[i - 1][j - 1] + cost
+                    );
+                    if (i > 1 && j > 1 && ai === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === b.charCodeAt(j - 1)) {
+                        val = Math.min(val, matrix[i - 2][j - 2] + 1);
+                    }
+                    matrix[i][j] = val;
                 }
             }
-            return matrix[b.length][a.length];
+            return matrix[alen][blen];
         }
 
-        function calculateSearchScore(searchTerm, movie) {
-            const queryNorm = normalizeString(searchTerm);
-            const titleNorm = normalizeString(movie.nome || '');
-            const catNorm = normalizeString(movie.categoria || '');
-            if (!queryNorm || !titleNorm) return 0;
-            if (titleNorm === queryNorm) return 100;
-            if (titleNorm.startsWith(queryNorm)) return 80;
-            if (titleNorm.includes(queryNorm)) return 60;
-            if (catNorm.includes(queryNorm)) return 30;
+        function getSmartWordSimilarity(qw, qwPhonetic, titleWords, titlePhoneticWords) {
+            let best = 0;
+            const qLen = qw.length;
+            const maxEdit = qLen <= 3 ? 1 : (qLen <= 6 ? 2 : 3);
 
-            const qWords = queryNorm.split(/\s+/).filter(Boolean);
-            const tWords = titleNorm.split(/\s+/).filter(Boolean);
-            let totalScore = 0;
-            for (const qw of qWords) {
-                let bestWordScore = 0;
-                if (titleNorm.includes(qw)) bestWordScore = 20;
-                else if (catNorm.includes(qw)) bestWordScore = 10;
-                else {
-                    for (const tw of tWords) {
-                        const dist = levenshtein(qw, tw);
-                        const maxLen = Math.max(qw.length, tw.length);
-                        if (maxLen > 0) {
-                            const similarity = 1 - (dist / maxLen);
-                            if (similarity > 0.5) bestWordScore = Math.max(bestWordScore, similarity * 15);
+            for (let i = 0; i < titleWords.length; i++) {
+                const tw = titleWords[i];
+                if (!tw) continue;
+                if (tw === qw) return 1.0;
+                if (qLen >= 2 && tw.startsWith(qw)) {
+                    best = Math.max(best, 0.88);
+                    continue;
+                }
+                if (qLen >= 3 && tw.includes(qw)) {
+                    best = Math.max(best, 0.78);
+                    continue;
+                }
+
+                const tp = titlePhoneticWords[i] || '';
+                if (qwPhonetic && tp) {
+                    if (tp === qwPhonetic) {
+                        best = Math.max(best, 0.94);
+                        continue;
+                    }
+                    if (qwPhonetic.length >= 3 && tp.startsWith(qwPhonetic)) {
+                        best = Math.max(best, 0.82);
+                    }
+                    if (Math.abs(qwPhonetic.length - tp.length) <= maxEdit) {
+                        const pDist = levenshtein(qwPhonetic, tp);
+                        const pMax = Math.max(qwPhonetic.length, tp.length);
+                        const pSim = pMax > 0 ? (1 - pDist / pMax) : 0;
+                        if (pDist <= maxEdit && pSim >= 0.6) {
+                            best = Math.max(best, pSim * 0.9);
                         }
                     }
                 }
-                totalScore += bestWordScore;
+
+                if (Math.abs(qLen - tw.length) <= maxEdit) {
+                    const dist = levenshtein(qw, tw);
+                    const maxLen = Math.max(qLen, tw.length);
+                    const sim = maxLen > 0 ? (1 - dist / maxLen) : 0;
+                    if (dist <= maxEdit && sim >= 0.58) {
+                        best = Math.max(best, sim * 0.92);
+                    }
+                }
             }
-            return totalScore;
+            return best;
+        }
+
+        function calculateSearchScore(searchTerm, movie) {
+            const meta = getMovieSearchMeta(movie);
+            if (!meta || !meta.titleClean) return { score: 0, isExact: false, isFuzzyMatch: false };
+
+            const queryNormRaw = normalizeString(searchTerm);
+            const queryClean = cleanSearchText(searchTerm);
+            const queryCompact = queryClean.replace(/\s+/g, '');
+            if (!queryClean) return { score: 0, isExact: false, isFuzzyMatch: false };
+
+            // 1. Correspondência exata (com ou sem pontuação / [Legendado])
+            if (meta.rawNorm === queryNormRaw || meta.titleNoTag === queryNormRaw || meta.titleClean === queryClean || (queryCompact.length >= 3 && meta.titleCompact === queryCompact)) {
+                return { score: 1200 - (meta.isLeg ? 15 : 0), isExact: true, isFuzzyMatch: false };
+            }
+            // 2. Começa com o termo exato
+            if (meta.titleClean.startsWith(queryClean + ' ') || meta.titleClean.startsWith(queryClean) || (queryCompact.length >= 3 && meta.titleCompact.startsWith(queryCompact))) {
+                return { score: 920 - (meta.isLeg ? 15 : 0), isExact: true, isFuzzyMatch: false };
+            }
+            // 3. Contém a frase exata
+            if (meta.titleClean.includes(queryClean) || (queryCompact.length >= 4 && meta.titleCompact.includes(queryCompact))) {
+                return { score: 740 - (meta.isLeg ? 15 : 0), isExact: false, isFuzzyMatch: false };
+            }
+
+            // 4. Correspondência inteligente por palavras + fonética + tolerância a erros (ex: shek -> shrek)
+            const qAllWords = queryClean.split(' ').filter(Boolean);
+            const qContent = qAllWords.filter(w => !SEARCH_STOP_WORDS.has(w));
+            const qWords = qContent.length > 0 ? qContent : qAllWords;
+
+            let matchedCount = 0;
+            let exactWordCount = 0;
+            let fuzzyOnlyCount = 0;
+            let wordScoreSum = 0;
+
+            for (let i = 0; i < qWords.length; i++) {
+                const qw = qWords[i];
+                const qwPhonetic = phoneticNormalize(qw);
+                const sim = getSmartWordSimilarity(qw, qwPhonetic, meta.words, meta.phoneticWords);
+                if (sim >= 0.58) {
+                    matchedCount++;
+                    if (sim >= 0.99) exactWordCount++;
+                    else if (sim < 0.85) fuzzyOnlyCount++;
+                    wordScoreSum += sim * 100;
+                } else if (meta.catClean && qw.length >= 3 && meta.catClean.includes(qw)) {
+                    matchedCount += 0.5;
+                    wordScoreSum += 22;
+                }
+            }
+
+            const ratio = qWords.length > 0 ? (matchedCount / qWords.length) : 0;
+            if (matchedCount >= qWords.length) {
+                const avgSim = wordScoreSum / qWords.length;
+                const bonus = exactWordCount === qWords.length ? 300 : 140;
+                return {
+                    score: Math.round(avgSim * 3.2 + bonus - (meta.isLeg ? 15 : 0)),
+                    isExact: false,
+                    isFuzzyMatch: fuzzyOnlyCount > 0 && exactWordCount < qWords.length
+                };
+            }
+
+            if (qWords.length >= 2 && ratio >= 0.5 && wordScoreSum >= 70) {
+                return {
+                    score: Math.round(wordScoreSum * 1.4 - (meta.isLeg ? 10 : 0)),
+                    isExact: false,
+                    isFuzzyMatch: true
+                };
+            }
+
+            // 5. Correspondência por categoria
+            if (meta.catClean && queryClean.length >= 3) {
+                if (meta.catClean === queryClean) return { score: 220, isExact: false, isFuzzyMatch: false };
+                if (meta.catClean.includes(queryClean)) return { score: 150, isExact: false, isFuzzyMatch: false };
+            }
+
+            return { score: 0, isExact: false, isFuzzyMatch: false };
         }
 
         function performSearch(searchTerm) {
-            const originalTerm = searchTerm.trim();
+            const originalTerm = String(searchTerm || '').trim();
             const term = originalTerm.toLowerCase();
             if (!term) return;
 
             document.getElementById('clearSearchBtn').style.display = 'inline-flex';
 
-            let correctedTerm = term;
-            let correctionApplied = false;
-            for (const key in smartCorrections) {
-                if (term.includes(key)) {
-                    correctedTerm = term.replace(new RegExp(key, 'gi'), smartCorrections[key]);
-                    correctionApplied = true;
-                    break;
+            if (!_catalogReady && allMovies.length === 0) {
+                _pendingSearchTerm = originalTerm;
+                return;
+            }
+
+            const originalClean = cleanSearchText(originalTerm);
+            const candidateQueries = new Map();
+            const addQueryCandidate = (q, weight, isCorrection = false) => {
+                const clean = cleanSearchText(q);
+                if (!clean) return;
+                const prev = candidateQueries.get(clean);
+                if (!prev || weight > prev.weight) {
+                    candidateQueries.set(clean, { q: clean, weight, isCorrection });
+                }
+            };
+
+            // Sempre manter a busca original com maior peso para nunca quebrar títulos exatos
+            addQueryCandidate(originalTerm, 1.0, false);
+
+            // Adicionar correções inteligentes apenas como alternativas paralelas
+            const termCleanWords = originalClean.split(' ').filter(Boolean);
+            let correctedTermDisplay = '';
+            for (const [key, replacement] of Object.entries(smartCorrections)) {
+                const keyClean = cleanSearchText(key);
+                if (!keyClean) continue;
+                if (originalClean === keyClean) {
+                    addQueryCandidate(replacement, 0.96, true);
+                    correctedTermDisplay = replacement;
+                } else if (keyClean.includes(' ') ? originalClean.includes(keyClean) : termCleanWords.includes(keyClean)) {
+                    const replaced = originalClean.replace(new RegExp(`\\b${keyClean}\\b`, 'g'), replacement);
+                    addQueryCandidate(replaced, 0.92, true);
+                    if (!correctedTermDisplay) correctedTermDisplay = replaced;
                 }
             }
 
-            const expandedQueries = getQueryAliases(correctedTerm);
-            const scoredMovies = allMovies.map(m => {
-                const normalizedTitle = normalizeString(m.nome || '');
-                const normalizedCategory = normalizeString(m.categoria || '');
-                let maxScore = 0;
-                for (const eq of expandedQueries) {
-                    const eqWords = eq.split(/\s+/).filter(Boolean);
-                    const hasAllWords = eqWords.every(word => normalizedTitle.includes(word) || normalizedCategory.includes(word));
-                    const score = calculateSearchScore(eq, m);
-                    maxScore = Math.max(maxScore, hasAllWords ? score + 200 : score);
+            // Adicionar traduções/aliases (sem sobrescrever a busca original)
+            const baseAliases = getQueryAliases(originalTerm);
+            baseAliases.forEach((alias, idx) => {
+                if (alias !== originalClean) {
+                    addQueryCandidate(alias, idx === 0 ? 1.0 : 0.85, false);
                 }
-                return { movie: m, score: maxScore };
+            });
+            if (correctedTermDisplay) {
+                getQueryAliases(correctedTermDisplay).forEach(alias => addQueryCandidate(alias, 0.82, true));
+            }
+
+            const queriesList = Array.from(candidateQueries.values());
+            const matches = [];
+
+            for (let i = 0; i < allMovies.length; i++) {
+                const m = allMovies[i];
+                let bestScore = 0;
+                let bestUsedCorrection = false;
+                let bestIsFuzzy = false;
+
+                for (let j = 0; j < queriesList.length; j++) {
+                    const qEntry = queriesList[j];
+                    const res = calculateSearchScore(qEntry.q, m);
+                    if (res.score <= 0) continue;
+                    const weighted = Math.round(res.score * qEntry.weight);
+                    if (weighted > bestScore) {
+                        bestScore = weighted;
+                        bestUsedCorrection = qEntry.isCorrection;
+                        bestIsFuzzy = res.isFuzzyMatch;
+                    }
+                }
+
+                if (bestScore >= 55) {
+                    matches.push({
+                        movie: m,
+                        score: bestScore,
+                        usedCorrection: bestUsedCorrection,
+                        isFuzzy: bestIsFuzzy,
+                        nameLen: String(m.nome || '').length
+                    });
+                }
+            }
+
+            matches.sort((a, b) => {
+                if (b.score !== a.score) return b.score - a.score;
+                return a.nameLen - b.nameLen;
             });
 
-            const matches = scoredMovies.filter(item => item.score > 12).sort((a, b) => b.score - a.score);
             const filtered = matches.map(item => item.movie);
-            const isFuzzy = filtered.length > 0 && matches[0].score < 40;
+            const topMatch = matches[0];
+            const isFuzzy = Boolean(topMatch && (topMatch.isFuzzy || topMatch.usedCorrection) && topMatch.score < 900);
 
             const resultsSection = document.getElementById('resultsSection');
             const recommendedSection = document.getElementById('recommendedSection');
@@ -2611,6 +2908,7 @@
             categoriesSection.style.display = 'none';
 
             if (filtered.length === 0) {
+                _searchRenderSeq++;
                 resultsSection.style.display = 'block';
                 resultsHeader.style.display = 'none';
                 emptyState.style.display = 'block';
@@ -2625,17 +2923,16 @@
             if (isFuzzy) {
                 resultsTitle.textContent = `Você quis dizer "${filtered[0].nome}"?`;
                 resultsSubtitle.textContent = `${filtered.length} sugestão(ões) encontrada(s) para "${originalTerm}"`;
-            } else if (correctionApplied && correctedTerm !== term) {
-                resultsTitle.textContent = `Resultados para "${correctedTerm}"`;
-                resultsSubtitle.textContent = `${filtered.length} resultado${filtered.length > 1 ? 's' : ''} encontrado${filtered.length > 1 ? 's' : ''}`;
             } else {
                 resultsTitle.textContent = `Resultados para "${originalTerm}"`;
                 resultsSubtitle.textContent = `${filtered.length} resultado${filtered.length > 1 ? 's' : ''} encontrado${filtered.length > 1 ? 's' : ''}`;
             }
 
+            const renderSeq = ++_searchRenderSeq;
             resultsGrid.innerHTML = '';
             let index = 0;
             const renderBatch = () => {
+                if (renderSeq !== _searchRenderSeq) return;
                 const end = Math.min(index + 24, filtered.length);
                 const fragment = document.createDocumentFragment();
                 for (let i = index; i < end; i++) {
