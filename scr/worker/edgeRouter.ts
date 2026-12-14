@@ -29,7 +29,7 @@ import {
 import { runMediaCacheGc, WorkerR2BucketStore } from "../../media/r2RestStore.ts";
 import { buildSignedMediaUrl } from "../../media/sharedMediaCache.ts";
 import { createLiveKitTokenJwt } from "./livekitJwt.ts";
-import { gzipString, MuviEdgeService } from "./muviEdgeService.ts";
+import { MuviEdgeService } from "./muviEdgeService.ts";
 import { EdgeTvCastMemoryStore } from "./tvCastEdge.ts";
 
 export interface AppEdgeEnv extends Partial<WorkerEnv> {
@@ -3094,7 +3094,9 @@ async function handleApiOrSpecialRoute(
           !url.searchParams.get("q"));
 
       if (wantAll) {
-        const jsonStr = JSON.stringify(snapshot.items);
+        if (!snapshot.jsonString) {
+          snapshot.jsonString = JSON.stringify(snapshot.items);
+        }
         const headers = new Headers({
           "Content-Type": "application/json; charset=utf-8",
           "Cache-Control": "private, no-store",
@@ -3103,16 +3105,7 @@ async function handleApiOrSpecialRoute(
         });
         if (cookieHdr) headers.append("Set-Cookie", cookieHdr);
 
-        const acceptEncoding = String(sanitizedReq.headers.get("accept-encoding") || "").toLowerCase();
-        if (acceptEncoding.includes("gzip")) {
-          const gz = await gzipString(jsonStr);
-          headers.set("Content-Encoding", "gzip");
-          return new Response(gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.byteLength) as ArrayBuffer, {
-            status: 200,
-            headers
-          });
-        }
-        return new Response(jsonStr, { status: 200, headers });
+        return new Response(snapshot.jsonString, { status: 200, headers });
       }
 
       const typeFilter = String(url.searchParams.get("type") || "all").trim().toLowerCase();

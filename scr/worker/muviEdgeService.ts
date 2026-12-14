@@ -23,6 +23,7 @@ export interface CatalogEdgeSnapshot {
   byTmdbSeriesId: Map<string, MuviEdgeCatalogItem>;
   expiresAt: number;
   updatedAt: number;
+  jsonString?: string;
 }
 
 interface CachedEntry<T> {
@@ -182,7 +183,8 @@ export class MuviEdgeService {
       throw new Error(`HTTP ${res.status}`);
     }
     const rawText = await res.text();
-    const cleanText = rawText.replace(/^\uFEFF/, "").trim();
+    const cleanText =
+      rawText.length > 0 && rawText.charCodeAt(0) === 0xfeff ? rawText.slice(1).trim() : rawText.trim();
     if (!cleanText) {
       throw new Error("Resposta vazia da API RedeMuvi.");
     }
@@ -275,14 +277,19 @@ export class MuviEdgeService {
     try {
       const res = await this.fetchStaticAsset("/data/redemuvi-catalog.json");
       if (!res || !res.ok) return null;
-      const parsed = (await res.json()) as unknown;
-      const items = Array.isArray(parsed)
+      const rawText = await res.text();
+      const parsed = JSON.parse(rawText) as unknown;
+      const isDirectArray = Array.isArray(parsed);
+      const items = isDirectArray
         ? (parsed as MuviEdgeCatalogItem[])
         : Array.isArray((parsed as any)?.items)
           ? ((parsed as any).items as MuviEdgeCatalogItem[])
           : [];
       if (items.length === 0) return null;
       const state = this.buildStateFromItems(items, Date.now());
+      if (isDirectArray) {
+        state.jsonString = rawText;
+      }
       state.expiresAt = Date.now() - 1;
       return state;
     } catch {
@@ -299,20 +306,15 @@ export class MuviEdgeService {
         const u = encodeURIComponent(username);
         const p = encodeURIComponent(password);
 
-        const [vodCatsRes, seriesCatsRes, vodStreamsRes, seriesListRes, movieTmdbRes, seriesTmdbRes] =
-          await Promise.allSettled([
-            this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_categories`, 12000),
-            this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series_categories`, 12000),
-            this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_streams`, 18000),
-            this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series`, 18000),
-            this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=movies`, 18000),
-            this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=series`, 18000)
-          ]);
+        const [vodCatsRes, seriesCatsRes, movieTmdbRes, seriesTmdbRes] = await Promise.allSettled([
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_categories`, 12000),
+          this.fetchJson(`${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series_categories`, 12000),
+          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=movies`, 18000),
+          this.fetchJson(`${baseUrl}/api/catalog/tmdb-ids?username=${u}&password=${p}&type=series`, 18000)
+        ]);
 
         const vodCats = vodCatsRes.status === "fulfilled" && Array.isArray(vodCatsRes.value) ? vodCatsRes.value : [];
         const seriesCats = seriesCatsRes.status === "fulfilled" && Array.isArray(seriesCatsRes.value) ? seriesCatsRes.value : [];
-        const vodStreams = vodStreamsRes.status === "fulfilled" && Array.isArray(vodStreamsRes.value) ? vodStreamsRes.value : [];
-        const seriesList = seriesListRes.status === "fulfilled" && Array.isArray(seriesListRes.value) ? seriesListRes.value : [];
         const movieTmdbRaw = movieTmdbRes.status === "fulfilled" ? movieTmdbRes.value : null;
         const seriesTmdbRaw = seriesTmdbRes.status === "fulfilled" ? seriesTmdbRes.value : null;
 
@@ -326,26 +328,6 @@ export class MuviEdgeService {
           : Array.isArray(seriesTmdbRaw?.series)
             ? seriesTmdbRaw.series
             : [];
-
-        if (vodStreams.length === 0 && seriesList.length === 0) {
-          const authRejected =
-            (vodStreamsRes.status === "fulfilled" && Number((vodStreamsRes.value as any)?.user_info?.auth) === 0) ||
-            (seriesListRes.status === "fulfilled" && Number((seriesListRes.value as any)?.user_info?.auth) === 0) ||
-            (vodStreamsRes.status === "fulfilled" && Boolean((vodStreamsRes.value as any)?.error)) ||
-            (seriesListRes.status === "fulfilled" && Boolean((seriesListRes.value as any)?.error));
-          if (authRejected) {
-            const upstreamErr =
-              (vodStreamsRes.status === "fulfilled" && (vodStreamsRes.value as any)?.error) ||
-              (seriesListRes.status === "fulfilled" && (seriesListRes.value as any)?.error) ||
-              "Credenciais RedeMuvi inválidas ou conta expirada.";
-            throw new Error(String(upstreamErr));
-          }
-          const reasons: string[] = [];
-          if (vodStreamsRes.status === "rejected") reasons.push(`VOD: ${vodStreamsRes.reason?.message || vodStreamsRes.reason}`);
-          if (seriesListRes.status === "rejected") reasons.push(`Series: ${seriesListRes.reason?.message || seriesListRes.reason}`);
-          const detail = reasons.length > 0 ? ` (${reasons.join("; ")})` : "";
-          throw new Error(`Catálogo RedeMuvi temporariamente indisponível${detail}.`);
-        }
 
         const vodCatMap = new Map<string, string>();
         for (const c of vodCats) {
@@ -384,71 +366,119 @@ export class MuviEdgeService {
 
         const usedIds = new Set<string>();
         const items: MuviEdgeCatalogItem[] = [];
+        let vodStreamCount = 0;
+        let seriesCount = 0;
+        const rejectReasons: string[] = [];
 
-        for (const m of vodStreams) {
-          if (!m || m.stream_id == null) continue;
-          if (Number(m.is_adult) === 1) continue;
-          const catName = vodCatMap.get(String(m.category_id ?? "")) || "Filmes";
-          if (ADULT_CAT_RE.test(catName)) continue;
+        const vodStreamsRes = await this.fetchJson(
+          `${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_vod_streams`,
+          18000
+        ).then(
+          (value) => ({ status: "fulfilled" as const, value }),
+          (reason) => ({ status: "rejected" as const, reason })
+        );
 
-          const muviId = String(m.stream_id).trim();
-          const tmdbMeta = movieTmdbMap.get(muviId);
-          const rawTmdb = tmdbMeta?.tmdb_id || (NUMERIC_RE.test(String(m.tmdb || "")) ? String(m.tmdb) : "");
-
-          let itemId = rawTmdb ? rawTmdb : `mv_${muviId}`;
-          if (usedIds.has(itemId)) {
-            itemId = rawTmdb ? `${rawTmdb}_v${muviId}` : `mv_${muviId}_${usedIds.size}`;
+        if (vodStreamsRes.status === "fulfilled") {
+          if (Number((vodStreamsRes.value as any)?.user_info?.auth) === 0 || (vodStreamsRes.value as any)?.error) {
+            throw new Error(
+              String((vodStreamsRes.value as any)?.error || "Credenciais RedeMuvi inválidas ou conta expirada.")
+            );
           }
-          usedIds.add(itemId);
+          if (Array.isArray(vodStreamsRes.value)) {
+            for (const m of vodStreamsRes.value) {
+              if (!m || m.stream_id == null) continue;
+              if (Number(m.is_adult) === 1) continue;
+              const catName = vodCatMap.get(String(m.category_id ?? "")) || "Filmes";
+              if (ADULT_CAT_RE.test(catName)) continue;
 
-          const nome = cleanTitle(m.name);
-          if (!nome) continue;
+              const muviId = String(m.stream_id).trim();
+              const tmdbMeta = movieTmdbMap.get(muviId);
+              const rawTmdb = tmdbMeta?.tmdb_id || (NUMERIC_RE.test(String(m.tmdb || "")) ? String(m.tmdb) : "");
 
-          items.push({
-            id: itemId,
-            muvi_id: muviId,
-            tmdb_id: rawTmdb,
-            nome,
-            capa: sanitizeHttpUrl(m.stream_icon, ""),
-            categoria: catName,
-            isSerie: false,
-            ext: cleanExt(m.container_extension),
-            is_legendado: tmdbMeta ? tmdbMeta.is_legendado : /\[L\]/i.test(nome),
-            added_at: tmdbMeta?.added_at || parseTimestampNum(m.added),
-            rating: Number(m.rating_5based || m.rating || 0) || 0
-          });
+              let itemId = rawTmdb ? rawTmdb : `mv_${muviId}`;
+              if (usedIds.has(itemId)) {
+                itemId = rawTmdb ? `${rawTmdb}_v${muviId}` : `mv_${muviId}_${usedIds.size}`;
+              }
+              usedIds.add(itemId);
+
+              const nome = cleanTitle(m.name);
+              if (!nome) continue;
+
+              vodStreamCount += 1;
+              items.push({
+                id: itemId,
+                muvi_id: muviId,
+                tmdb_id: rawTmdb,
+                nome,
+                capa: sanitizeHttpUrl(m.stream_icon, ""),
+                categoria: catName,
+                isSerie: false,
+                ext: cleanExt(m.container_extension),
+                is_legendado: tmdbMeta ? tmdbMeta.is_legendado : /\[L\]/i.test(nome),
+                added_at: tmdbMeta?.added_at || parseTimestampNum(m.added),
+                rating: Number(m.rating_5based || m.rating || 0) || 0
+              });
+            }
+          }
+        } else {
+          rejectReasons.push(`VOD: ${vodStreamsRes.reason?.message || vodStreamsRes.reason}`);
         }
 
-        for (const s of seriesList) {
-          if (!s || s.series_id == null) continue;
-          if (Number(s.is_adult) === 1) continue;
-          const catName = seriesCatMap.get(String(s.category_id ?? "")) || "Séries";
-          if (ADULT_CAT_RE.test(catName)) continue;
+        const seriesListRes = await this.fetchJson(
+          `${baseUrl}/player_api.php?username=${u}&password=${p}&action=get_series`,
+          18000
+        ).then(
+          (value) => ({ status: "fulfilled" as const, value }),
+          (reason) => ({ status: "rejected" as const, reason })
+        );
 
-          const muviId = String(s.series_id).trim();
-          const tmdbMeta = seriesTmdbMap.get(muviId);
-          const rawTmdb = tmdbMeta?.tmdb_id || (NUMERIC_RE.test(String(s.tmdb || "")) ? String(s.tmdb) : "");
-
-          let itemId = rawTmdb ? `${rawTmdb}_S` : `sr_${muviId}_S`;
-          if (usedIds.has(itemId)) {
-            itemId = rawTmdb ? `${rawTmdb}_S_${muviId}` : `sr_${muviId}_S_${usedIds.size}`;
+        if (seriesListRes.status === "fulfilled") {
+          if (Number((seriesListRes.value as any)?.user_info?.auth) === 0 || (seriesListRes.value as any)?.error) {
+            throw new Error(
+              String((seriesListRes.value as any)?.error || "Credenciais RedeMuvi inválidas ou conta expirada.")
+            );
           }
-          usedIds.add(itemId);
+          if (Array.isArray(seriesListRes.value)) {
+            for (const s of seriesListRes.value) {
+              if (!s || s.series_id == null) continue;
+              if (Number(s.is_adult) === 1) continue;
+              const catName = seriesCatMap.get(String(s.category_id ?? "")) || "Séries";
+              if (ADULT_CAT_RE.test(catName)) continue;
 
-          const nome = cleanTitle(s.name);
-          if (!nome) continue;
+              const muviId = String(s.series_id).trim();
+              const tmdbMeta = seriesTmdbMap.get(muviId);
+              const rawTmdb = tmdbMeta?.tmdb_id || (NUMERIC_RE.test(String(s.tmdb || "")) ? String(s.tmdb) : "");
 
-          items.push({
-            id: itemId,
-            muvi_id: muviId,
-            tmdb_id: rawTmdb,
-            nome,
-            capa: sanitizeHttpUrl(s.cover, ""),
-            categoria: catName,
-            isSerie: true,
-            added_at: tmdbMeta?.added_at || parseTimestampNum(s.last_modified),
-            rating: Number(s.rating_5based || s.rating || 0) || 0
-          });
+              let itemId = rawTmdb ? `${rawTmdb}_S` : `sr_${muviId}_S`;
+              if (usedIds.has(itemId)) {
+                itemId = rawTmdb ? `${rawTmdb}_S_${muviId}` : `sr_${muviId}_S_${usedIds.size}`;
+              }
+              usedIds.add(itemId);
+
+              const nome = cleanTitle(s.name);
+              if (!nome) continue;
+
+              seriesCount += 1;
+              items.push({
+                id: itemId,
+                muvi_id: muviId,
+                tmdb_id: rawTmdb,
+                nome,
+                capa: sanitizeHttpUrl(s.cover, ""),
+                categoria: catName,
+                isSerie: true,
+                added_at: tmdbMeta?.added_at || parseTimestampNum(s.last_modified),
+                rating: Number(s.rating_5based || s.rating || 0) || 0
+              });
+            }
+          }
+        } else {
+          rejectReasons.push(`Series: ${seriesListRes.reason?.message || seriesListRes.reason}`);
+        }
+
+        if (vodStreamCount === 0 && seriesCount === 0) {
+          const detail = rejectReasons.length > 0 ? ` (${rejectReasons.join("; ")})` : "";
+          throw new Error(`Catálogo RedeMuvi temporariamente indisponível${detail}.`);
         }
 
         items.sort((a, b) => (b.added_at || 0) - (a.added_at || 0));
