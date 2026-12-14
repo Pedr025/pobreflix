@@ -44,6 +44,7 @@
         .hide-scrollbar::-webkit-scrollbar { display: none; }
         .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
+    <script src="/pkCatalogClient.js"></script>
 </head>
 <body class="min-h-screen pb-10 overflow-hidden bg-[#060911]">
     <!-- Tela Exclusiva de Login (ocupa 100% da tela até validação completa) -->
@@ -527,8 +528,9 @@
                             <h2 class="text-sm font-bold text-white uppercase tracking-wider">Todas as Salas Online</h2>
                             <p id="wpRoomsSummaryLabel" class="text-xs text-slate-400 tabular-nums mt-0.5">Carregando salas...</p>
                         </div>
-                        <div class="flex items-center gap-2">
-                            <select id="wpRoomsFilterSelect" onchange="window.renderWpRoomsList && window.renderWpRoomsList()" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input type="text" id="wpRoomsSearchInput" oninput="window.filterWpRooms && window.filterWpRooms(true)" placeholder="Pesquisar sala, código ou host..." class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 min-w-[190px]">
+                            <select id="wpRoomsFilterSelect" onchange="window.filterWpRooms && window.filterWpRooms(false)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500">
                                 <option value="all">Todas (Públicas e Privadas)</option>
                                 <option value="online">Com Pessoas Online</option>
                                 <option value="public">Apenas Públicas</option>
@@ -744,28 +746,62 @@
                 </div>
             </div>
 
-            <!-- Notificações (Aviso / Lançamento) -->
+            <!-- Notificações (Aviso / Lançamento / Conteúdo + UID) -->
             <div class="lg:col-span-7 space-y-6 hidden" id="notificationsArea">
                 <div class="card p-5 rounded-2xl shadow-2xl space-y-5">
                     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
                         <h2 class="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
                             <i class="fas fa-bell text-amber-400"></i> Enviar Notificação
                         </h2>
-                        <span class="text-[11px] text-slate-400">Aparece no sininho do topo para todos os usuários</span>
+                        <span class="text-[11px] text-slate-400">Envie para todos ou para um usuário específico por UID</span>
                     </div>
 
                     <form id="adminNotifForm" onsubmit="event.preventDefault(); window.sendAdminNotification();" class="space-y-3">
+                        <!-- Destinatário (Global ou Usuário específico por UID) -->
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <label for="adminNotifTargetUid" class="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                                    <i class="fas fa-user-check text-amber-400"></i> Destinatário (Por UID)
+                                </label>
+                                <span id="adminNotifTargetBadge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Global (Todos)</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div class="relative">
+                                    <input type="text" id="adminNotifUserSearch" oninput="window.onAdminNotifUserSearchInput()" placeholder="Pesquisar usuário (nome, e-mail ou UID)..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 pr-8 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                                    <i id="adminNotifUserSearchSpinner" class="fas fa-spinner fa-spin hidden text-amber-400 text-xs absolute right-3 top-1/2 -translate-y-1/2"></i>
+                                </div>
+                                <select id="adminNotifTargetUid" onchange="window.onAdminNotifTargetUidChange()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                                    <option value="">Todos os usuários (Global)</option>
+                                </select>
+                            </div>
+                        </div>
+
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                                 <label for="adminNotifType" class="block text-[11px] font-bold text-slate-400 uppercase mb-1">Tipo</label>
-                                <select id="adminNotifType" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                                <select id="adminNotifType" onchange="window.onAdminNotifTypeChange()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
                                     <option value="aviso">Aviso</option>
                                     <option value="lancamento">Lançamento</option>
+                                    <option value="conteudo">Conteúdo</option>
                                 </select>
                             </div>
                             <div class="sm:col-span-2">
                                 <label for="adminNotifTitle" class="block text-[11px] font-bold text-slate-400 uppercase mb-1">Título</label>
                                 <input type="text" id="adminNotifTitle" required maxlength="140" placeholder="Ex: Novo filme adicionado ou Manutenção programada" class="w-full bg-slate-900/70 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            </div>
+                        </div>
+
+                        <!-- Seletor de Filme/Série quando Tipo = Conteúdo -->
+                        <div id="adminNotifContentPicker" class="hidden bg-slate-900/80 border border-sky-500/30 rounded-xl p-3 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-[11px] font-bold text-sky-300 uppercase tracking-wider flex items-center gap-1.5">
+                                    <i class="fas fa-photo-video"></i> Selecionar Filme ou Série
+                                </span>
+                                <span id="adminNotifSelectedContentLabel" class="text-[10px] text-slate-400">Clique em um item abaixo</span>
+                            </div>
+                            <input type="text" id="adminNotifContentSearch" oninput="window.renderAdminNotifContentPicker()" placeholder="Buscar filme ou série pelo nome ou categoria..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                            <div id="adminNotifContentList" class="space-y-1.5 max-h-[240px] overflow-y-auto pr-1">
+                                <p class="text-xs text-slate-500 py-4 text-center">Carregando catálogo...</p>
                             </div>
                         </div>
 
@@ -1060,35 +1096,26 @@
                 adminGithubInitialized = true;
                 initAdminGithubConfig();
             }
-            if (typeof window.loadWpRooms === 'function') window.loadWpRooms();
-            if (typeof window.loadAdminMessages === 'function') window.loadAdminMessages();
+            const activeTab = currentTab || 'users';
             if (typeof window.loadUsers === 'function') window.loadUsers();
-            if (typeof window.loadFriends === 'function') window.loadFriends();
-            if (typeof window.loadCourseStats === 'function') window.loadCourseStats();
-            if (typeof window.populateMoviesDropdown === 'function') window.populateMoviesDropdown();
-            if (typeof window.loadAdminNotifications === 'function') window.loadAdminNotifications();
+            if (typeof window.loadWpRooms === 'function') window.loadWpRooms();
+            if (activeTab === 'watchparty' && typeof window.populateMoviesDropdown === 'function') {
+                window.populateMoviesDropdown();
+            } else if (activeTab === 'messages' && typeof window.loadAdminMessages === 'function') {
+                window.loadAdminMessages();
+            } else if (activeTab === 'friends' && typeof window.loadFriends === 'function') {
+                window.loadFriends();
+            } else if (activeTab === 'course' && typeof window.loadCourseStats === 'function') {
+                window.loadCourseStats();
+            } else if (activeTab === 'notifications') {
+                if (typeof window.loadAdminNotifications === 'function') window.loadAdminNotifications();
+                if (typeof window.initAdminNotifControls === 'function') window.initAdminNotifControls();
+            }
         };
 
-        // Initialize GitHub config (somente após login administrativo validado)
+        // Initialize catalog source status (API RedeMuvi)
         function initAdminGithubConfig() {
-            const savedToken = normalizeGithubToken(localStorage.getItem('gh_githubToken') || '');
-            const savedRepo = cleanRepoStr(localStorage.getItem('gh_githubRepo') || '');
-            const savedPath = (localStorage.getItem('gh_githubPath') || 'filmes.json').trim() || 'filmes.json';
-
-            const tokenEl = document.getElementById('githubToken');
-            const repoEl = document.getElementById('githubRepo');
-            const pathEl = document.getElementById('githubPath');
-
-            if (tokenEl && savedToken && !tokenEl.value) tokenEl.value = savedToken;
-            if (repoEl && savedRepo && !repoEl.value) repoEl.value = savedRepo;
-            if (pathEl && savedPath && !pathEl.value) pathEl.value = savedPath;
-
-            if (savedToken && savedRepo) {
-                setGithubConfigStatus('loading', 'Verificando...');
-                loadGithubData();
-            } else {
-                setGithubConfigStatus('idle', 'Não configurado');
-            }
+            setGithubConfigStatus('idle', 'Fonte ativa: API RedeMuvi');
         }
 
         const TMDB_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhZjhiMDMwMGM0OGUyNmE4YjRkYTliYmY1NzE1MTVjZSIsIm5iZiI6MTYyNjE0ODM2Mi4yODgsInN1YiI6IjYwZWQwZTBhMTQwYmFkMDA1ZDMzNWM5OCIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.tI7arb6-CeJzwIJ-W-7Du-LQfg6-UFmCreRRzgtVkUM';
@@ -1813,7 +1840,9 @@
             }
         }
 
-        function switchTab(tab) {
+        let adminMoviesDropdownLoaded = false;
+
+        function switchTab(tab, opts = {}) {
             currentTab = tab;
             const inactiveCls = 'px-4 py-3.5 text-xs sm:text-sm font-bold text-slate-400 shrink-0';
             const activeCls = 'px-4 py-3.5 text-xs sm:text-sm font-bold tab-active shrink-0';
@@ -1863,34 +1892,44 @@
             document.getElementById('resultsList').innerHTML = '';
             document.getElementById('previewCard').classList.add('hidden');
             
-            if (tab === 'added') {
-                renderAddedContent();
-            } else if (tab === 'live') {
-                renderAdminLiveList();
-            } else if (tab === 'watchparty') {
-                if (typeof window.loadWpRooms === 'function') {
-                    window.loadWpRooms();
-                    window.populateMoviesDropdown();
-                }
-            } else if (tab === 'messages') {
-                if (typeof window.loadAdminMessages === 'function') {
-                    window.loadAdminMessages();
-                }
-            } else if (tab === 'users') {
-                if (typeof window.loadUsers === 'function') {
-                    window.loadUsers();
-                }
-            } else if (tab === 'friends') {
-                if (typeof window.loadFriends === 'function') {
-                    window.loadFriends();
-                }
-            } else if (tab === 'course') {
-                if (typeof window.loadCourseStats === 'function') {
-                    window.loadCourseStats();
-                }
-            } else if (tab === 'notifications') {
-                if (typeof window.loadAdminNotifications === 'function') {
-                    window.loadAdminNotifications();
+            if (!opts.skipLoad) {
+                if (tab === 'added') {
+                    renderAddedContent();
+                } else if (tab === 'live') {
+                    renderAdminLiveList();
+                } else if (tab === 'watchparty') {
+                    if (typeof window.loadWpRooms === 'function') {
+                        window.loadWpRooms();
+                    }
+                    if (!adminMoviesDropdownLoaded && typeof window.populateMoviesDropdown === 'function') {
+                        adminMoviesDropdownLoaded = true;
+                        window.populateMoviesDropdown();
+                    }
+                } else if (tab === 'messages') {
+                    if (typeof window.loadAdminMessages === 'function') {
+                        window.loadAdminMessages();
+                    }
+                } else if (tab === 'users') {
+                    if (typeof window.scheduleLoadUsers === 'function') {
+                        window.scheduleLoadUsers(0);
+                    } else if (typeof window.loadUsers === 'function') {
+                        window.loadUsers();
+                    }
+                } else if (tab === 'friends') {
+                    if (typeof window.loadFriends === 'function') {
+                        window.loadFriends();
+                    }
+                } else if (tab === 'course') {
+                    if (typeof window.loadCourseStats === 'function') {
+                        window.loadCourseStats();
+                    }
+                } else if (tab === 'notifications') {
+                    if (typeof window.loadAdminNotifications === 'function') {
+                        window.loadAdminNotifications();
+                    }
+                    if (typeof window.initAdminNotifControls === 'function') {
+                        window.initAdminNotifControls();
+                    }
                 }
             }
             if (tab !== 'course' && typeof window.teardownCourseRealtime === 'function') {
@@ -6544,6 +6583,10 @@ s.textContent = '▼';
         let currentAdminProfile = null;
         let allUsersData = [];
         let allRoomsData = [];
+        let adminUserStats = null;
+        let adminUserFilteredTotal = 0;
+        let adminRoomStats = null;
+        let adminRoomFilteredTotal = 0;
         let allMessagesData = [];
         let allFriendsData = [];
         let courseRealtimeChannel = null;
@@ -6715,6 +6758,8 @@ s.textContent = '▼';
 
         async function adminRpcFallback(path, options = {}, user = null) {
             const method = String(options.method || 'GET').toUpperCase();
+            const parsedUrl = new URL(path, window.location.origin);
+            const routePath = parsedUrl.pathname;
             let body = {};
             if (options.body && typeof options.body === 'string') {
                 try { body = JSON.parse(options.body); } catch (_) { body = {}; }
@@ -6722,75 +6767,87 @@ s.textContent = '▼';
                 body = options.body;
             }
 
-            if (path === '/api/admin/users' && method === 'GET') {
-                const PAGE_SIZE = 1000;
-                const MAX_PAGES = 100;
-                const rpcUsers = [];
-                const seenRpcIds = new Set();
-                let rpcFirstError = null;
-                for (let page = 0; page < MAX_PAGES; page++) {
-                    const from = page * PAGE_SIZE;
-                    const to = from + PAGE_SIZE - 1;
-                    const { data: batch, error: batchErr } = await supabase.rpc('admin_list_users').range(from, to);
-                    if (batchErr) {
-                        if (page === 0) rpcFirstError = batchErr;
-                        break;
-                    }
-                    const rows = Array.isArray(batch) ? batch : [];
-                    for (const row of rows) {
-                        if (row?.id && !seenRpcIds.has(row.id)) {
-                            seenRpcIds.add(row.id);
-                            rpcUsers.push(row);
-                        }
-                    }
-                    if (rows.length < PAGE_SIZE) {
-                        return { users: rpcUsers };
-                    }
-                }
-                if (!rpcFirstError && rpcUsers.length > 0) {
-                    return { users: rpcUsers };
-                }
-                const fetchDirectProfilesPaged = async () => {
-                    const allRows = [];
-                    const seenIds = new Set();
-                    for (let page = 0; page < MAX_PAGES; page++) {
-                        const from = page * PAGE_SIZE;
-                        const to = from + PAGE_SIZE - 1;
-                        const { data: batch, error: batchErr } = await supabase
-                            .from('profiles')
-                            .select('id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at')
-                            .order('created_at', { ascending: false })
-                            .order('id', { ascending: false })
-                            .range(from, to);
-                        if (batchErr) {
-                            if (page === 0) return { data: null, error: batchErr };
-                            break;
-                        }
-                        const rows = Array.isArray(batch) ? batch : [];
-                        for (const row of rows) {
-                            if (row?.id && !seenIds.has(row.id)) {
-                                seenIds.add(row.id);
-                                allRows.push(row);
-                            }
-                        }
-                        if (rows.length < PAGE_SIZE) break;
-                    }
-                    return { data: allRows, error: null };
+            if (routePath === '/api/admin/users' && method === 'GET') {
+                const rawLimit = Number(parsedUrl.searchParams.get('limit'));
+                const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(50, Math.floor(rawLimit)) : 10;
+                const search = String(parsedUrl.searchParams.get('search') || '').trim().slice(0, 120);
+                const filter = String(parsedUrl.searchParams.get('filter') || 'all').trim();
+
+                const applyFilter = (q) => {
+                    if (filter === 'vip') return q.eq('vip', true);
+                    if (filter === 'vipDuo') return q.eq('vip_duo', true);
+                    if (filter === 'common') return q.eq('vip', false);
+                    if (filter === 'banned') return q.eq('banned', true);
+                    return q;
                 };
-                const targetUid = user?.id || currentAdminProfile?.id || null;
-                const [{ data: isAdminOk }, { data: directProfiles, error: directErr }] = await Promise.all([
-                    targetUid
-                        ? Promise.resolve(supabase.rpc('is_app_admin', { p_uid: targetUid })).catch(() => ({ data: false }))
-                        : Promise.resolve({ data: false }),
-                    fetchDirectProfilesPaged()
+                const applySearch = (q) => {
+                    if (!search) return q;
+                    if (isUuid(search)) return q.eq('id', search);
+                    const safePattern = search.replace(/[%_,()]/g, ' ').trim().replace(/\s+/g, ' ');
+                    if (!safePattern) return q;
+                    return q.or(`display_name.ilike.%${safePattern}%,email.ilike.%${safePattern}%,partner_name.ilike.%${safePattern}%`);
+                };
+
+                let listQ = supabase
+                    .from('profiles')
+                    .select('id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at', {
+                        count: search || filter !== 'all' ? 'exact' : undefined
+                    })
+                    .order('created_at', { ascending: false })
+                    .order('id', { ascending: false })
+                    .limit(limit);
+                listQ = applyFilter(listQ);
+                listQ = applySearch(listQ);
+
+                const [listRes, totalRes, vipRes, vipDuoRes, bannedRes] = await Promise.all([
+                    listQ,
+                    supabase.from('profiles').select('id', { count: 'exact', head: true }),
+                    supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('vip', true),
+                    supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('vip_duo', true),
+                    supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('banned', true)
                 ]);
-                if (!directErr && Array.isArray(directProfiles) && (isAdminOk === true || directProfiles.length > 1)) {
-                    return { users: directProfiles };
+
+                const totalCount = Number(totalRes?.count ?? 0) || 0;
+                if (!listRes.error && Array.isArray(listRes.data) && (listRes.data.length > 1 || totalCount <= 1 || search || filter !== 'all')) {
+                    const stats = {
+                        total: totalCount || listRes.data.length,
+                        vip: Number(vipRes?.count ?? 0) || 0,
+                        vipDuo: Number(vipDuoRes?.count ?? 0) || 0,
+                        banned: Number(bannedRes?.count ?? 0) || 0
+                    };
+                    return {
+                        users: listRes.data,
+                        stats,
+                        filteredTotal: search || filter !== 'all' ? Number(listRes.count ?? listRes.data.length) : stats.total
+                    };
                 }
-                throw rpcFirstError || directErr;
+
+                const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_list_users').range(0, 999);
+                if (!rpcErr && Array.isArray(rpcData)) {
+                    const stats = {
+                        total: rpcData.length,
+                        vip: rpcData.filter(u => Boolean(u.vip)).length,
+                        vipDuo: rpcData.filter(u => Boolean(u.vip_duo)).length,
+                        banned: rpcData.filter(u => Boolean(u.banned)).length
+                    };
+                    const term = search.toLowerCase();
+                    const filtered = rpcData.filter(u => {
+                        if (term) {
+                            const hay = [u.display_name, u.email, u.id, u.partner_name].filter(Boolean).join(' ').toLowerCase();
+                            if (!hay.includes(term)) return false;
+                        }
+                        if (filter === 'vip' && !u.vip) return false;
+                        if (filter === 'vipDuo' && !u.vip_duo) return false;
+                        if (filter === 'common' && u.vip) return false;
+                        if (filter === 'banned' && !u.banned) return false;
+                        return true;
+                    });
+                    return { users: filtered.slice(0, limit), stats, filteredTotal: filtered.length };
+                }
+                throw listRes.error || rpcErr;
             }
 
-            if (path === '/api/admin/users/vip' && method === 'POST') {
+            if (routePath === '/api/admin/users/vip' && method === 'POST') {
                 const { error } = await supabase.rpc('admin_set_vip_status', {
                     p_target_uid: body.targetUid,
                     p_mode: body.mode
@@ -6799,7 +6856,7 @@ s.textContent = '▼';
                 return { ok: true };
             }
 
-            if (path === '/api/admin/users/ticket' && method === 'POST') {
+            if (routePath === '/api/admin/users/ticket' && method === 'POST') {
                 const { data, error } = await supabase.rpc('admin_give_ticket', {
                     p_target_uid: body.targetUid,
                     p_amount: Number(body.amount ?? 1)
@@ -6808,7 +6865,7 @@ s.textContent = '▼';
                 return { ok: true, tickets: data };
             }
 
-            if (path === '/api/admin/users/ban' && method === 'POST') {
+            if (routePath === '/api/admin/users/ban' && method === 'POST') {
                 const { error } = await supabase.rpc('admin_set_ban', {
                     p_target_uid: body.targetUid,
                     p_banned: Boolean(body.banned)
@@ -6817,7 +6874,7 @@ s.textContent = '▼';
                 return { ok: true };
             }
 
-            if (path === '/api/admin/users/remove' && method === 'POST') {
+            if (routePath === '/api/admin/users/remove' && method === 'POST') {
                 const { error } = await supabase.rpc('admin_remove_user', {
                     p_target_uid: body.targetUid
                 });
@@ -6825,19 +6882,42 @@ s.textContent = '▼';
                 return { ok: true };
             }
 
-            if (path === '/api/admin/rooms' && method === 'GET') {
+            if (routePath === '/api/admin/rooms' && method === 'GET') {
+                const rawLimit = Number(parsedUrl.searchParams.get('limit'));
+                const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(50, Math.floor(rawLimit)) : 10;
+                const search = String(parsedUrl.searchParams.get('search') || '').trim().toLowerCase().slice(0, 120);
+                const filter = String(parsedUrl.searchParams.get('filter') || 'all').trim();
+
                 const { data, error } = await supabase.rpc('admin_get_rooms_overview');
                 if (error) throw error;
-                return { rooms: Array.isArray(data) ? data : [] };
+                const allRooms = Array.isArray(data) ? data : [];
+                const stats = {
+                    total: allRooms.length,
+                    publicCount: allRooms.filter(r => !r.is_private).length,
+                    privateCount: allRooms.filter(r => Boolean(r.is_private)).length,
+                    connectedViewers: allRooms.reduce((acc, r) => acc + Number(r.present_count || 0), 0)
+                };
+                const filtered = allRooms.filter(r => {
+                    const pCount = Number(r.present_count || 0);
+                    if (filter === 'online' && pCount <= 0) return false;
+                    if (filter === 'public' && r.is_private) return false;
+                    if (filter === 'private' && !r.is_private) return false;
+                    if (search) {
+                        const hay = [r.name, r.code, r.host_name, r.media_title, r.id].filter(Boolean).join(' ').toLowerCase();
+                        if (!hay.includes(search)) return false;
+                    }
+                    return true;
+                });
+                return { rooms: filtered.slice(0, limit), stats, filteredTotal: filtered.length };
             }
 
-            if (path === '/api/admin/rooms/delete' && method === 'POST') {
+            if (routePath === '/api/admin/rooms/delete' && method === 'POST') {
                 const { error } = await supabase.from('rooms').delete().eq('id', body.roomId);
                 if (error) throw error;
                 return { ok: true };
             }
 
-            const roomMsgMatch = path.match(/^\/api\/admin\/rooms\/([^/]+)\/messages$/);
+            const roomMsgMatch = routePath.match(/^\/api\/admin\/rooms\/([^/]+)\/messages$/);
             if (roomMsgMatch && method === 'GET') {
                 const roomId = decodeURIComponent(roomMsgMatch[1]);
                 const [{ data: room }, { data: messages, error: msgErr }] = await Promise.all([
@@ -6848,31 +6928,42 @@ s.textContent = '▼';
                 return { room: room || { id: roomId }, messages: Array.isArray(messages) ? messages : [] };
             }
 
-            if (path.startsWith('/api/admin/messages') && method === 'GET') {
-                const urlObj = new URL(path, window.location.origin);
-                const limit = Math.min(500, Math.max(1, Number(urlObj.searchParams.get('limit')) || 150));
+            if (routePath === '/api/admin/messages' && method === 'GET') {
+                const limit = Math.min(500, Math.max(1, Number(parsedUrl.searchParams.get('limit')) || 150));
                 const { data, error } = await supabase.rpc('admin_get_recent_messages', { p_limit: limit });
                 if (error) throw error;
                 return { messages: Array.isArray(data) ? data : [] };
             }
 
-            if (path === '/api/admin/notifications' && method === 'GET') {
-                const { data, error } = await supabase
+            if (routePath === '/api/admin/notifications' && method === 'GET') {
+                let res = await supabase
                     .from('site_notifications')
-                    .select('id, type, title, message, link, cover, created_at, created_by')
+                    .select('id, type, title, message, link, cover, target_uid, created_at, created_by')
                     .order('created_at', { ascending: false })
                     .limit(30);
-                if (error) throw error;
-                return { notifications: Array.isArray(data) ? data : [] };
+                if (res.error && String(res.error.message || '').toLowerCase().includes('target_uid')) {
+                    res = await supabase
+                        .from('site_notifications')
+                        .select('id, type, title, message, link, cover, created_at, created_by')
+                        .order('created_at', { ascending: false })
+                        .limit(30);
+                }
+                if (res.error) throw res.error;
+                return { notifications: Array.isArray(res.data) ? res.data : [] };
             }
 
-            if (path === '/api/admin/notifications' && method === 'POST') {
+            if (routePath === '/api/admin/notifications' && method === 'POST') {
                 const cleanTitle = String(body.title || '').trim().slice(0, 140);
                 const cleanMessage = String(body.message || '').trim().slice(0, 500);
                 if (!cleanTitle || !cleanMessage) {
                     throw new Error('Informe o título e a mensagem da notificação.');
                 }
-                const cleanType = body.type === 'lancamento' ? 'lancamento' : 'aviso';
+                const cleanType = body.type === 'lancamento' ? 'lancamento' : (body.type === 'conteudo' ? 'conteudo' : 'aviso');
+                const rawTargetUid = String(body.targetUid || body.target_uid || '').trim();
+                if (rawTargetUid && !isUuid(rawTargetUid)) {
+                    throw new Error('UID do usuário destinatário inválido.');
+                }
+                const targetUid = rawTargetUid || null;
                 const rawLink = String(body.link || '').trim();
                 const cleanLink = (/^\/(?!\/)/.test(rawLink) || /^[a-z0-9_.-]+\.html(\?.*)?$/i.test(rawLink))
                     ? rawLink.slice(0, 500)
@@ -6892,27 +6983,53 @@ s.textContent = '▼';
                     message: cleanMessage,
                     link: cleanLink,
                     cover: cleanCover,
+                    target_uid: targetUid,
                     created_by: actorId,
                     created_at: new Date().toISOString()
                 };
 
-                let { error: insertErr } = await supabase.from('site_notifications').insert(notifRow);
-                if (insertErr && String(insertErr.code || '') === '23503') {
-                    notifRow.created_by = null;
-                    const retry = await supabase.from('site_notifications').insert(notifRow);
-                    insertErr = retry.error;
+                const tryInsert = async (rowPayload) => {
+                    let r = await supabase.from('site_notifications').insert(rowPayload);
+                    if (r.error && String(r.error.code || '') === '23503') {
+                        r = await supabase.from('site_notifications').insert({ ...rowPayload, created_by: null });
+                    }
+                    return r;
+                };
+
+                let rowToInsert = { ...notifRow };
+                let insertRes = await tryInsert(rowToInsert);
+                let insertErr = insertRes.error;
+                if (insertErr && String(insertErr.message || '').toLowerCase().includes('site_notifications_type_check')) {
+                    rowToInsert = { ...rowToInsert, type: rowToInsert.type === 'conteudo' ? 'lancamento' : rowToInsert.type };
+                    insertRes = await tryInsert(rowToInsert);
+                    insertErr = insertRes.error;
+                }
+                if (insertErr && String(insertErr.message || '').toLowerCase().includes('target_uid')) {
+                    if (targetUid) {
+                        throw new Error('Execute a migration 020_site_notifications_target_uid.sql no Supabase para enviar notificações por UID.');
+                    }
+                    const { target_uid: _omit, ...globalRow } = rowToInsert;
+                    insertRes = await tryInsert(globalRow);
+                    insertErr = insertRes.error;
                 }
                 if (insertErr) throw insertErr;
 
-                const { data: rows } = await supabase
+                let listRes = await supabase
                     .from('site_notifications')
-                    .select('id, type, title, message, link, cover, created_at, created_by')
+                    .select('id, type, title, message, link, cover, target_uid, created_at, created_by')
                     .order('created_at', { ascending: false })
                     .limit(30);
-                return { ok: true, notification: notifRow, notifications: Array.isArray(rows) ? rows : [notifRow] };
+                if (listRes.error && String(listRes.error.message || '').toLowerCase().includes('target_uid')) {
+                    listRes = await supabase
+                        .from('site_notifications')
+                        .select('id, type, title, message, link, cover, created_at, created_by')
+                        .order('created_at', { ascending: false })
+                        .limit(30);
+                }
+                return { ok: true, notification: notifRow, notifications: Array.isArray(listRes.data) ? listRes.data : [notifRow] };
             }
 
-            const notifDelMatch = path.match(/^\/api\/admin\/notifications\/([^/?#]+)/);
+            const notifDelMatch = routePath.match(/^\/api\/admin\/notifications\/([^/?#]+)/);
             if (notifDelMatch && method === 'DELETE') {
                 const notifId = decodeURIComponent(notifDelMatch[1]);
                 const { error: delErr } = await supabase
@@ -6920,12 +7037,19 @@ s.textContent = '▼';
                     .delete()
                     .eq('id', notifId);
                 if (delErr) throw delErr;
-                const { data: rows } = await supabase
+                let listRes = await supabase
                     .from('site_notifications')
-                    .select('id, type, title, message, link, cover, created_at, created_by')
+                    .select('id, type, title, message, link, cover, target_uid, created_at, created_by')
                     .order('created_at', { ascending: false })
                     .limit(30);
-                return { ok: true, notifications: Array.isArray(rows) ? rows : [] };
+                if (listRes.error && String(listRes.error.message || '').toLowerCase().includes('target_uid')) {
+                    listRes = await supabase
+                        .from('site_notifications')
+                        .select('id, type, title, message, link, cover, created_at, created_by')
+                        .order('created_at', { ascending: false })
+                        .limit(30);
+                }
+                return { ok: true, notifications: Array.isArray(listRes.data) ? listRes.data : [] };
             }
 
             throw new Error('Operação administrativa indisponível.');
@@ -7122,22 +7246,25 @@ s.textContent = '▼';
             const users = Array.isArray(allUsersData) ? allUsersData : [];
             const rooms = Array.isArray(allRoomsData) ? allRoomsData : [];
 
-            const totalUsers = users.length;
-            const vipUsers = users.filter(u => u.vip).length;
-            const vipDuoUsers = users.filter(u => u.vip_duo).length;
-            const bannedUsers = users.filter(u => u.banned).length;
+            const totalUsers = adminUserStats ? Number(adminUserStats.total || 0) : users.length;
+            const vipUsers = adminUserStats ? Number(adminUserStats.vip || 0) : users.filter(u => u.vip).length;
+            const vipDuoUsers = adminUserStats ? Number(adminUserStats.vipDuo || 0) : users.filter(u => u.vip_duo).length;
+            const bannedUsers = adminUserStats ? Number(adminUserStats.banned || 0) : users.filter(u => u.banned).length;
 
             if (totalUsersEl) totalUsersEl.textContent = totalUsers.toLocaleString('pt-BR');
             if (vipUsersEl) vipUsersEl.textContent = vipUsers.toLocaleString('pt-BR');
-            if (vipDuoUsersEl) vipDuoUsersEl.textContent = `${vipDuoUsers} VIP Duo`;
-            if (bannedUsersEl) bannedUsersEl.textContent = `${bannedUsers} banido${bannedUsers === 1 ? '' : 's'}`;
+            if (vipDuoUsersEl) vipDuoUsersEl.textContent = `${vipDuoUsers.toLocaleString('pt-BR')} VIP Duo`;
+            if (bannedUsersEl) bannedUsersEl.textContent = `${bannedUsers.toLocaleString('pt-BR')} banido${bannedUsers === 1 ? '' : 's'}`;
 
-            const publicRooms = rooms.filter(r => !r.is_private).length;
-            const privateRooms = rooms.filter(r => r.is_private).length;
-            const connected = rooms.reduce((acc, r) => acc + Number(r.present_count || 0), 0);
+            const totalRooms = adminRoomStats ? Number(adminRoomStats.total || 0) : rooms.length;
+            const publicRooms = adminRoomStats ? Number(adminRoomStats.publicCount || 0) : rooms.filter(r => !r.is_private).length;
+            const privateRooms = adminRoomStats ? Number(adminRoomStats.privateCount || 0) : rooms.filter(r => r.is_private).length;
+            const connected = adminRoomStats
+                ? Number(adminRoomStats.connectedViewers || 0)
+                : rooms.reduce((acc, r) => acc + Number(r.present_count || 0), 0);
 
-            if (totalRoomsEl) totalRoomsEl.textContent = rooms.length.toLocaleString('pt-BR');
-            if (roomsSplitEl) roomsSplitEl.textContent = `${publicRooms} pública${publicRooms === 1 ? '' : 's'} • ${privateRooms} privada${privateRooms === 1 ? '' : 's'}`;
+            if (totalRoomsEl) totalRoomsEl.textContent = totalRooms.toLocaleString('pt-BR');
+            if (roomsSplitEl) roomsSplitEl.textContent = `${publicRooms.toLocaleString('pt-BR')} pública${publicRooms === 1 ? '' : 's'} • ${privateRooms.toLocaleString('pt-BR')} privada${privateRooms === 1 ? '' : 's'}`;
             if (connectedViewersEl) connectedViewersEl.textContent = connected.toLocaleString('pt-BR');
         }
 
@@ -7200,7 +7327,7 @@ s.textContent = '▼';
                 };
                 setAuthOverlayVisible(false);
                 hydrateAdminIptvUi(user);
-                if (typeof window.switchTab === 'function') window.switchTab(currentTab || 'users');
+                if (typeof window.switchTab === 'function') window.switchTab(currentTab || 'users', { skipLoad: true });
                 window.loadAllAdminData();
             } catch (err) {
                 if (myGen !== authFlowGeneration || isExplicitLoginInFlight) return;
@@ -7270,7 +7397,7 @@ s.textContent = '▼';
                 setAuthOverlayVisible(false);
                 hydrateAdminIptvUi(user);
                 if (passEl) passEl.value = '';
-                if (typeof window.switchTab === 'function') window.switchTab('users');
+                if (typeof window.switchTab === 'function') window.switchTab('users', { skipLoad: true });
                 window.adminToast('Sessão administrativa verificada com sucesso.', 'success');
                 window.loadAllAdminData();
             } catch (err) {
@@ -7313,47 +7440,59 @@ s.textContent = '▼';
             }
         };
 
-        // Populate movies dropdown from local catalog or fetch directly from Pobreflix API
+        // Populate movies dropdown directly from RedeMuvi catalog (PKCatalog + API fallback)
         async function populateMoviesDropdown() {
             const selectEl = document.getElementById('wpRoomInitialMovie');
             if (!selectEl) return;
 
             selectEl.innerHTML = '<option value="">Nenhum (Escolher depois na sala)</option>';
 
+            const resolveEmbedUrl = (movie) => {
+                if (!movie) return '';
+                if (movie.episode_id) return `/api/play/series/${encodeURIComponent(movie.episode_id)}?ext=${encodeURIComponent(movie.ext || 'mp4')}`;
+                if (!movie.isSerie && movie.muvi_id) return `/api/play/movie/${encodeURIComponent(movie.muvi_id)}?ext=${encodeURIComponent(movie.ext || 'mp4')}`;
+                return movie.embed_url || movie.player || movie.url || '';
+            };
+
+            const appendOption = (movie) => {
+                if (!movie || !movie.id) return;
+                const cleanNome = fixMojibake(movie.nome);
+                const opt = document.createElement('option');
+                opt.value = JSON.stringify({
+                    id: movie.id,
+                    nome: cleanNome,
+                    capa: movie.capa,
+                    muvi_id: movie.muvi_id || null,
+                    embed_url: resolveEmbedUrl(movie)
+                });
+                opt.textContent = `${cleanNome} (${fixMojibake(movie.categoria) || (movie.isSerie ? 'Série' : 'Filme')})`;
+                selectEl.appendChild(opt);
+            };
+
             const loadedCatalog = typeof window.getAdminGithubData === 'function' ? window.getAdminGithubData() : [];
             if (Array.isArray(loadedCatalog) && loadedCatalog.length > 0) {
-                loadedCatalog.forEach(movie => {
-                    const cleanNome = fixMojibake(movie.nome);
-                    const opt = document.createElement('option');
-                    opt.value = JSON.stringify({
-                        id: movie.id,
-                        nome: cleanNome,
-                        capa: movie.capa,
-                        embed_url: movie.player || movie.embed_url || ''
-                    });
-                    opt.textContent = `${cleanNome} (${fixMojibake(movie.categoria) || 'Filme'})`;
-                    selectEl.appendChild(opt);
-                });
+                loadedCatalog.slice(0, 500).forEach(appendOption);
                 return;
             }
 
             try {
-                const res = await fetch('/api/catalog?all=1');
-                const parsed = await res.json();
-                const movies = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
+                let movies = [];
+                if (window.PKCatalog && typeof window.PKCatalog.fetchCatalog === 'function') {
+                    movies = await window.PKCatalog.fetchCatalog();
+                }
+                if (!Array.isArray(movies) || movies.length === 0) {
+                    for (const url of ['/api/catalog?all=1', '/api/redemuvi?page=1&limit=10000', '/data/redemuvi-catalog.json']) {
+                        try {
+                            const res = await fetch(url);
+                            if (!res.ok) continue;
+                            const parsed = await res.json();
+                            const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
+                            if (list.length > 0) { movies = list; break; }
+                        } catch (_) {}
+                    }
+                }
                 if (Array.isArray(movies)) {
-                    movies.slice(0, 500).forEach(movie => {
-                        const cleanNome = fixMojibake(movie.nome);
-                        const opt = document.createElement('option');
-                        opt.value = JSON.stringify({
-                            id: movie.id,
-                            nome: cleanNome,
-                            capa: movie.capa,
-                            embed_url: !movie.isSerie && movie.muvi_id ? `/api/play/movie/${movie.muvi_id}?ext=${encodeURIComponent(movie.ext || 'mp4')}` : (movie.embed_url || movie.player || '')
-                        });
-                        opt.textContent = `${cleanNome} (${fixMojibake(movie.categoria) || 'Catálogo'})`;
-                        selectEl.appendChild(opt);
-                    });
+                    movies.slice(0, 500).forEach(appendOption);
                 }
             } catch (e) {
                 console.error('Error loading movie catalog in admin:', e);
@@ -7439,20 +7578,35 @@ s.textContent = '▼';
             const listEl = document.getElementById('adminWpRoomsList');
             const summaryEl = document.getElementById('wpRoomsSummaryLabel');
             const filterEl = document.getElementById('wpRoomsFilterSelect');
+            const searchEl = document.getElementById('wpRoomsSearchInput');
             if (!listEl) return;
 
             const filterVal = filterEl ? filterEl.value : 'all';
-            const rooms = (Array.isArray(allRoomsData) ? allRoomsData : []).filter(room => {
+            const searchTerm = searchEl ? searchEl.value.trim().toLowerCase() : '';
+            const roomsAll = (Array.isArray(allRoomsData) ? allRoomsData : []).filter(room => {
                 const pCount = Number(room.present_count || 0);
                 if (filterVal === 'online') return pCount > 0;
                 if (filterVal === 'public') return !room.is_private;
                 if (filterVal === 'private') return Boolean(room.is_private);
+                if (searchTerm) {
+                    const hay = [room.name, room.code, room.host_name, room.media_title, room.id].filter(Boolean).join(' ').toLowerCase();
+                    if (!hay.includes(searchTerm)) return false;
+                }
                 return true;
             });
+            const rooms = roomsAll.slice(0, 10);
 
             if (summaryEl) {
-                const totalConnected = allRoomsData.reduce((acc, r) => acc + Number(r.present_count || 0), 0);
-                summaryEl.textContent = `${allRoomsData.length} sala${allRoomsData.length === 1 ? '' : 's'} ativa${allRoomsData.length === 1 ? '' : 's'} • ${totalConnected} pessoa${totalConnected === 1 ? '' : 's'} conectada${totalConnected === 1 ? '' : 's'}`;
+                const realTotal = adminRoomStats ? Number(adminRoomStats.total || 0) : allRoomsData.length;
+                const totalConnected = adminRoomStats
+                    ? Number(adminRoomStats.connectedViewers || 0)
+                    : allRoomsData.reduce((acc, r) => acc + Number(r.present_count || 0), 0);
+                const filteredTotal = Math.max(rooms.length, Number(adminRoomFilteredTotal || roomsAll.length));
+                if (!searchTerm && filterVal === 'all') {
+                    summaryEl.textContent = `Mostrando ${rooms.length} última${rooms.length === 1 ? '' : 's'} • Total real: ${realTotal.toLocaleString('pt-BR')} sala${realTotal === 1 ? '' : 's'} • ${totalConnected.toLocaleString('pt-BR')} conectado${totalConnected === 1 ? '' : 's'}`;
+                } else {
+                    summaryEl.textContent = `Mostrando ${rooms.length} de ${filteredTotal.toLocaleString('pt-BR')} • Total real: ${realTotal.toLocaleString('pt-BR')} sala${realTotal === 1 ? '' : 's'} • ${totalConnected.toLocaleString('pt-BR')} conectado${totalConnected === 1 ? '' : 's'}`;
+                }
             }
 
             if (rooms.length === 0) {
@@ -7791,7 +7945,22 @@ s.textContent = '▼';
             }
         };
 
-        // Load ALL online rooms via protected backend endpoint
+        let roomsSearchDebounceTimer = null;
+        let loadRoomsSeq = 0;
+
+        window.filterWpRooms = function(isSearchInput = false) {
+            if (roomsSearchDebounceTimer) {
+                clearTimeout(roomsSearchDebounceTimer);
+                roomsSearchDebounceTimer = null;
+            }
+            const delay = isSearchInput ? 280 : 0;
+            roomsSearchDebounceTimer = setTimeout(() => {
+                roomsSearchDebounceTimer = null;
+                loadWpRooms();
+            }, delay);
+        };
+
+        // Load latest 10 rooms + real stats via protected backend endpoint
         async function loadWpRooms() {
             const listEl = document.getElementById('adminWpRoomsList');
             const summaryEl = document.getElementById('wpRoomsSummaryLabel');
@@ -7802,16 +7971,37 @@ s.textContent = '▼';
                 return;
             }
 
+            const search = String(document.getElementById('wpRoomsSearchInput')?.value || '').trim();
+            const filter = String(document.getElementById('wpRoomsFilterSelect')?.value || 'all').trim();
+            const reqSeq = ++loadRoomsSeq;
+
             listEl.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Carregando salas online...</p>';
 
             try {
-                const payload = await adminApiFetch('/api/admin/rooms');
+                const qs = new URLSearchParams({ limit: '10', filter });
+                if (search) qs.set('search', search);
+                const payload = await adminApiFetch(`/api/admin/rooms?${qs.toString()}`);
+                if (reqSeq !== loadRoomsSeq) return;
                 allRoomsData = Array.isArray(payload?.rooms) ? payload.rooms : [];
+                if (payload?.stats) {
+                    adminRoomStats = payload.stats;
+                } else {
+                    adminRoomStats = {
+                        total: allRoomsData.length,
+                        publicCount: allRoomsData.filter(r => !r.is_private).length,
+                        privateCount: allRoomsData.filter(r => Boolean(r.is_private)).length,
+                        connectedViewers: allRoomsData.reduce((acc, r) => acc + Number(r.present_count || 0), 0)
+                    };
+                }
+                adminRoomFilteredTotal = Number(payload?.filteredTotal ?? allRoomsData.length) || 0;
                 updateSummaryStats();
                 renderWpRoomsList();
             } catch (err) {
+                if (reqSeq !== loadRoomsSeq) return;
                 console.error('Error loading rooms in admin:', err);
                 allRoomsData = [];
+                adminRoomStats = null;
+                adminRoomFilteredTotal = 0;
                 updateSummaryStats();
                 if (summaryEl) summaryEl.textContent = 'Erro ao carregar salas';
                 listEl.innerHTML = `<p class="text-xs text-red-400 py-4 text-center">${escapeHtml(err.message || 'Falha ao carregar salas.')}</p>`;
@@ -7837,7 +8027,21 @@ s.textContent = '▼';
             }
         }
 
-        // User Management via protected backend endpoint
+        let usersSearchDebounceTimer = null;
+        let loadUsersSeq = 0;
+
+        window.scheduleLoadUsers = function(delayMs = 0) {
+            if (usersSearchDebounceTimer) {
+                clearTimeout(usersSearchDebounceTimer);
+                usersSearchDebounceTimer = null;
+            }
+            usersSearchDebounceTimer = setTimeout(() => {
+                usersSearchDebounceTimer = null;
+                loadUsers();
+            }, delayMs);
+        };
+
+        // User Management via protected backend endpoint (10 latest + real counts + server search)
         async function loadUsers() {
             const listEl = document.getElementById('adminUsersList');
             const countLabel = document.getElementById('usersCountLabel');
@@ -7848,23 +8052,54 @@ s.textContent = '▼';
                 return;
             }
 
+            const search = String(document.getElementById('usersSearchInput')?.value || '').trim();
+            const filter = String(document.getElementById('usersFilterSelect')?.value || 'all').trim();
+            const reqSeq = ++loadUsersSeq;
+
             listEl.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Carregando usuários...</p>';
 
             try {
-                const payload = await adminApiFetch('/api/admin/users');
+                const qs = new URLSearchParams({ limit: '10', filter });
+                if (search) qs.set('search', search);
+                const payload = await adminApiFetch(`/api/admin/users?${qs.toString()}`);
+                if (reqSeq !== loadUsersSeq) return;
+
                 allUsersData = Array.isArray(payload?.users) ? payload.users : [];
+                if (payload?.stats) {
+                    adminUserStats = payload.stats;
+                } else {
+                    adminUserStats = {
+                        total: allUsersData.length,
+                        vip: allUsersData.filter(u => u.vip).length,
+                        vipDuo: allUsersData.filter(u => u.vip_duo).length,
+                        banned: allUsersData.filter(u => u.banned).length
+                    };
+                }
+                adminUserFilteredTotal = Number(payload?.filteredTotal ?? allUsersData.length) || 0;
                 updateSummaryStats();
 
+                if (typeof window.syncNotifSpinnerFromLoadedUsers === 'function') {
+                    window.syncNotifSpinnerFromLoadedUsers(allUsersData);
+                }
+
                 if (allUsersData.length === 0) {
-                    listEl.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Nenhum usuário cadastrado.</p>';
-                    if (countLabel) countLabel.innerText = '0 usuários';
+                    const realTotal = adminUserStats ? Number(adminUserStats.total || 0) : 0;
+                    listEl.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">${search || filter !== 'all' ? 'Nenhum usuário encontrado.' : 'Nenhum usuário cadastrado.'}</p>`;
+                    if (countLabel) {
+                        countLabel.innerText = realTotal > 0
+                            ? `0 encontrados • Total real: ${realTotal.toLocaleString('pt-BR')}`
+                            : '0 usuários';
+                    }
                     return;
                 }
 
                 renderUsersList();
             } catch (err) {
+                if (reqSeq !== loadUsersSeq) return;
                 console.error('Error loading users:', err);
                 allUsersData = [];
+                adminUserStats = null;
+                adminUserFilteredTotal = 0;
                 updateSummaryStats();
                 if (countLabel) countLabel.innerText = '0 usuários';
                 listEl.innerHTML = '';
@@ -7881,7 +8116,8 @@ s.textContent = '▼';
         }
 
         window.filterAdminUsers = function() {
-            renderUsersList();
+            const searchVal = String(document.getElementById('usersSearchInput')?.value || '').trim();
+            window.scheduleLoadUsers(searchVal ? 280 : 0);
         };
 
         let renderUsersGeneration = 0;
@@ -7897,7 +8133,7 @@ s.textContent = '▼';
             const searchTerm = searchInput ? searchInput.value.toLowerCase().trim() : '';
             const filterVal = filterSelect ? filterSelect.value : 'all';
 
-            const filtered = allUsersData.filter(user => {
+            const filteredAll = allUsersData.filter(user => {
                 const name = (user.display_name || '').toLowerCase();
                 const email = (user.email || '').toLowerCase();
                 const uid = (user.id || '').toLowerCase();
@@ -7914,6 +8150,7 @@ s.textContent = '▼';
 
                 return true;
             });
+            const filtered = filteredAll.slice(0, 10);
 
             if (renderUsersRafId) {
                 cancelAnimationFrame(renderUsersRafId);
@@ -7921,7 +8158,13 @@ s.textContent = '▼';
             }
             const myRenderGen = ++renderUsersGeneration;
             if (countLabel) {
-                countLabel.innerText = `${filtered.length.toLocaleString('pt-BR')} usuário${filtered.length === 1 ? '' : 's'}`;
+                const realTotal = adminUserStats ? Number(adminUserStats.total || 0) : allUsersData.length;
+                const matchTotal = Math.max(filtered.length, Number(adminUserFilteredTotal || filteredAll.length));
+                if (!searchTerm && filterVal === 'all') {
+                    countLabel.innerText = `Mostrando ${filtered.length} último${filtered.length === 1 ? '' : 's'} • Total real: ${realTotal.toLocaleString('pt-BR')}`;
+                } else {
+                    countLabel.innerText = `Mostrando ${filtered.length} de ${matchTotal.toLocaleString('pt-BR')} • Total real: ${realTotal.toLocaleString('pt-BR')}`;
+                }
             }
 
             listEl.innerHTML = '';
@@ -8068,22 +8311,24 @@ s.textContent = '▼';
             }
 
             try {
-                if (!allUsersData || allUsersData.length === 0) {
-                    const payload = await adminApiFetch('/api/admin/users');
-                    allUsersData = Array.isArray(payload?.users) ? payload.users : [];
-                }
-
                 const needle = inputVal.toLowerCase();
-                let foundUser = allUsersData.find(u =>
-                    u.id === inputVal ||
-                    (u.email && u.email.toLowerCase() === needle) ||
-                    (u.display_name && u.display_name.toLowerCase() === needle)
-                );
-                if (!foundUser) {
-                    foundUser = allUsersData.find(u =>
+                const findMatch = (pool) => {
+                    if (!Array.isArray(pool)) return null;
+                    return pool.find(u =>
+                        u.id === inputVal ||
+                        (u.email && u.email.toLowerCase() === needle) ||
+                        (u.display_name && u.display_name.toLowerCase() === needle)
+                    ) || pool.find(u =>
                         (u.display_name && u.display_name.toLowerCase().includes(needle)) ||
                         (u.email && u.email.toLowerCase().includes(needle))
-                    );
+                    ) || null;
+                };
+
+                let foundUser = findMatch(allUsersData);
+                if (!foundUser) {
+                    const searchPayload = await adminApiFetch(`/api/admin/users?limit=10&search=${encodeURIComponent(inputVal)}`);
+                    const searchedUsers = Array.isArray(searchPayload?.users) ? searchPayload.users : [];
+                    foundUser = findMatch(searchedUsers) || (isUuid(inputVal) ? { id: inputVal } : null);
                 }
 
                 if (!foundUser) {
@@ -8492,6 +8737,290 @@ s.textContent = '▼';
             }
         };
 
+        let adminNotifSpinnerInitialized = false;
+        let adminNotifUserSearchTimer = null;
+        let adminNotifUserSearchSeq = 0;
+        let adminNotifKnownUsersMap = new Map();
+        let adminNotifCatalogItems = [];
+        let adminNotifCatalogLoaded = false;
+        let adminNotifContentSelectSeq = 0;
+
+        function populateNotifUserSpinner(usersList, keepSelectedUid = null) {
+            const sel = document.getElementById('adminNotifTargetUid');
+            if (!sel) return;
+            const currentVal = keepSelectedUid !== null ? keepSelectedUid : (sel.value || '');
+            const list = Array.isArray(usersList) ? usersList : [];
+
+            sel.innerHTML = '<option value="">Todos os usuários (Global)</option>';
+            const addedIds = new Set();
+
+            const appendOpt = (u) => {
+                if (!u || !u.id || addedIds.has(u.id)) return;
+                addedIds.add(u.id);
+                adminNotifKnownUsersMap.set(u.id, u);
+                const opt = document.createElement('option');
+                opt.value = u.id;
+                const name = u.display_name || 'Sem Nome';
+                const email = u.email ? ` (${u.email})` : '';
+                opt.textContent = `${name}${email} — ${String(u.id).slice(0, 8)}...`;
+                sel.appendChild(opt);
+            };
+
+            if (currentVal && isUuid(currentVal) && !list.some(u => u?.id === currentVal)) {
+                const preserved = adminNotifKnownUsersMap.get(currentVal) || { id: currentVal, display_name: 'Usuário selecionado' };
+                appendOpt(preserved);
+            }
+
+            list.forEach(appendOpt);
+            sel.value = Array.from(sel.options).some(o => o.value === currentVal) ? currentVal : '';
+            window.onAdminNotifTargetUidChange();
+        }
+
+        window.syncNotifSpinnerFromLoadedUsers = function(usersList) {
+            const searchTerm = String(document.getElementById('adminNotifUserSearch')?.value || '').trim();
+            if (!searchTerm && !adminNotifSpinnerInitialized && Array.isArray(usersList) && usersList.length > 0) {
+                adminNotifSpinnerInitialized = true;
+                populateNotifUserSpinner(usersList.slice(0, 15));
+            }
+        };
+
+        window.initAdminNotifControls = async function() {
+            window.onAdminNotifTargetUidChange();
+            if (adminNotifSpinnerInitialized) return;
+            const searchTerm = String(document.getElementById('adminNotifUserSearch')?.value || '').trim();
+            if (!searchTerm && Array.isArray(allUsersData) && allUsersData.length > 0) {
+                adminNotifSpinnerInitialized = true;
+                populateNotifUserSpinner(allUsersData.slice(0, 15));
+                return;
+            }
+            try {
+                const payload = await adminApiFetch('/api/admin/users?limit=15');
+                const rows = Array.isArray(payload?.users) ? payload.users : [];
+                adminNotifSpinnerInitialized = true;
+                populateNotifUserSpinner(rows);
+            } catch (_) {}
+        };
+
+        window.onAdminNotifTargetUidChange = function() {
+            const sel = document.getElementById('adminNotifTargetUid');
+            const badge = document.getElementById('adminNotifTargetBadge');
+            if (!sel || !badge) return;
+            const uid = String(sel.value || '').trim();
+            if (!uid) {
+                badge.textContent = 'Global (Todos)';
+                badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300';
+                return;
+            }
+            const u = adminNotifKnownUsersMap.get(uid);
+            const label = u ? `${u.display_name || u.email || 'Usuário'} (${uid.slice(0, 8)}...)` : `UID: ${uid}`;
+            badge.textContent = label;
+            badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30';
+        };
+
+        window.onAdminNotifUserSearchInput = function() {
+            const inputEl = document.getElementById('adminNotifUserSearch');
+            const spinnerEl = document.getElementById('adminNotifUserSearchSpinner');
+            const sel = document.getElementById('adminNotifTargetUid');
+            const term = String(inputEl?.value || '').trim();
+
+            if (adminNotifUserSearchTimer) {
+                clearTimeout(adminNotifUserSearchTimer);
+                adminNotifUserSearchTimer = null;
+            }
+
+            if (!term) {
+                if (spinnerEl) spinnerEl.classList.add('hidden');
+                populateNotifUserSpinner(Array.isArray(allUsersData) ? allUsersData.slice(0, 15) : []);
+                return;
+            }
+
+            if (spinnerEl) spinnerEl.classList.remove('hidden');
+            adminNotifUserSearchTimer = setTimeout(async () => {
+                const reqSeq = ++adminNotifUserSearchSeq;
+                try {
+                    const payload = await adminApiFetch(`/api/admin/users?limit=15&search=${encodeURIComponent(term)}`);
+                    if (reqSeq !== adminNotifUserSearchSeq) return;
+                    const rows = Array.isArray(payload?.users) ? payload.users : [];
+                    if (isUuid(term) && !rows.some(r => r.id === term)) {
+                        rows.unshift({ id: term, display_name: 'UID Informado' });
+                    }
+                    const autoSelectUid = rows.length === 1 && rows[0]?.id
+                        ? rows[0].id
+                        : (isUuid(term) ? term : (sel?.value || ''));
+                    populateNotifUserSpinner(rows, autoSelectUid);
+                } catch (_) {
+                    if (reqSeq === adminNotifUserSearchSeq && isUuid(term)) {
+                        populateNotifUserSpinner([{ id: term, display_name: 'UID Informado' }], term);
+                    }
+                } finally {
+                    if (reqSeq === adminNotifUserSearchSeq && spinnerEl) {
+                        spinnerEl.classList.add('hidden');
+                    }
+                }
+            }, 280);
+        };
+
+        async function ensureAdminNotifCatalogLoaded() {
+            if (adminNotifCatalogLoaded && adminNotifCatalogItems.length > 0) return adminNotifCatalogItems;
+            let raw = typeof window.getAdminGithubData === 'function' ? window.getAdminGithubData() : [];
+            if (!Array.isArray(raw) || raw.length === 0) {
+                if (window.PKCatalog && typeof window.PKCatalog.fetchCatalog === 'function') {
+                    try { raw = await window.PKCatalog.fetchCatalog(); } catch (_) {}
+                }
+            }
+            if (!Array.isArray(raw) || raw.length === 0) {
+                for (const url of ['/api/catalog?all=1', '/data/redemuvi-catalog.json']) {
+                    try {
+                        const r = await fetch(url);
+                        if (!r.ok) continue;
+                        const parsed = await r.json();
+                        const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
+                        if (arr.length > 0) { raw = arr; break; }
+                    } catch (_) {}
+                }
+            }
+            const seen = new Set();
+            const deduped = [];
+            for (const item of (Array.isArray(raw) ? raw : [])) {
+                if (!item || !item.id || !item.nome) continue;
+                const key = String(item.id);
+                if (seen.has(key)) continue;
+                seen.add(key);
+                deduped.push({
+                    id: key,
+                    tmdb_id: item.tmdb_id || null,
+                    nome: fixMojibake(item.nome),
+                    capa: item.capa || '',
+                    categoria: fixMojibake(item.categoria || ''),
+                    isSerie: Boolean(item.isSerie)
+                });
+            }
+            adminNotifCatalogItems = deduped;
+            adminNotifCatalogLoaded = true;
+            return adminNotifCatalogItems;
+        }
+
+        function formatShortSynopsis(rawText, maxLen = 175) {
+            const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
+            if (!clean) return '';
+            if (clean.length <= maxLen) return clean;
+            const sliced = clean.slice(0, maxLen);
+            const lastSpace = sliced.lastIndexOf(' ');
+            const base = lastSpace > 80 ? sliced.slice(0, lastSpace) : sliced;
+            return base.replace(/[.,;:!?-]+$/, '').trim() + '...';
+        }
+
+        async function fetchShortTmdbSynopsis(item) {
+            const headers = { Authorization: `Bearer ${TMDB_TOKEN}` };
+            const primaryType = item.isSerie ? 'tv' : 'movie';
+            if (item.tmdb_id) {
+                try {
+                    const res = await fetch(`https://api.themoviedb.org/3/${primaryType}/${encodeURIComponent(item.tmdb_id)}?language=pt-BR`, { headers });
+                    if (res.ok) {
+                        const data = await res.json();
+                        const ov = formatShortSynopsis(data?.overview);
+                        if (ov) return ov;
+                    }
+                } catch (_) {}
+            }
+            try {
+                const res = await fetch(`https://api.themoviedb.org/3/search/${primaryType}?query=${encodeURIComponent(item.nome)}&language=pt-BR&include_adult=false`, { headers });
+                if (res.ok) {
+                    const data = await res.json();
+                    const first = Array.isArray(data?.results) ? data.results.find(r => r?.overview) : null;
+                    const ov = formatShortSynopsis(first?.overview);
+                    if (ov) return ov;
+                }
+            } catch (_) {}
+            return '';
+        }
+
+        window.selectAdminNotifContent = async function(itemId) {
+            const item = adminNotifCatalogItems.find(it => String(it.id) === String(itemId));
+            if (!item) return;
+
+            const seq = ++adminNotifContentSelectSeq;
+            const titleEl = document.getElementById('adminNotifTitle');
+            const messageEl = document.getElementById('adminNotifMessage');
+            const linkEl = document.getElementById('adminNotifLink');
+            const coverEl = document.getElementById('adminNotifCover');
+            const labelEl = document.getElementById('adminNotifSelectedContentLabel');
+
+            const prefix = item.isSerie ? 'Esta série está disponível!' : 'Este filme está disponível!';
+            if (titleEl) titleEl.value = item.nome;
+            if (linkEl) linkEl.value = `detalhes.html?id=${encodeURIComponent(item.id)}`;
+            if (coverEl) coverEl.value = safeHttpUrl(item.capa, '');
+            if (labelEl) labelEl.textContent = `Selecionado: ${item.nome}`;
+            if (messageEl) messageEl.value = `${prefix} Carregando sinopse...`;
+
+            const synopsis = await fetchShortTmdbSynopsis(item);
+            if (seq !== adminNotifContentSelectSeq) return;
+            if (messageEl) {
+                messageEl.value = synopsis
+                    ? `${prefix} ${synopsis}`
+                    : `${prefix} Assista agora no catálogo.`;
+            }
+        };
+
+        window.renderAdminNotifContentPicker = function() {
+            const listEl = document.getElementById('adminNotifContentList');
+            const searchEl = document.getElementById('adminNotifContentSearch');
+            if (!listEl) return;
+
+            const term = String(searchEl?.value || '').trim().toLowerCase();
+            const filtered = adminNotifCatalogItems.filter(it => {
+                if (!term) return true;
+                return it.nome.toLowerCase().includes(term) || it.categoria.toLowerCase().includes(term);
+            }).slice(0, 40);
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Nenhum filme ou série encontrado.</p>';
+                return;
+            }
+
+            listEl.innerHTML = '';
+            const frag = document.createDocumentFragment();
+            filtered.forEach((item) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-full text-left p-2 rounded-lg bg-slate-950/80 hover:bg-slate-800/90 border border-slate-800 hover:border-sky-500/40 flex items-center gap-2.5 transition cursor-pointer';
+                const cover = safeHttpUrl(item.capa, '');
+                btn.innerHTML = `
+                    ${cover
+                        ? `<img src="${escapeHtml(cover)}" loading="lazy" alt="" class="w-8 h-11 rounded object-cover bg-slate-800 shrink-0">`
+                        : `<div class="w-8 h-11 rounded bg-slate-800 flex items-center justify-center text-slate-500 shrink-0"><i class="fas fa-film text-xs"></i></div>`}
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-bold text-white truncate">${escapeHtml(item.nome)}</p>
+                        <div class="flex items-center gap-1.5 text-[10px] text-slate-400 mt-0.5">
+                            <span class="px-1.5 py-0.5 rounded ${item.isSerie ? 'bg-purple-500/20 text-purple-300' : 'bg-sky-500/20 text-sky-300'} font-bold uppercase">${item.isSerie ? 'Série' : 'Filme'}</span>
+                            ${item.categoria ? `<span class="truncate">${escapeHtml(item.categoria)}</span>` : ''}
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-bold text-sky-400 shrink-0">Usar</span>
+                `;
+                btn.addEventListener('click', () => window.selectAdminNotifContent(item.id));
+                frag.appendChild(btn);
+            });
+            listEl.appendChild(frag);
+        };
+
+        window.onAdminNotifTypeChange = async function() {
+            const typeEl = document.getElementById('adminNotifType');
+            const pickerEl = document.getElementById('adminNotifContentPicker');
+            const listEl = document.getElementById('adminNotifContentList');
+            if (!typeEl || !pickerEl) return;
+
+            const isContent = typeEl.value === 'conteudo';
+            pickerEl.classList.toggle('hidden', !isContent);
+            if (!isContent) return;
+
+            if (!adminNotifCatalogLoaded && listEl) {
+                listEl.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center"><i class="fas fa-spinner fa-spin mr-1.5"></i>Carregando filmes e séries...</p>';
+            }
+            await ensureAdminNotifCatalogLoaded();
+            window.renderAdminNotifContentPicker();
+        };
+
         function renderAdminNotificationsList(items) {
             const listEl = document.getElementById('adminNotifList');
             const countEl = document.getElementById('adminNotifCount');
@@ -8506,22 +9035,33 @@ s.textContent = '▼';
 
             listEl.innerHTML = arr.map((n) => {
                 const isLaunch = n.type === 'lancamento';
+                const isContent = n.type === 'conteudo';
                 const badgeCls = isLaunch
                     ? 'bg-red-500/20 text-red-300 border-red-500/30'
-                    : 'bg-amber-500/20 text-amber-300 border-amber-500/30';
-                const typeLabel = isLaunch ? 'Lançamento' : 'Aviso';
+                    : (isContent
+                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                        : 'bg-amber-500/20 text-amber-300 border-amber-500/30');
+                const typeLabel = isLaunch ? 'Lançamento' : (isContent ? 'Conteúdo' : 'Aviso');
+                const iconWrapCls = isLaunch
+                    ? 'bg-red-500/20 text-red-400'
+                    : (isContent ? 'bg-sky-500/20 text-sky-400' : 'bg-amber-500/20 text-amber-400');
+                const iconCls = isLaunch ? 'fa-film' : (isContent ? 'fa-clapperboard' : 'fa-bullhorn');
                 const dateStr = n.created_at ? new Date(n.created_at).toLocaleString('pt-BR') : '';
                 const safeCover = safeHttpUrl(n.cover, '');
+                const targetUidBadge = n.target_uid
+                    ? `<span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30" title="${escapeHtml(n.target_uid)}">UID: ${escapeHtml(String(n.target_uid).slice(0, 8))}...</span>`
+                    : '';
                 return `
                     <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-start justify-between gap-3">
                         <div class="flex items-start gap-3 min-w-0 flex-1">
                             ${safeCover
                                 ? `<img src="${escapeHtml(safeCover)}" alt="" class="w-11 h-11 rounded-lg object-cover border border-slate-700 shrink-0">`
-                                : `<div class="w-11 h-11 rounded-lg flex items-center justify-center shrink-0 ${isLaunch ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}"><i class="fas ${isLaunch ? 'fa-film' : 'fa-bullhorn'}"></i></div>`
+                                : `<div class="w-11 h-11 rounded-lg flex items-center justify-center shrink-0 ${iconWrapCls}"><i class="fas ${iconCls}"></i></div>`
                             }
                             <div class="min-w-0 flex-1">
                                 <div class="flex items-center gap-2 flex-wrap mb-0.5">
                                     <span class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${badgeCls}">${typeLabel}</span>
+                                    ${targetUidBadge}
                                     <span class="text-[10px] text-slate-500">${escapeHtml(dateStr)}</span>
                                 </div>
                                 <p class="text-xs font-bold text-white break-words">${escapeHtml(n.title)}</p>
@@ -8559,6 +9099,8 @@ s.textContent = '▼';
             const messageEl = document.getElementById('adminNotifMessage');
             const linkEl = document.getElementById('adminNotifLink');
             const coverEl = document.getElementById('adminNotifCover');
+            const targetUidEl = document.getElementById('adminNotifTargetUid');
+            const targetSearchEl = document.getElementById('adminNotifUserSearch');
             const submitBtn = document.getElementById('adminNotifSubmitBtn');
 
             const type = typeEl ? typeEl.value : 'aviso';
@@ -8566,9 +9108,14 @@ s.textContent = '▼';
             const message = messageEl ? messageEl.value.trim() : '';
             const link = linkEl ? linkEl.value.trim() : '';
             const cover = coverEl ? coverEl.value.trim() : '';
+            const targetUid = targetUidEl ? targetUidEl.value.trim() : '';
 
             if (!title || !message) {
                 window.adminToast('Preencha o título e a mensagem da notificação.', 'error');
+                return;
+            }
+            if (targetUid && !isUuid(targetUid)) {
+                window.adminToast('UID de destinatário inválido.', 'error');
                 return;
             }
 
@@ -8580,14 +9127,23 @@ s.textContent = '▼';
             try {
                 const data = await adminApiFetch('/api/admin/notifications', {
                     method: 'POST',
-                    body: JSON.stringify({ type, title, message, link, cover })
+                    body: JSON.stringify({ type, title, message, link, cover, targetUid: targetUid || null })
                 });
                 if (titleEl) titleEl.value = '';
                 if (messageEl) messageEl.value = '';
                 if (linkEl) linkEl.value = '';
                 if (coverEl) coverEl.value = '';
+                if (targetUidEl) targetUidEl.value = '';
+                if (targetSearchEl) targetSearchEl.value = '';
+                const selectedLbl = document.getElementById('adminNotifSelectedContentLabel');
+                if (selectedLbl) selectedLbl.textContent = 'Clique em um item abaixo';
+                window.onAdminNotifTargetUidChange();
                 renderAdminNotificationsList(data?.notifications || []);
-                window.adminToast('Notificação enviada com sucesso!', 'success');
+                if (data?.warning) {
+                    window.adminToast(data.warning, 'warning');
+                } else {
+                    window.adminToast(targetUid ? 'Notificação enviada para o usuário!' : 'Notificação enviada com sucesso!', 'success');
+                }
             } catch (err) {
                 console.error('Erro ao enviar notificação:', err);
                 window.adminToast('Erro ao enviar notificação: ' + (err.message || 'falha desconhecida'), 'error');

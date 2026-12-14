@@ -69,13 +69,15 @@ const mediaTokenRateLimiter = new SlidingWindowRateLimiter({ maxPerWindow: 1200,
 
 const fallbackTvStore = new EdgeTvCastMemoryStore();
 
+type NotificationKind = "aviso" | "lancamento" | "conteudo";
 interface SiteNotification {
   id: string;
-  type: "aviso" | "lancamento";
+  type: NotificationKind;
   title: string;
   message: string;
   link: string;
   cover: string;
+  target_uid?: string | null;
   created_at: string;
   created_by?: string | null;
 }
@@ -523,22 +525,37 @@ function computeFavoriteCategory(
   return bestCat;
 }
 
+function normalizeNotifType(rawType: unknown): NotificationKind {
+  if (rawType === "lancamento") return "lancamento";
+  if (rawType === "conteudo") return "conteudo";
+  return "aviso";
+}
+
 function normalizeNotifList(raw: unknown): SiteNotification[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((n: any) => n && typeof n === "object" && n.id && n.title)
-    .map((n: any) => ({
-      id: String(n.id).slice(0, 80),
-      type: (n.type === "lancamento" ? "lancamento" : "aviso") as "aviso" | "lancamento",
-      title: String(n.title).trim().slice(0, 140),
-      message: String(n.message || "").trim().slice(0, 500),
-      link: String(n.link || "").trim().slice(0, 500),
-      cover: safeHttpUrlServer(n.cover, ""),
-      created_at: String(n.created_at || new Date().toISOString()),
-      created_by: n.created_by ? String(n.created_by) : null
-    }))
+  const seen = new Set<string>();
+  const out: SiteNotification[] = [];
+  for (const n of raw) {
+    if (!n || typeof n !== "object" || !(n as any).id || !(n as any).title) continue;
+    const id = String((n as any).id).slice(0, 80);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const rawTarget = String((n as any).target_uid || "").trim();
+    out.push({
+      id,
+      type: normalizeNotifType((n as any).type),
+      title: String((n as any).title).trim().slice(0, 140),
+      message: String((n as any).message || "").trim().slice(0, 500),
+      link: String((n as any).link || "").trim().slice(0, 500),
+      cover: safeHttpUrlServer((n as any).cover, ""),
+      target_uid: UUID_RE.test(rawTarget) ? rawTarget : null,
+      created_at: String((n as any).created_at || new Date().toISOString()),
+      created_by: (n as any).created_by ? String((n as any).created_by) : null
+    });
+  }
+  return out
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .slice(0, 30);
+    .slice(0, 40);
 }
 
 function sanitizeNotificationLink(rawLink: unknown): string {
@@ -556,6 +573,61 @@ function isMissingNotifTableError(err: any): boolean {
     code === "PGRST205" ||
     (msg.includes("site_notifications") && (msg.includes("does not exist") || msg.includes("could not find the table")))
   );
+}
+
+function isMissingTargetUidColError(err: any): boolean {
+  const code = String(err?.code || "");
+  const msg = String(err?.message || "").toLowerCase();
+  return (code === "42703" || code === "PGRST204") && msg.includes("target_uid");
+}
+
+function isNotifTypeConstraintError(err: any): boolean {
+  const code = String(err?.code || "");
+  const msg = String(err?.message || "").toLowerCase();
+  return code === "23514" && msg.includes("type");
+}
+
+async function fetchSiteNotificationsDbEdge(db: any, includeCreatedBy = false) {
+  const fullCols = includeCreatedBy
+    ? "id, type, title, message, link, cover, target_uid, created_at, created_by"
+    : "id, type, title, message, link, cover, target_uid, created_at";
+  let res = await db
+    .from("site_notifications")
+    .select(fullCols)
+    .order("created_at", { ascending: false })
+    .limit(40);
+  if (res.error && isMissingTargetUidColError(res.error)) {
+    const legacyCols = includeCreatedBy
+      ? "id, type, title, message, link, cover, created_at, created_by"
+      : "id, type, title, message, link, cover, created_at";
+    res = await db
+      .from("site_notifications")
+      .select(legacyCols)
+      .order("created_at", { ascending: false })
+      .limit(40);
+  }
+  return res;
+}
+
+function mergeWithLocalTargetedEdge(dbRows: any[]) {
+  const localTargeted = memoryNotifications.filter((n) => Boolean(n.target_uid));
+  return normalizeNotifList([...dbRows, ...localTargeted]);
+}
+
+function filterPublicNotificationsForViewerEdge(list: SiteNotification[], viewerUid: string | null) {
+  return list
+    .filter((n) => !n.target_uid || (viewerUid && n.target_uid === viewerUid))
+    .slice(0, 30)
+    .map((n) => ({
+      id: n.id,
+      type: n.type,
+      title: n.title,
+      message: n.message,
+      link: n.link,
+      cover: n.cover,
+      is_direct: Boolean(n.target_uid),
+      created_at: n.created_at
+    }));
 }
 
 function normalizePartyInviteList(raw: unknown): PartyRoomInviteRecord[] {
@@ -2000,8 +2072,29 @@ async function handleApiOrSpecialRoute(
 
   // ==================== SITE NOTIFICATIONS ====================
   if (pathname === "/api/notifications" && method === "GET") {
+    let viewerUid: string | null = null;
+    try {
+      const authHeader = String(sanitizedReq.headers.get("authorization") || "");
+      const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (token) {
+        const { supabaseUrl, anonKey } = getSupabasePublicConfig(env);
+        const callerClient = createClient(supabaseUrl, anonKey, {
+          global: { headers: { Authorization: `Bearer ${token}` } },
+          auth: { persistSession: false, autoRefreshToken: false }
+        });
+        const { user } = await verifySupabaseAccessTokenCached(callerClient, token);
+        if (user?.id && UUID_RE.test(user.id)) {
+          viewerUid = user.id;
+        }
+      }
+    } catch {}
+
     if (memoryNotificationsFetchedAt > 0 && Date.now() - memoryNotificationsFetchedAt < NOTIFICATIONS_CACHE_TTL_MS) {
-      return jsonResponse(200, { notifications: memoryNotifications });
+      return jsonResponse(
+        200,
+        { notifications: filterPublicNotificationsForViewerEdge(memoryNotifications, viewerUid) },
+        { "Cache-Control": "private, no-store" }
+      );
     }
     try {
       const { supabaseUrl, anonKey } = getSupabasePublicConfig(env);
@@ -2009,19 +2102,23 @@ async function handleApiOrSpecialRoute(
       const db =
         svcClient ||
         createClient(supabaseUrl, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { data, error } = await db
-        .from("site_notifications")
-        .select("id, type, title, message, link, cover, created_at")
-        .order("created_at", { ascending: false })
-        .limit(30);
+      const { data, error } = await fetchSiteNotificationsDbEdge(db, false);
       if (!error && Array.isArray(data)) {
-        const cleaned = normalizeNotifList(data);
+        const cleaned = mergeWithLocalTargetedEdge(data);
         memoryNotifications = cleaned;
         memoryNotificationsFetchedAt = Date.now();
-        return jsonResponse(200, { notifications: cleaned });
+        return jsonResponse(
+          200,
+          { notifications: filterPublicNotificationsForViewerEdge(cleaned, viewerUid) },
+          { "Cache-Control": "private, no-store" }
+        );
       }
     } catch {}
-    return jsonResponse(200, { notifications: memoryNotifications });
+    return jsonResponse(
+      200,
+      { notifications: filterPublicNotificationsForViewerEdge(memoryNotifications, viewerUid) },
+      { "Cache-Control": "private, no-store" }
+    );
   }
 
   if (pathname === "/api/admin/notifications" && method === "GET") {
@@ -2030,13 +2127,9 @@ async function handleApiOrSpecialRoute(
       if ("error" in auth) return jsonResponse(auth.status, { error: auth.error });
       const db = auth.serviceClient || auth.callerClient;
       try {
-        const { data, error } = await db
-          .from("site_notifications")
-          .select("id, type, title, message, link, cover, created_at, created_by")
-          .order("created_at", { ascending: false })
-          .limit(30);
+        const { data, error } = await fetchSiteNotificationsDbEdge(db, true);
         if (!error && Array.isArray(data)) {
-          const cleaned = normalizeNotifList(data);
+          const cleaned = mergeWithLocalTargetedEdge(data);
           memoryNotifications = cleaned;
           return jsonResponse(200, { notifications: cleaned });
         }
@@ -2052,11 +2145,18 @@ async function handleApiOrSpecialRoute(
       const auth = await verifyAdminCaller(sanitizedReq, env);
       if ("error" in auth) return jsonResponse(auth.status, { error: auth.error });
       const body = await readJsonBody(sanitizedReq);
-      const type = body.type === "lancamento" ? "lancamento" : "aviso";
+      const type = normalizeNotifType(body.type);
       const title = String(body.title || "").trim().slice(0, 140);
       const message = String(body.message || "").trim().slice(0, 500);
       const link = sanitizeNotificationLink(body.link);
       const cover = safeHttpUrlServer(body.cover, "");
+      const rawTargetUid = String(body.targetUid ?? body.target_uid ?? "").trim();
+
+      if (rawTargetUid && !UUID_RE.test(rawTargetUid)) {
+        return jsonResponse(400, { error: "UID do usuário destinatário inválido." });
+      }
+      const targetUid = rawTargetUid || null;
+
       if (!title || !message) {
         return jsonResponse(400, { error: "Informe o título e a mensagem da notificação." });
       }
@@ -2068,55 +2168,74 @@ async function handleApiOrSpecialRoute(
         message,
         link,
         cover,
+        target_uid: targetUid,
         created_at: new Date().toISOString(),
         created_by: auth.user.id
       };
 
       const db = auth.serviceClient || auth.callerClient;
       let insertErr: any = null;
+      let storedLocallyOnly = false;
       try {
-        const firstTry = await db.from("site_notifications").insert({
+        const tryInsert = async (rowPayload: Record<string, any>) => {
+          let r = await db.from("site_notifications").insert(rowPayload);
+          if (r.error && String(r.error.code || "") === "23503") {
+            notif.created_by = null;
+            r = await db.from("site_notifications").insert({ ...rowPayload, created_by: null });
+          }
+          return r;
+        };
+
+        let rowToInsert: Record<string, any> = {
           id: notif.id,
           type: notif.type,
           title: notif.title,
           message: notif.message,
           link: notif.link,
           cover: notif.cover,
+          target_uid: notif.target_uid,
           created_by: auth.user.id,
           created_at: notif.created_at
-        });
+        };
+
+        const firstTry = await tryInsert(rowToInsert);
         insertErr = firstTry.error;
 
-        if (insertErr && String(insertErr.code || "") === "23503") {
-          notif.created_by = null;
-          const retryTry = await db.from("site_notifications").insert({
-            id: notif.id,
-            type: notif.type,
-            title: notif.title,
-            message: notif.message,
-            link: notif.link,
-            cover: notif.cover,
-            created_by: null,
-            created_at: notif.created_at
-          });
-          insertErr = retryTry.error;
+        if (insertErr && isNotifTypeConstraintError(insertErr)) {
+          rowToInsert = { ...rowToInsert, type: notif.type === "conteudo" ? "lancamento" : notif.type };
+          const typeRetry = await tryInsert(rowToInsert);
+          insertErr = typeRetry.error;
+        }
+
+        if (insertErr && isMissingTargetUidColError(insertErr)) {
+          if (targetUid) {
+            storedLocallyOnly = true;
+            insertErr = null;
+          } else {
+            const { target_uid: _omit, ...globalRow } = rowToInsert;
+            const globalRetry = await tryInsert(globalRow);
+            insertErr = globalRetry.error;
+            if (insertErr && isNotifTypeConstraintError(insertErr)) {
+              const typeRetry2 = await tryInsert({
+                ...globalRow,
+                type: globalRow.type === "conteudo" ? "lancamento" : globalRow.type
+              });
+              insertErr = typeRetry2.error;
+            }
+          }
         }
       } catch (ex: any) {
         insertErr = ex;
       }
 
       if (insertErr && !isMissingNotifTableError(insertErr)) {
-        return jsonResponse(500, { error: formatAdminDbError(insertErr) });
+        return jsonResponse(500, { error: formatAdminDbError(insertErr).error });
       }
 
-      if (!insertErr) {
-        const { data: latestRows, error: fetchErr } = await db
-          .from("site_notifications")
-          .select("id, type, title, message, link, cover, created_at, created_by")
-          .order("created_at", { ascending: false })
-          .limit(30);
+      if (!insertErr && !storedLocallyOnly) {
+        const { data: latestRows, error: fetchErr } = await fetchSiteNotificationsDbEdge(db, true);
         if (!fetchErr && Array.isArray(latestRows)) {
-          memoryNotifications = normalizeNotifList(latestRows);
+          memoryNotifications = mergeWithLocalTargetedEdge([notif, ...latestRows]);
           memoryNotificationsFetchedAt = Date.now();
           return jsonResponse(200, { ok: true, notification: notif, notifications: memoryNotifications });
         }
@@ -2124,7 +2243,14 @@ async function handleApiOrSpecialRoute(
 
       memoryNotifications = normalizeNotifList([notif, ...memoryNotifications]);
       memoryNotificationsFetchedAt = Date.now();
-      return jsonResponse(200, { ok: true, notification: notif, notifications: memoryNotifications });
+      return jsonResponse(200, {
+        ok: true,
+        notification: notif,
+        notifications: memoryNotifications,
+        ...(storedLocallyOnly
+          ? { warning: "Execute a migration 020_site_notifications_target_uid.sql no Supabase para persistir notificações por UID no banco." }
+          : {})
+      });
     } catch {
       return jsonResponse(500, { error: "Erro ao enviar notificação." });
     }
@@ -2147,23 +2273,21 @@ async function handleApiOrSpecialRoute(
       }
 
       if (deleteErr && !isMissingNotifTableError(deleteErr)) {
-        return jsonResponse(500, { error: formatAdminDbError(deleteErr) });
+        return jsonResponse(500, { error: formatAdminDbError(deleteErr).error });
       }
 
+      const remainingLocal = memoryNotifications.filter((n) => n.id !== id);
       if (!deleteErr) {
-        const { data: latestRows, error: fetchErr } = await db
-          .from("site_notifications")
-          .select("id, type, title, message, link, cover, created_at, created_by")
-          .order("created_at", { ascending: false })
-          .limit(30);
+        const { data: latestRows, error: fetchErr } = await fetchSiteNotificationsDbEdge(db, true);
         if (!fetchErr && Array.isArray(latestRows)) {
-          memoryNotifications = normalizeNotifList(latestRows);
+          const localTargeted = remainingLocal.filter((n) => Boolean(n.target_uid));
+          memoryNotifications = normalizeNotifList([...latestRows, ...localTargeted]);
           memoryNotificationsFetchedAt = Date.now();
           return jsonResponse(200, { ok: true, notifications: memoryNotifications });
         }
       }
 
-      memoryNotifications = normalizeNotifList(memoryNotifications.filter((n) => n.id !== id));
+      memoryNotifications = normalizeNotifList(remainingLocal);
       memoryNotificationsFetchedAt = Date.now();
       return jsonResponse(200, { ok: true, notifications: memoryNotifications });
     } catch {
@@ -2383,128 +2507,129 @@ async function handleApiOrSpecialRoute(
       const auth = await verifyAdminCaller(sanitizedReq, env);
       if ("error" in auth) return jsonResponse(auth.status, { error: auth.error });
 
-      const PAGE_SIZE = 1000;
-      const MAX_PAGES = 100;
+      const rawLimit = Number(url.searchParams.get("limit"));
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(50, Math.floor(rawLimit)) : 10;
+      const search = String(url.searchParams.get("search") || "").trim().slice(0, 120);
+      const filter = String(url.searchParams.get("filter") || "all").trim();
+      const dbClient = auth.serviceClient || auth.callerClient;
 
-      if (auth.serviceClient) {
-        const allProfiles: any[] = [];
-        const seenProfileIds = new Set<string>();
-        for (let page = 0; page < MAX_PAGES; page++) {
-          const from = page * PAGE_SIZE;
-          const to = from + PAGE_SIZE - 1;
-          const { data: batch, error: profErr } = await auth.serviceClient
-            .from("profiles")
-            .select(
-              "id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at"
-            )
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: false })
-            .range(from, to);
-          if (profErr) throw profErr;
-          const rows = Array.isArray(batch) ? batch : [];
-          for (const row of rows) {
-            if (row?.id && !seenProfileIds.has(row.id)) {
-              seenProfileIds.add(row.id);
-              allProfiles.push(row);
-            }
+      const buildCountsAndRows = async (client: any) => {
+        const applyFilterTo = (q: any, flt: string) => {
+          if (flt === "vip") return q.eq("vip", true);
+          if (flt === "vipDuo") return q.eq("vip_duo", true);
+          if (flt === "common") return q.eq("vip", false);
+          if (flt === "banned") return q.eq("banned", true);
+          return q;
+        };
+
+        const applySearchTo = (q: any, term: string) => {
+          if (!term) return q;
+          if (UUID_RE.test(term)) {
+            return q.eq("id", term);
           }
-          if (rows.length < PAGE_SIZE) break;
+          const safePattern = term.replace(/[%_,()]/g, " ").trim().replace(/\s+/g, " ");
+          if (!safePattern) return q;
+          return q.or(
+            `display_name.ilike.%${safePattern}%,email.ilike.%${safePattern}%,partner_name.ilike.%${safePattern}%`
+          );
+        };
+
+        const baseSelect =
+          "id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at";
+
+        let listQuery = client
+          .from("profiles")
+          .select(baseSelect, { count: search || filter !== "all" ? "exact" : undefined })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(limit);
+        listQuery = applyFilterTo(listQuery, filter);
+        listQuery = applySearchTo(listQuery, search);
+
+        const [listRes, totalRes, vipRes, vipDuoRes, bannedRes] = await Promise.all([
+          listQuery,
+          client.from("profiles").select("id", { count: "exact", head: true }),
+          client.from("profiles").select("id", { count: "exact", head: true }).eq("vip", true),
+          client.from("profiles").select("id", { count: "exact", head: true }).eq("vip_duo", true),
+          client.from("profiles").select("id", { count: "exact", head: true }).eq("banned", true)
+        ]);
+
+        if (listRes.error) return { error: listRes.error, rows: null, stats: null, filteredTotal: 0 };
+
+        const rows = Array.isArray(listRes.data) ? listRes.data : [];
+        if (auth.serviceClient && rows.length > 0) {
+          const missingEmail = rows.filter((r: any) => !r?.email && r?.id).slice(0, 15);
+          if (missingEmail.length > 0) {
+            await Promise.all(
+              missingEmail.map(async (r: any) => {
+                try {
+                  const { data: auData } = await auth.serviceClient!.auth.admin.getUserById(r.id);
+                  if (auData?.user) {
+                    r.email = auData.user.email || r.email || null;
+                    r.last_sign_in_at = auData.user.last_sign_in_at || null;
+                  }
+                } catch {}
+              })
+            );
+          }
         }
 
-        const authUsersById = new Map<string, { email?: string; last_sign_in_at?: string | null }>();
-        try {
-          for (let page = 1; page <= MAX_PAGES; page++) {
-            const { data: listed } = await auth.serviceClient.auth.admin.listUsers({ page, perPage: PAGE_SIZE });
-            const batch = listed?.users || [];
-            for (const au of batch) {
-              authUsersById.set(au.id, { email: au.email || undefined, last_sign_in_at: au.last_sign_in_at || null });
-            }
-            if (batch.length < PAGE_SIZE) break;
-          }
-        } catch {}
+        const total = Number(totalRes?.count ?? rows.length) || 0;
+        const vip = Number(vipRes?.count ?? 0) || 0;
+        const vipDuo = Number(vipDuoRes?.count ?? 0) || 0;
+        const banned = Number(bannedRes?.count ?? 0) || 0;
+        const filteredTotal =
+          search || filter !== "all" ? Number(listRes.count ?? rows.length) : total;
 
-        const merged = allProfiles.map((p: any) => {
-          const au = authUsersById.get(p.id);
-          return { ...p, email: au?.email || p.email || null, last_sign_in_at: au?.last_sign_in_at || null };
-        });
-        return jsonResponse(200, { users: merged });
-      }
-
-      const rpcUsers: any[] = [];
-      const seenRpcIds = new Set<string>();
-      let rpcFirstError: any = null;
-      for (let page = 0; page < MAX_PAGES; page++) {
-        const from = page * PAGE_SIZE;
-        const to = from + PAGE_SIZE - 1;
-        const rpcRes = await auth.callerClient.rpc("admin_list_users").range(from, to);
-        if (rpcRes.error) {
-          if (page === 0) rpcFirstError = rpcRes.error;
-          break;
-        }
-        const rows = Array.isArray(rpcRes.data) ? rpcRes.data : [];
-        for (const row of rows) {
-          if (row?.id && !seenRpcIds.has(row.id)) {
-            seenRpcIds.add(row.id);
-            rpcUsers.push(row);
-          }
-        }
-        if (rows.length < PAGE_SIZE) {
-          return jsonResponse(200, { users: rpcUsers });
-        }
-      }
-      if (!rpcFirstError && rpcUsers.length > 0) {
-        return jsonResponse(200, { users: rpcUsers });
-      }
-
-      const fetchFallbackProfilesPaged = async () => {
-        const allRows: any[] = [];
-        const seenIds = new Set<string>();
-        for (let page = 0; page < MAX_PAGES; page++) {
-          const from = page * PAGE_SIZE;
-          const to = from + PAGE_SIZE - 1;
-          const { data: batch, error: batchErr } = await auth.callerClient
-            .from("profiles")
-            .select(
-              "id, display_name, email, photo_url, role, vip, premium, vip_duo, tickets, banned, partner_uid, partner_name, partner_data, created_at"
-            )
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: false })
-            .range(from, to);
-          if (batchErr) {
-            if (page === 0) return { data: null, error: batchErr };
-            break;
-          }
-          const rows = Array.isArray(batch) ? batch : [];
-          for (const row of rows) {
-            if (row?.id && !seenIds.has(row.id)) {
-              seenIds.add(row.id);
-              allRows.push(row);
-            }
-          }
-          if (rows.length < PAGE_SIZE) break;
-        }
-        return { data: allRows, error: null };
+        return { error: null, rows, stats: { total, vip, vipDuo, banned }, filteredTotal };
       };
 
-      const [{ data: isAdminRpc }, { data: fallbackProfiles, error: fallbackErr }] = await Promise.all([
-        auth.callerClient.rpc("is_app_admin", { p_uid: auth.user.id }),
-        fetchFallbackProfilesPaged()
-      ]);
-
-      if (fallbackErr) {
-        const mapped = formatAdminDbError(rpcFirstError || fallbackErr);
-        return jsonResponse(mapped.status, { error: mapped.error, needsMigration: mapped.needsMigration });
+      const directResult = await buildCountsAndRows(dbClient);
+      if (!directResult.error && Array.isArray(directResult.rows)) {
+        if (auth.serviceClient || directResult.rows.length > 1 || (directResult.stats?.total ?? 0) <= 1 || search || filter !== "all") {
+          return jsonResponse(200, {
+            users: directResult.rows,
+            stats: directResult.stats,
+            filteredTotal: directResult.filteredTotal
+          });
+        }
       }
 
-      const rows = Array.isArray(fallbackProfiles) ? fallbackProfiles : [];
-      if (isAdminRpc === true || rows.length > 1) {
-        return jsonResponse(200, { users: rows });
+      const rpcRes = await auth.callerClient.rpc("admin_list_users").range(0, 999);
+      if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+        const allRows = rpcRes.data;
+        const stats = {
+          total: allRows.length,
+          vip: allRows.filter((u: any) => Boolean(u.vip)).length,
+          vipDuo: allRows.filter((u: any) => Boolean(u.vip_duo)).length,
+          banned: allRows.filter((u: any) => Boolean(u.banned)).length
+        };
+        const term = search.toLowerCase();
+        const filteredRows = allRows.filter((u: any) => {
+          if (term) {
+            const name = String(u.display_name || "").toLowerCase();
+            const email = String(u.email || "").toLowerCase();
+            const uid = String(u.id || "").toLowerCase();
+            const partner = String(u.partner_name || "").toLowerCase();
+            if (!name.includes(term) && !email.includes(term) && !uid.includes(term) && !partner.includes(term)) {
+              return false;
+            }
+          }
+          if (filter === "vip" && !u.vip) return false;
+          if (filter === "vipDuo" && !u.vip_duo) return false;
+          if (filter === "common" && u.vip) return false;
+          if (filter === "banned" && !u.banned) return false;
+          return true;
+        });
+        return jsonResponse(200, {
+          users: filteredRows.slice(0, limit),
+          stats,
+          filteredTotal: filteredRows.length
+        });
       }
-      if (rpcFirstError) {
-        const mapped = formatAdminDbError(rpcFirstError);
-        return jsonResponse(mapped.status, { error: mapped.error, needsMigration: mapped.needsMigration });
-      }
-      return jsonResponse(200, { users: rows });
+
+      const mapped = formatAdminDbError(directResult.error || rpcRes.error);
+      return jsonResponse(mapped.status, { error: mapped.error, needsMigration: mapped.needsMigration });
     } catch (err: any) {
       const mapped = formatAdminDbError(err);
       return jsonResponse(mapped.status, { error: mapped.error, needsMigration: mapped.needsMigration });
@@ -2676,7 +2801,13 @@ async function handleApiOrSpecialRoute(
       const auth = await verifyAdminCaller(sanitizedReq, env);
       if ("error" in auth) return jsonResponse(auth.status, { error: auth.error });
 
+      const rawLimit = Number(url.searchParams.get("limit"));
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(50, Math.floor(rawLimit)) : 10;
+      const search = String(url.searchParams.get("search") || "").trim().toLowerCase().slice(0, 120);
+      const filter = String(url.searchParams.get("filter") || "all").trim();
+
       const attachTvStats = async (rooms: any[]) => {
+        if (!rooms.length) return [];
         let viewerCounts: Record<string, number> = {};
         try {
           const doStub = getTvCastStub(env);
@@ -2691,69 +2822,104 @@ async function handleApiOrSpecialRoute(
         return rooms.map((room) => ({ ...room, tv_viewers: viewerCounts[room.id] || 0 }));
       };
 
+      const filterAndSliceRooms = (allRooms: any[]) => {
+        const stats = {
+          total: allRooms.length,
+          publicCount: allRooms.filter((r: any) => !r.is_private).length,
+          privateCount: allRooms.filter((r: any) => Boolean(r.is_private)).length,
+          connectedViewers: allRooms.reduce((acc: number, r: any) => acc + Number(r.present_count || 0), 0)
+        };
+        const filtered = allRooms.filter((r: any) => {
+          const pCount = Number(r.present_count || 0);
+          if (filter === "online" && pCount <= 0) return false;
+          if (filter === "public" && r.is_private) return false;
+          if (filter === "private" && !r.is_private) return false;
+          if (search) {
+            const hay = [r.name, r.code, r.host_name, r.media_title, r.id]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+            if (!hay.includes(search)) return false;
+          }
+          return true;
+        });
+        return {
+          stats,
+          filteredTotal: filtered.length,
+          sliced: filtered.slice(0, limit)
+        };
+      };
+
       const rpcRes = await auth.callerClient.rpc("admin_get_rooms_overview");
       if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-        let roomsList = rpcRes.data;
-        const needsMessageCount = roomsList.some(
-          (r: any) => r.message_count === undefined || r.message_count === null
-        );
-        if (needsMessageCount && roomsList.length > 0) {
-          const countClient = auth.serviceClient || auth.callerClient;
-          try {
-            const roomIds = roomsList.map((r: any) => r.id).filter(Boolean).slice(0, 200);
-            const { data: msgRows } = roomIds.length
-              ? await countClient.from("messages").select("room_id").in("room_id", roomIds).limit(5000)
-              : { data: [] };
-            if (Array.isArray(msgRows) && msgRows.length > 0) {
-              const msgCountMap = new Map<string, number>();
-              for (const row of msgRows) {
-                if (row?.room_id) msgCountMap.set(row.room_id, (msgCountMap.get(row.room_id) || 0) + 1);
-              }
-              roomsList = roomsList.map((r: any) => ({
-                ...r,
-                message_count: r.message_count ?? msgCountMap.get(r.id) ?? 0
-              }));
-            }
-          } catch {}
-        }
-        return jsonResponse(200, { rooms: await attachTvStats(roomsList) });
+        const { stats, filteredTotal, sliced } = filterAndSliceRooms(rpcRes.data);
+        return jsonResponse(200, { rooms: await attachTvStats(sliced), stats, filteredTotal });
       }
 
       const fallbackClient = auth.serviceClient || auth.callerClient;
-      const [{ data: rooms }, { data: states }, { data: members }, { data: profiles }, { data: msgRows }] =
-        await Promise.all([
-          fallbackClient
-            .from("rooms")
-            .select("id, code, name, is_private, host_id, admin_id, is_active, created_with_ticket, created_at")
-            .order("created_at", { ascending: false })
-            .limit(200),
-          fallbackClient.from("room_state").select("room_id, media_title, media_cover, player_type, is_playing").limit(200),
-          fallbackClient
-            .from("room_members")
-            .select("room_id, status, is_auditor, is_present, last_seen")
-            .eq("status", "approved")
-            .eq("is_auditor", false)
-            .eq("is_present", true)
-            .limit(1000),
-          fallbackClient.from("profiles").select("id, display_name").limit(1000),
-          fallbackClient.from("messages").select("room_id").limit(5000)
+      const cutoffIso = new Date(Date.now() - 90_000).toISOString();
+
+      let roomQuery = fallbackClient
+        .from("rooms")
+        .select("id, code, name, is_private, host_id, admin_id, is_active, created_with_ticket, created_at", {
+          count: search || filter !== "all" ? "exact" : undefined
+        })
+        .order("created_at", { ascending: false })
+        .limit(filter === "online" ? 100 : limit);
+
+      if (filter === "public") roomQuery = roomQuery.eq("is_private", false);
+      if (filter === "private") roomQuery = roomQuery.eq("is_private", true);
+      if (search) {
+        const safePattern = search.replace(/[%_,()]/g, " ").trim().replace(/\s+/g, " ");
+        if (safePattern) {
+          roomQuery = roomQuery.or(`name.ilike.%${safePattern}%,code.ilike.%${safePattern}%`);
+        }
+      }
+
+      const [roomsRes, totalRoomsRes, publicRoomsRes, activeMembersRes] = await Promise.all([
+        roomQuery,
+        fallbackClient.from("rooms").select("id", { count: "exact", head: true }),
+        fallbackClient.from("rooms").select("id", { count: "exact", head: true }).eq("is_private", false),
+        fallbackClient
+          .from("room_members")
+          .select("room_id", { count: "exact" })
+          .eq("status", "approved")
+          .eq("is_auditor", false)
+          .eq("is_present", true)
+          .gte("last_seen", cutoffIso)
+          .limit(500)
+      ]);
+
+      if (Array.isArray(roomsRes.data)) {
+        const rooms = roomsRes.data;
+        const roomIds = rooms.map((r: any) => r.id).filter(Boolean);
+        const hostIds = Array.from(new Set(rooms.map((r: any) => r.host_id).filter(Boolean)));
+
+        const [{ data: states }, { data: profiles }] = await Promise.all([
+          roomIds.length
+            ? fallbackClient
+                .from("room_state")
+                .select("room_id, media_title, media_cover, player_type, is_playing")
+                .in("room_id", roomIds)
+            : Promise.resolve({ data: [] }),
+          hostIds.length
+            ? fallbackClient.from("profiles").select("id, display_name").in("id", hostIds)
+            : Promise.resolve({ data: [] })
         ]);
 
-      if (Array.isArray(rooms)) {
         const stateMap = new Map((states || []).map((s: any) => [s.room_id, s]));
         const profMap = new Map((profiles || []).map((p: any) => [p.id, p.display_name]));
-        const msgCountMap = new Map<string, number>();
-        for (const msg of msgRows || []) {
-          if (msg?.room_id) msgCountMap.set(msg.room_id, (msgCountMap.get(msg.room_id) || 0) + 1);
-        }
-        const cutoff = Date.now() - 90_000;
         const countMap = new Map<string, number>();
-        for (const m of members || []) {
-          const seenAt = m.last_seen ? new Date(m.last_seen).getTime() : 0;
-          if (seenAt >= cutoff) countMap.set(m.room_id, (countMap.get(m.room_id) || 0) + 1);
+        for (const m of activeMembersRes.data || []) {
+          if (m?.room_id) countMap.set(m.room_id, (countMap.get(m.room_id) || 0) + 1);
         }
 
-        const merged = rooms.map((r: any) => {
+        const total = Number(totalRoomsRes?.count ?? rooms.length) || 0;
+        const publicCount = Number(publicRoomsRes?.count ?? 0) || 0;
+        const privateCount = Math.max(0, total - publicCount);
+        const connectedViewers = Number(activeMembersRes?.count ?? (activeMembersRes.data || []).length) || 0;
+
+        let merged = rooms.map((r: any) => {
           const st: any = stateMap.get(r.id) || {};
           return {
             ...r,
@@ -2762,11 +2928,20 @@ async function handleApiOrSpecialRoute(
             media_cover: st.media_cover || null,
             player_type: st.player_type || "auto",
             is_playing: Boolean(st.is_playing),
-            present_count: countMap.get(r.id) || 0,
-            message_count: msgCountMap.get(r.id) || 0
+            present_count: countMap.get(r.id) || 0
           };
         });
-        return jsonResponse(200, { rooms: await attachTvStats(merged) });
+
+        if (filter === "online") {
+          merged = merged.filter((r: any) => r.present_count > 0);
+        }
+
+        const sliced = merged.slice(0, limit);
+        return jsonResponse(200, {
+          rooms: await attachTvStats(sliced),
+          stats: { total, publicCount, privateCount, connectedViewers },
+          filteredTotal: search || filter !== "all" ? Number(roomsRes.count ?? merged.length) : total
+        });
       }
 
       const mapped = formatAdminDbError(rpcRes.error);

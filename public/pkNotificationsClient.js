@@ -262,23 +262,26 @@
         } catch (_) {}
     }
 
-    function normalizeNotificationList(raw) {
+    function normalizeNotificationList(raw, viewerUid) {
         if (!Array.isArray(raw)) return [];
         var seen = new Set();
         var out = [];
         for (var i = 0; i < raw.length; i++) {
             var n = raw[i];
             if (!n || typeof n !== 'object' || !n.id || !n.title) continue;
+            if (n.target_uid && (!viewerUid || String(n.target_uid) !== String(viewerUid))) continue;
             var id = String(n.id).slice(0, 80);
             if (seen.has(id)) continue;
             seen.add(id);
+            var nType = n.type === 'lancamento' ? 'lancamento' : (n.type === 'conteudo' ? 'conteudo' : 'aviso');
             out.push({
                 id: id,
-                type: n.type === 'lancamento' ? 'lancamento' : 'aviso',
+                type: nType,
                 title: String(n.title || '').trim().slice(0, 140),
                 message: String(n.message || '').trim().slice(0, 500),
                 link: sanitizeLink(n.link),
                 cover: safeHttpUrl(n.cover, ''),
+                is_direct: Boolean(n.is_direct || n.target_uid),
                 created_at: String(n.created_at || new Date().toISOString())
             });
         }
@@ -332,6 +335,8 @@
             '.pk-notif-cover{width:40px;height:52px;border-radius:7px;object-fit:cover;flex-shrink:0;background:#1f1f24;border:1px solid rgba(255,255,255,0.12);}' +
             '.pk-notif-tag{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:9px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;}' +
             '.pk-notif-tag.launch{background:rgba(229,9,20,0.22);color:#fca5a5;}' +
+            '.pk-notif-tag.content{background:rgba(56,189,248,0.22);color:#7dd3fc;}' +
+            '.pk-notif-tag.direct{background:rgba(168,85,247,0.22);color:#d8b4fe;}' +
             '.pk-notif-tag.notice{background:rgba(245,158,11,0.22);color:#fcd34d;}' +
             '.pk-notif-tag.friend-req{background:rgba(0,99,229,0.26);color:#93c5fd;}' +
             '.pk-notif-tag.friend-ok{background:rgba(16,185,129,0.24);color:#6ee7b7;}' +
@@ -822,18 +827,28 @@
         for (var i = 0; i < state.notifications.length; i++) {
             var n = state.notifications[i];
             var isLaunch = n.type === 'lancamento';
+            var isContent = n.type === 'conteudo';
             var isUnread = !counts.seenSet.has(String(n.id)) || state.unreadSnapshotIds.has(String(n.id));
             var timeStr = formatRelativeTime(n.created_at);
             var safeHref = sanitizeLink(n.link);
+            var iconStyle = isLaunch
+                ? 'background:rgba(229,9,20,0.18);color:#f87171;'
+                : (isContent ? 'background:rgba(56,189,248,0.18);color:#38bdf8;' : 'background:rgba(245,158,11,0.18);color:#fbbf24;');
+            var iconCls = isLaunch ? 'fa-film' : (isContent ? 'fa-play-circle' : 'fa-bullhorn');
+            var tagCls = isLaunch ? 'launch' : (isContent ? 'content' : 'notice');
+            var tagLabel = isLaunch ? 'Lançamento' : (isContent ? 'Conteúdo' : 'Aviso');
             var thumbHtml = n.cover
                 ? '<img class="pk-notif-cover" src="' + escapeHtml(n.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer">'
-                : '<div class="pk-notif-icon" style="' + (isLaunch ? 'background:rgba(229,9,20,0.18);color:#f87171;' : 'background:rgba(245,158,11,0.18);color:#fbbf24;') + '"><i class="fas ' + (isLaunch ? 'fa-film' : 'fa-bullhorn') + '"></i></div>';
+                : '<div class="pk-notif-icon" style="' + iconStyle + '"><i class="fas ' + iconCls + '"></i></div>';
 
             var inner =
                 thumbHtml +
                 '<div style="min-width:0;flex:1;">' +
                     '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">' +
-                        '<span class="pk-notif-tag ' + (isLaunch ? 'launch' : 'notice') + '">' + (isLaunch ? 'Lançamento' : 'Aviso') + '</span>' +
+                        '<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">' +
+                            '<span class="pk-notif-tag ' + tagCls + '">' + tagLabel + '</span>' +
+                            (n.is_direct ? '<span class="pk-notif-tag direct">Para você</span>' : '') +
+                        '</div>' +
                         (timeStr ? '<span style="font-size:10px;color:#8c8c8c;white-space:nowrap;">' + escapeHtml(timeStr) + '</span>' : '') +
                     '</div>' +
                     '<div style="font-size:12.5px;font-weight:700;color:#fff;line-height:1.25;word-break:break-word;">' + escapeHtml(n.title) + '</div>' +
@@ -861,19 +876,25 @@
     }
 
     async function fetchAdminNotificationsFromServer(force) {
+        var sess = readAuthSession();
+        var viewerUid = sess && sess.user && sess.user.id ? String(sess.user.id) : null;
         var now = Date.now();
-        if (!force && state.loaded && now - state.lastFetchedAt < FETCH_TTL_MS) {
+        if (!force && state.loaded && state.lastNotifUid === viewerUid && now - state.lastFetchedAt < FETCH_TTL_MS) {
             return state.notifications;
         }
         if (state.loadingPromise) return state.loadingPromise;
 
         state.loadingPromise = (async function () {
             var fetched = null;
+            var reqHeaders = { Accept: 'application/json' };
+            if (sess && sess.access_token) {
+                reqHeaders.Authorization = 'Bearer ' + sess.access_token;
+            }
             try {
                 var resp = await fetch('/api/notifications', {
                     method: 'GET',
                     cache: 'no-store',
-                    headers: { Accept: 'application/json' }
+                    headers: reqHeaders
                 });
                 if (resp && resp.ok) {
                     var ct = String(resp.headers.get('content-type') || '').toLowerCase();
@@ -887,19 +908,35 @@
             } catch (_) {}
 
             if (!Array.isArray(fetched)) {
+                var sbAuthToken = (sess && sess.access_token) ? sess.access_token : SUPABASE_ANON_KEY;
+                var sbSelectCols = 'id,type,title,message,link,cover,target_uid,created_at';
                 try {
                     var sbResp = await fetch(
-                        SUPABASE_URL + '/rest/v1/site_notifications?select=id,type,title,message,link,cover,created_at&order=created_at.desc&limit=30',
+                        SUPABASE_URL + '/rest/v1/site_notifications?select=' + sbSelectCols + '&order=created_at.desc&limit=30',
                         {
                             method: 'GET',
                             cache: 'no-store',
                             headers: {
                                 apikey: SUPABASE_ANON_KEY,
-                                Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
+                                Authorization: 'Bearer ' + sbAuthToken,
                                 Accept: 'application/json'
                             }
                         }
                     );
+                    if (sbResp && !sbResp.ok && sbResp.status === 400) {
+                        sbResp = await fetch(
+                            SUPABASE_URL + '/rest/v1/site_notifications?select=id,type,title,message,link,cover,created_at&order=created_at.desc&limit=30',
+                            {
+                                method: 'GET',
+                                cache: 'no-store',
+                                headers: {
+                                    apikey: SUPABASE_ANON_KEY,
+                                    Authorization: 'Bearer ' + sbAuthToken,
+                                    Accept: 'application/json'
+                                }
+                            }
+                        );
+                    }
                     if (sbResp && sbResp.ok) {
                         var sbRows = await sbResp.json().catch(function () { return null; });
                         if (Array.isArray(sbRows)) {
@@ -909,8 +946,9 @@
                 } catch (_) {}
             }
 
+            state.lastNotifUid = viewerUid;
             if (Array.isArray(fetched)) {
-                state.notifications = normalizeNotificationList(fetched);
+                state.notifications = normalizeNotificationList(fetched, viewerUid);
                 state.loaded = true;
                 state.lastFetchedAt = Date.now();
             } else {
