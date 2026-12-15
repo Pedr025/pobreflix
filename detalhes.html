@@ -1021,6 +1021,8 @@
             border-radius: 24px;
             max-width: 440px;
             width: 100%;
+            max-height: 92vh;
+            overflow-y: auto;
             border: 1px solid rgba(106, 90, 205, 0.3);
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 15px rgba(106, 90, 205, 0.1);
         }
@@ -1071,7 +1073,11 @@
         }
         .wp-privacy-card.active {
             border-color: var(--accent-color);
-            background: rgba(106, 90, 205, 0.05);
+            background: rgba(106, 90, 205, 0.08);
+        }
+        .wp-privacy-card.cinema-active.active {
+            border-color: #e50914;
+            background: rgba(229, 9, 20, 0.1);
         }
         .wp-privacy-card i {
             font-size: 18px;
@@ -1079,6 +1085,9 @@
         }
         .wp-privacy-card.active i {
             color: var(--accent-color);
+        }
+        .wp-privacy-card.cinema-active.active i {
+            color: #e50914;
         }
         .wp-privacy-title {
             font-weight: 700;
@@ -1613,6 +1622,23 @@
             <div class="wp-form-group">
                 <label class="wp-label">Nome da Sala (Opcional)</label>
                 <input type="text" id="wpRoomName" placeholder="Ex: Maratona de Filmes 🍿" class="wp-input">
+            </div>
+
+            <!-- Room Mode -->
+            <div class="wp-form-group">
+                <label class="wp-label">Modo da Sala</label>
+                <div class="wp-privacy-options">
+                    <div id="wpModeNormal" onclick="window.setWpMode('normal')" class="wp-privacy-card active">
+                        <i class="fas fa-tv"></i>
+                        <span class="wp-privacy-title">Normal</span>
+                        <span class="wp-privacy-desc">Watch Party clássica</span>
+                    </div>
+                    <div id="wpModeCinema" onclick="window.setWpMode('cinema')" class="wp-privacy-card cinema-active">
+                        <i class="fas fa-film"></i>
+                        <span class="wp-privacy-title">Cinema Virtual</span>
+                        <span class="wp-privacy-desc">Sala com câmera e mic</span>
+                    </div>
+                </div>
             </div>
 
             <!-- Privacy -->
@@ -2630,6 +2656,7 @@
         let currentUser = null;
         let currentUserProfile = null;
         let isPrivateRoom = false;
+        let wpRoomMode = 'normal';
 
         initGlobalAvatarSync({
             onUserLoaded: (user, profile) => {
@@ -2638,13 +2665,14 @@
             }
         });
 
-        function generateRoomCode() {
+        function generateRoomCode(mode = 'normal') {
             const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
             let code = '';
             for (let i = 0; i < 6; i++) {
                 code += chars.charAt(Math.floor(Math.random() * chars.length));
             }
-            return code;
+            const prefix = String(mode || '').toLowerCase() === 'cinema' ? 'CV' : 'PK';
+            return `${prefix}-${code}`;
         }
 
         window.openWatchPartyModal = async function() {
@@ -2667,6 +2695,8 @@
 
             const wpModal = document.getElementById('watchPartyModal');
             if (wpModal) {
+                window.setWpMode('normal');
+                window.setWpPrivacy(false);
                 wpModal.style.display = 'flex';
                 const errEl = document.getElementById('wpErrorFeedback');
                 if (errEl) {
@@ -2695,6 +2725,19 @@
 
         window.openWatchPartyModalFromEpisode = function() {
             window.openWatchPartyModal();
+        };
+
+        window.setWpMode = function(mode) {
+            wpRoomMode = String(mode || '').toLowerCase() === 'cinema' ? 'cinema' : 'normal';
+            const normalCard = document.getElementById('wpModeNormal');
+            const cinemaCard = document.getElementById('wpModeCinema');
+            if (wpRoomMode === 'cinema') {
+                normalCard?.classList.remove('active');
+                cinemaCard?.classList.add('active');
+            } else {
+                normalCard?.classList.add('active');
+                cinemaCard?.classList.remove('active');
+            }
         };
 
         window.setWpPrivacy = function(isPrivate) {
@@ -2742,7 +2785,7 @@
             }
 
             try {
-                const code = generateRoomCode();
+                const code = generateRoomCode(wpRoomMode);
                 const displayName = currentUserProfile?.display_name || activeUser.user_metadata?.display_name || activeUser.email.split('@')[0];
                 const defaultName = roomName || `Sala de ${displayName}`;
                 const target = window.currentPlayerTarget;
@@ -2783,7 +2826,7 @@
                 });
 
                 if (error) throw error;
-                window.location.href = `pkparty.html?room=${code}`;
+                window.location.href = `pkparty.html?room=${encodeURIComponent(code)}`;
             } catch (err) {
                 console.error("Error creating room:", err);
                 const errEl = document.getElementById('wpErrorFeedback');
