@@ -1250,6 +1250,32 @@ async function handleApiOrSpecialRoute(
     });
   }
 
+  // ==================== CINEMA VIRTUAL BACKDROP PROXY ====================
+  if (pathname === "/api/cinema-backdrop" && (method === "GET" || method === "HEAD")) {
+    const rawVariant = String(url.searchParams.get("variant") || "desktop").toLowerCase();
+    const targetUrl =
+      rawVariant === "mobile"
+        ? "https://res.cloudinary.com/dsp0wwibk/image/upload/v1797364058/media-generation-pk-cinema-realista-bruta-mobil-0-45aa4c5d-c424-417d-8e99-30e4468a2b57_dunocg.webp"
+        : "https://res.cloudinary.com/dsp0wwibk/image/upload/v1797363524/Sala_de_cinema_realista_bruta_sem_topo_sd45op.webp";
+    const upstream = await fetch(targetUrl, {
+      method: method === "HEAD" ? "HEAD" : "GET",
+      headers: {
+        "Accept": "image/webp,image/*,*/*;q=0.8"
+      }
+    });
+    if (!upstream.ok) {
+      return jsonResponse(502, { error: "Falha ao carregar cenário do cinema." });
+    }
+    const headers = new Headers();
+    headers.set("Content-Type", upstream.headers.get("content-type") || "image/webp");
+    headers.set("Cache-Control", "public, max-age=86400");
+    headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+    return new Response(method === "HEAD" ? null : upstream.body, {
+      status: 200,
+      headers
+    });
+  }
+
   // ==================== STREAM VIDEO PROXY ====================
   if (pathname === "/api/stream-video" && (method === "GET" || method === "HEAD")) {
     const originCheck = validateMediaRequestOrigin(

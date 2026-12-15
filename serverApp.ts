@@ -281,8 +281,8 @@ ${ldJson}
 
   // Cinema Virtual backdrop proxy (bypasses upstream Cross-Origin-Resource-Policy: same-origin for raw Muse URLs)
   const cinemaBackdropUrls: Record<"desktop" | "mobile", string> = {
-    desktop: "https://muse.ai/files/899917066532896/2398044987638939/ttyqbgbsby0swkzk4tqt0cb0/media-generation-pk-cinema-realista-bruta-sem-t-0-8acc9d05-5232-4465-b0b1-ad5cf49e49f8.webp",
-    mobile: "https://muse.ai/files/899917066532896/1139415195724591/d05vvn4sxb6o8xiqwhj27mha/media-generation-pk-cinema-realista-bruta-mobil-0-45aa4c5d-c424-417d-8e99-30e4468a2b57.webp"
+    desktop: "https://res.cloudinary.com/dsp0wwibk/image/upload/v1797363524/Sala_de_cinema_realista_bruta_sem_topo_sd45op.webp",
+    mobile: "https://res.cloudinary.com/dsp0wwibk/image/upload/v1797364058/media-generation-pk-cinema-realista-bruta-mobil-0-45aa4c5d-c424-417d-8e99-30e4468a2b57_dunocg.webp"
   };
   const cinemaBackdropCache = new Map<string, { buffer: Buffer; contentType: string }>();
   const cinemaBackdropInflight = new Map<string, Promise<{ buffer: Buffer; contentType: string }>>();

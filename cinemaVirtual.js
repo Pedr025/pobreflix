@@ -182,8 +182,9 @@ class CinemaVirtualController {
     if (W <= 0 || H <= 0) return;
 
     const useMobile = window.innerWidth <= 760 || (W < H && W <= 900);
-    const variant = useMobile ? 'mobile' : 'desktop';
-    const targetSrc = `/api/cinema-backdrop?variant=${variant}`;
+    const targetSrc = useMobile
+      ? 'https://res.cloudinary.com/dsp0wwibk/image/upload/v1797364058/media-generation-pk-cinema-realista-bruta-mobil-0-45aa4c5d-c424-417d-8e99-30e4468a2b57_dunocg.webp'
+      : 'https://res.cloudinary.com/dsp0wwibk/image/upload/v1797363524/Sala_de_cinema_realista_bruta_sem_topo_sd45op.webp';
     if (bgImg && bgImg.getAttribute('src') !== targetSrc) {
       bgImg.setAttribute('src', targetSrc);
     }
