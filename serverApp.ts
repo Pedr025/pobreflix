@@ -279,6 +279,56 @@ ${ldJson}
     });
   });
 
+  // Cinema Virtual backdrop proxy (bypasses upstream Cross-Origin-Resource-Policy: same-origin for raw Muse URLs)
+  const cinemaBackdropUrls: Record<"desktop" | "mobile", string> = {
+    desktop: "https://muse.ai/files/899917066532896/2398044987638939/ttyqbgbsby0swkzk4tqt0cb0/media-generation-pk-cinema-realista-bruta-sem-t-0-8acc9d05-5232-4465-b0b1-ad5cf49e49f8.webp",
+    mobile: "https://muse.ai/files/899917066532896/1139415195724591/d05vvn4sxb6o8xiqwhj27mha/media-generation-pk-cinema-realista-bruta-mobil-0-45aa4c5d-c424-417d-8e99-30e4468a2b57.webp"
+  };
+  const cinemaBackdropCache = new Map<string, { buffer: Buffer; contentType: string }>();
+  const cinemaBackdropInflight = new Map<string, Promise<{ buffer: Buffer; contentType: string }>>();
+
+  app.get("/api/cinema-backdrop", async (req, res) => {
+    const rawVariant = String(req.query.variant || "desktop").toLowerCase();
+    const variant: "desktop" | "mobile" = rawVariant === "mobile" ? "mobile" : "desktop";
+    try {
+      let cached = cinemaBackdropCache.get(variant);
+      if (!cached) {
+        let pending = cinemaBackdropInflight.get(variant);
+        if (!pending) {
+          pending = (async () => {
+            const upstream = await fetch(cinemaBackdropUrls[variant], {
+              headers: {
+                "User-Agent": "Mozilla/5.0 (compatible; PKFilmes/1.0)",
+                "Accept": "image/webp,image/*,*/*;q=0.8"
+              }
+            });
+            if (!upstream.ok) {
+              throw new Error(`Upstream backdrop status ${upstream.status}`);
+            }
+            const arr = await upstream.arrayBuffer();
+            const entry = {
+              buffer: Buffer.from(arr),
+              contentType: upstream.headers.get("content-type") || "image/webp"
+            };
+            cinemaBackdropCache.set(variant, entry);
+            return entry;
+          })().finally(() => {
+            cinemaBackdropInflight.delete(variant);
+          });
+          cinemaBackdropInflight.set(variant, pending);
+        }
+        cached = await pending;
+      }
+
+      res.setHeader("Content-Type", cached.contentType);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      return res.status(200).send(cached.buffer);
+    } catch (err: any) {
+      return res.status(502).json({ error: err?.message || "Falha ao carregar cenário do cinema." });
+    }
+  });
+
   // Video Streaming Proxy (Express/Node path; protected against hotlinking/cross-site scraping)
   app.options("/api/stream-video", (req, res) => {
     const originCheck = checkRequestOrigin(req);
