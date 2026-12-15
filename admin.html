@@ -98,6 +98,53 @@
                     </button>
                 </div>
             </div>
+            <div id="adminRoomAvSection" class="hidden px-4 sm:px-5 py-3 border-b border-slate-800 bg-slate-950/90 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 flex-wrap text-[11px]">
+                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300 font-semibold">
+                            <i class="fas fa-user-secret text-indigo-400"></i> Anônimo
+                        </span>
+                        <span id="adminAvAudioBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 font-semibold">
+                            <i class="fas fa-microphone-slash text-[10px]"></i> Call desligada
+                        </span>
+                        <span id="adminAvCamBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 font-semibold">
+                            <i class="fas fa-video-slash text-[10px]"></i> Webcam desligada
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="adminAvMuteToggleBtn" onclick="window.toggleAdminAvAudioMute && window.toggleAdminAvAudioMute()" class="hidden min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition cursor-pointer flex items-center gap-1.5">
+                            <i class="fas fa-volume-up"></i> <span>Áudio Ativo</span>
+                        </button>
+                        <button type="button" id="adminAvDisconnectBtn" onclick="window.disconnectAdminAvMonitor && window.disconnectAdminAvMonitor()" class="hidden min-h-[30px] px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/30 text-[11px] font-bold transition cursor-pointer">
+                            Desconectar Mídia
+                        </button>
+                    </div>
+                </div>
+                <div id="adminAvUnlockPanel" class="hidden rounded-xl border border-indigo-500/30 bg-slate-900/90 p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <p id="adminAvUnlockTitle" class="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
+                            <i class="fas fa-lock text-indigo-400"></i> Digite a senha para ouvir a call e ver a webcam
+                        </p>
+                    </div>
+                    <form id="adminAvUnlockForm" onsubmit="event.preventDefault(); window.submitAdminAvUnlock && window.submitAdminAvUnlock();" class="flex flex-col sm:flex-row gap-2">
+                        <input type="password" id="adminAvPasscodeInput" autocomplete="off" placeholder="Senha de acesso ao vivo..." class="flex-1 min-h-[38px] bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                        <input type="password" id="adminAvPasscodeConfirmInput" autocomplete="off" placeholder="Confirmar senha..." class="hidden flex-1 min-h-[38px] bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                        <button type="submit" id="adminAvUnlockBtn" class="min-h-[38px] px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer shrink-0 flex items-center justify-center gap-1.5">
+                            <i class="fas fa-unlock"></i> <span>Desbloquear</span>
+                        </button>
+                    </form>
+                    <p id="adminAvUnlockError" class="hidden text-[11px] text-red-300 font-semibold"></p>
+                </div>
+                <div id="adminAvLiveStage" class="hidden space-y-2">
+                    <div id="adminAvStageStatus" class="text-[11px] text-emerald-300 font-semibold flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span>Conectado em modo anônimo (call/webcam ao vivo)</span>
+                    </div>
+                    <div id="adminAvVideoGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto"></div>
+                    <div id="adminAvAudioOnlyList" class="hidden flex flex-wrap gap-1.5"></div>
+                    <div id="adminAvAudioSink" class="hidden"></div>
+                </div>
+            </div>
             <div id="adminMsgModalBody" class="p-4 sm:p-5 space-y-2.5 overflow-y-auto flex-1 bg-[#0b101b]">
                 <p class="text-xs text-slate-400 text-center py-8">Carregando...</p>
             </div>
@@ -533,6 +580,7 @@
                             <select id="wpRoomsFilterSelect" onchange="window.filterWpRooms && window.filterWpRooms(false)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500">
                                 <option value="all">Todas (Públicas e Privadas)</option>
                                 <option value="online">Com Pessoas Online</option>
+                                <option value="cinema">Apenas Cinema Virtual</option>
                                 <option value="public">Apenas Públicas</option>
                                 <option value="private">Apenas Privadas</option>
                             </select>
@@ -636,6 +684,21 @@
                         </div>
                         <button type="button" onclick="applyManualVip()" class="w-full min-h-[42px] py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer">
                             <i class="fas fa-check"></i> Aplicar Status VIP
+                        </button>
+                    </div>
+
+                    <!-- Dar +1 Ingresso para Todos -->
+                    <div class="bg-slate-900/90 border border-emerald-500/25 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 text-xs font-bold text-emerald-300 uppercase tracking-wider">
+                                <i class="fas fa-ticket-alt text-emerald-400"></i>
+                                <span>Ingressos em Massa</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400 mt-0.5">Concede +1 ingresso simultaneamente para todos os usuários cadastrados.</p>
+                        </div>
+                        <button type="button" id="giveAllUsersTicketBtn" onclick="window.giveAllUsersTicket()" class="shrink-0 min-h-[42px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fas fa-ticket-alt"></i>
+                            <span>Dar +1 Ingresso para Todos</span>
                         </button>
                     </div>
 
@@ -7585,9 +7648,11 @@ s.textContent = '▼';
             const searchTerm = searchEl ? searchEl.value.trim().toLowerCase() : '';
             const roomsAll = (Array.isArray(allRoomsData) ? allRoomsData : []).filter(room => {
                 const pCount = Number(room.present_count || 0);
-                if (filterVal === 'online') return pCount > 0;
-                if (filterVal === 'public') return !room.is_private;
-                if (filterVal === 'private') return Boolean(room.is_private);
+                const isCinema = String(room.mode || '').toLowerCase() === 'cinema' || /^CV-/i.test(String(room.code || '').trim());
+                if (filterVal === 'online' && pCount <= 0) return false;
+                if (filterVal === 'public' && room.is_private) return false;
+                if (filterVal === 'private' && !room.is_private) return false;
+                if (filterVal === 'cinema' && !isCinema) return false;
                 if (searchTerm) {
                     const hay = [room.name, room.code, room.host_name, room.media_title, room.id].filter(Boolean).join(' ').toLowerCase();
                     if (!hay.includes(searchTerm)) return false;
@@ -7620,6 +7685,7 @@ s.textContent = '▼';
                 const tvViewers = Number(room.tv_viewers || 0);
                 const isPrivate = Boolean(room.is_private);
                 const isPlaying = Boolean(room.is_playing);
+                const isCinema = String(room.mode || '').toLowerCase() === 'cinema' || /^CV-/i.test(String(room.code || '').trim());
                 const safeCode = escapeHtml(room.code || '');
                 const safeName = escapeHtml(room.name || 'Sala Sem Nome');
                 const safeHostName = escapeHtml(room.host_name || 'Host');
@@ -7637,6 +7703,7 @@ s.textContent = '▼';
                         <div class="min-w-0 flex-1 space-y-1">
                             <div class="flex items-center gap-2 flex-wrap text-[11px]">
                                 <span class="font-mono font-bold text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-500/20">${safeCode}</span>
+                                ${isCinema ? '<span class="font-semibold text-fuchsia-300 bg-fuchsia-500/15 px-1.5 py-0.5 rounded border border-fuchsia-500/30"><i class="fas fa-film mr-1"></i>Cinema Virtual</span>' : ''}
                                 <span class="font-semibold tabular-nums ${pCount > 0 ? 'text-emerald-400' : 'text-slate-400'}">${pCount} conectado${pCount === 1 ? '' : 's'}</span>
                                 <span class="text-slate-600">•</span>
                                 <span class="font-semibold ${isPrivate ? 'text-amber-300' : 'text-sky-300'}">${isPrivate ? 'Privada' : 'Pública'}</span>
@@ -7677,19 +7744,456 @@ s.textContent = '▼';
         }
 
         let activeInspectedRoom = null;
+        let adminAvLiveKitRoom = null;
+        let adminAvConnectedRoomId = null;
+        let adminAvAudioMuted = false;
+        let adminAvNeedsPasscodeSetup = false;
+        let adminAvStatusSeq = 0;
+
+        async function getAdminLiveKitSDK() {
+            if (window.LivekitClient) return window.LivekitClient;
+            if (window.LiveKit) return window.LiveKit;
+            return await import('https://cdn.jsdelivr.net/npm/livekit-client@2.21.0/+esm');
+        }
+
+        function isAdminStealthParticipant(p) {
+            if (!p) return false;
+            const id = String(p.identity || '').toLowerCase();
+            const name = String(p.name || '').toLowerCase();
+            let metaHidden = false;
+            try {
+                if (p.metadata) {
+                    const parsed = typeof p.metadata === 'string' ? JSON.parse(p.metadata) : p.metadata;
+                    metaHidden = Boolean(parsed?.isAuditor || parsed?.stealth || parsed?.adminAudit);
+                }
+            } catch (_) {}
+            return Boolean(metaHidden || id.startsWith('auditor_') || id.includes('stealth_') || name.includes('[auditor]'));
+        }
+
+        function refreshAdminAvStageLists() {
+            const videoGrid = document.getElementById('adminAvVideoGrid');
+            const audioOnlyList = document.getElementById('adminAvAudioOnlyList');
+            const stageStatus = document.getElementById('adminAvStageStatus');
+            if (!videoGrid || !audioOnlyList) return;
+
+            const hasVideo = videoGrid.children.length > 0;
+            const hasAudio = document.getElementById('adminAvAudioSink')?.children.length > 0;
+
+            if (stageStatus) {
+                const statusText = stageStatus.querySelector('span:last-child');
+                if (statusText) {
+                    if (hasVideo && hasAudio) {
+                        statusText.textContent = 'Conectado em modo anônimo • Recebendo webcam e áudio ao vivo';
+                    } else if (hasVideo) {
+                        statusText.textContent = 'Conectado em modo anônimo • Recebendo webcam ao vivo';
+                    } else if (hasAudio) {
+                        statusText.textContent = 'Conectado em modo anônimo • Ouvindo call de áudio ao vivo';
+                    } else {
+                        statusText.textContent = 'Conectado em modo anônimo • Aguardando usuário ligar mic/câmera';
+                    }
+                }
+            }
+
+            if (adminAvLiveKitRoom && adminAvLiveKitRoom.remoteParticipants) {
+                audioOnlyList.innerHTML = '';
+                let audioCount = 0;
+                adminAvLiveKitRoom.remoteParticipants.forEach((participant) => {
+                    if (isAdminStealthParticipant(participant)) return;
+                    const pubs = Array.from(participant.trackPublications?.values?.() || []);
+                    const hasActiveAudio = pubs.some((pub) => pub?.kind === 'audio' && pub?.track && !pub?.isMuted);
+                    const hasActiveVideo = pubs.some((pub) => pub?.kind === 'video' && pub?.track && !pub?.isMuted);
+                    if (hasActiveAudio || hasActiveVideo) {
+                        audioCount += 1;
+                        const pill = document.createElement('span');
+                        pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-200 font-semibold';
+                        const micIcon = document.createElement('i');
+                        micIcon.className = hasActiveAudio ? 'fas fa-microphone text-emerald-400 text-[10px]' : 'fas fa-microphone-slash text-slate-500 text-[10px]';
+                        pill.appendChild(micIcon);
+                        if (hasActiveVideo) {
+                            const camIcon = document.createElement('i');
+                            camIcon.className = 'fas fa-video text-fuchsia-400 text-[10px]';
+                            pill.appendChild(camIcon);
+                        }
+                        const label = document.createElement('span');
+                        label.textContent = participant.name || 'Participante';
+                        pill.appendChild(label);
+                        audioOnlyList.appendChild(pill);
+                    }
+                });
+                audioOnlyList.classList.toggle('hidden', audioCount === 0);
+            }
+        }
+
+        window.disconnectAdminAvMonitor = function() {
+            if (adminAvLiveKitRoom) {
+                try {
+                    adminAvLiveKitRoom.disconnect();
+                } catch (_) {}
+                adminAvLiveKitRoom = null;
+            }
+            adminAvConnectedRoomId = null;
+
+            const videoGrid = document.getElementById('adminAvVideoGrid');
+            const audioSink = document.getElementById('adminAvAudioSink');
+            const audioOnlyList = document.getElementById('adminAvAudioOnlyList');
+            const liveStage = document.getElementById('adminAvLiveStage');
+            const muteBtn = document.getElementById('adminAvMuteToggleBtn');
+            const discBtn = document.getElementById('adminAvDisconnectBtn');
+
+            if (videoGrid) {
+                Array.from(videoGrid.querySelectorAll('video')).forEach((v) => {
+                    try { v.srcObject = null; } catch (_) {}
+                });
+                videoGrid.innerHTML = '';
+            }
+            if (audioSink) {
+                Array.from(audioSink.querySelectorAll('audio')).forEach((a) => {
+                    try { a.srcObject = null; } catch (_) {}
+                });
+                audioSink.innerHTML = '';
+            }
+            if (audioOnlyList) {
+                audioOnlyList.innerHTML = '';
+                audioOnlyList.classList.add('hidden');
+            }
+            if (liveStage) liveStage.classList.add('hidden');
+            if (muteBtn) muteBtn.classList.add('hidden');
+            if (discBtn) discBtn.classList.add('hidden');
+
+            if (activeInspectedRoom) {
+                loadAdminRoomAvStatus(activeInspectedRoom);
+            }
+        };
+
+        window.toggleAdminAvAudioMute = function() {
+            adminAvAudioMuted = !adminAvAudioMuted;
+            const audioSink = document.getElementById('adminAvAudioSink');
+            if (audioSink) {
+                Array.from(audioSink.querySelectorAll('audio')).forEach((el) => {
+                    el.muted = adminAvAudioMuted;
+                });
+            }
+            const muteBtn = document.getElementById('adminAvMuteToggleBtn');
+            if (muteBtn) {
+                muteBtn.innerHTML = adminAvAudioMuted
+                    ? '<i class="fas fa-volume-mute text-amber-300"></i> <span>Silenciado</span>'
+                    : '<i class="fas fa-volume-up text-emerald-300"></i> <span>Áudio Ativo</span>';
+            }
+        };
+
+        async function loadAdminRoomAvStatus(room) {
+            const section = document.getElementById('adminRoomAvSection');
+            const audioBadge = document.getElementById('adminAvAudioBadge');
+            const camBadge = document.getElementById('adminAvCamBadge');
+            const unlockPanel = document.getElementById('adminAvUnlockPanel');
+            const unlockTitle = document.getElementById('adminAvUnlockTitle');
+            const passInput = document.getElementById('adminAvPasscodeInput');
+            const confirmInput = document.getElementById('adminAvPasscodeConfirmInput');
+            const unlockBtn = document.getElementById('adminAvUnlockBtn');
+            const unlockErr = document.getElementById('adminAvUnlockError');
+            if (!section || !room?.id) return;
+
+            const seq = ++adminAvStatusSeq;
+            section.classList.remove('hidden');
+
+            try {
+                const status = await adminApiFetch(`/api/admin/rooms/${encodeURIComponent(room.id)}/av-status`);
+                if (seq !== adminAvStatusSeq || !activeInspectedRoom || activeInspectedRoom.id !== room.id) return;
+
+                adminAvNeedsPasscodeSetup = Boolean(status?.needsPasscodeSetup);
+
+                if (!status?.livekitConfigured) {
+                    if (audioBadge) {
+                        audioBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 font-semibold';
+                        audioBadge.innerHTML = '<i class="fas fa-info-circle text-[10px]"></i> LiveKit não configurado no servidor';
+                    }
+                    if (camBadge) camBadge.classList.add('hidden');
+                    if (unlockPanel) unlockPanel.classList.add('hidden');
+                    return;
+                }
+
+                if (camBadge) camBadge.classList.remove('hidden');
+
+                const hasLiveAudio = Boolean(status?.audioActive);
+                const hasMutedCall = !hasLiveAudio && Number(status?.audioConnectedCount || 0) > 0;
+                const hasLiveCam = Boolean(status?.webcamActive);
+
+                if (audioBadge) {
+                    if (hasLiveAudio) {
+                        audioBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold';
+                        audioBadge.innerHTML = `<i class="fas fa-microphone text-[10px]"></i> Call Ativa (${Number(status.activeAudioCount || 1)})`;
+                    } else if (hasMutedCall) {
+                        audioBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold';
+                        audioBadge.innerHTML = `<i class="fas fa-microphone-slash text-[10px]"></i> Em Call (${Number(status.audioConnectedCount || 1)} mutado)`;
+                    } else {
+                        audioBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 font-semibold';
+                        audioBadge.innerHTML = '<i class="fas fa-microphone-slash text-[10px]"></i> Call desligada';
+                    }
+                }
+
+                if (camBadge) {
+                    if (hasLiveCam) {
+                        camBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/35 text-fuchsia-300 font-bold';
+                        camBadge.innerHTML = `<i class="fas fa-video text-[10px]"></i> Webcam Ativa (${Number(status.activeWebcamCount || 1)})`;
+                    } else {
+                        camBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 font-semibold';
+                        camBadge.innerHTML = '<i class="fas fa-video-slash text-[10px]"></i> Webcam desligada';
+                    }
+                }
+
+                const alreadyConnectedSameRoom = Boolean(adminAvLiveKitRoom && adminAvConnectedRoomId === room.id);
+                const mediaIsLive = hasLiveAudio || hasMutedCall || hasLiveCam;
+
+                if (unlockPanel) {
+                    if (alreadyConnectedSameRoom || !mediaIsLive) {
+                        unlockPanel.classList.add('hidden');
+                    } else {
+                        unlockPanel.classList.remove('hidden');
+                        if (unlockErr) {
+                            unlockErr.textContent = '';
+                            unlockErr.classList.add('hidden');
+                        }
+                        if (adminAvNeedsPasscodeSetup) {
+                            if (unlockTitle) unlockTitle.innerHTML = '<i class="fas fa-key text-amber-400"></i> Primeiro acesso: defina a senha de auditoria ao vivo (mín. 6 caracteres)';
+                            if (passInput) {
+                                passInput.placeholder = 'Definir senha de auditoria...';
+                                passInput.value = '';
+                            }
+                            if (confirmInput) {
+                                confirmInput.classList.remove('hidden');
+                                confirmInput.value = '';
+                            }
+                            if (unlockBtn) unlockBtn.innerHTML = '<i class="fas fa-save"></i> <span>Salvar e Liberar</span>';
+                        } else {
+                            if (unlockTitle) unlockTitle.innerHTML = '<i class="fas fa-lock text-indigo-400"></i> Call/webcam detectada — digite a senha para ouvir e ver no anonimato';
+                            if (passInput) {
+                                passInput.placeholder = 'Digite a senha de auditoria...';
+                                passInput.value = '';
+                            }
+                            if (confirmInput) {
+                                confirmInput.classList.add('hidden');
+                                confirmInput.value = '';
+                            }
+                            if (unlockBtn) unlockBtn.innerHTML = '<i class="fas fa-unlock"></i> <span>Desbloquear</span>';
+                        }
+                    }
+                }
+            } catch (_) {
+                if (seq !== adminAvStatusSeq) return;
+                if (unlockPanel) unlockPanel.classList.add('hidden');
+            }
+        }
+
+        window.submitAdminAvUnlock = async function() {
+            if (!requireAdminSession() || !activeInspectedRoom?.id) return;
+            const passInput = document.getElementById('adminAvPasscodeInput');
+            const confirmInput = document.getElementById('adminAvPasscodeConfirmInput');
+            const unlockBtn = document.getElementById('adminAvUnlockBtn');
+            const unlockErr = document.getElementById('adminAvUnlockError');
+            const unlockPanel = document.getElementById('adminAvUnlockPanel');
+            const liveStage = document.getElementById('adminAvLiveStage');
+            const videoGrid = document.getElementById('adminAvVideoGrid');
+            const audioSink = document.getElementById('adminAvAudioSink');
+            const muteBtn = document.getElementById('adminAvMuteToggleBtn');
+            const discBtn = document.getElementById('adminAvDisconnectBtn');
+
+            const passcode = String(passInput?.value || '');
+            if (!passcode) {
+                if (unlockErr) {
+                    unlockErr.textContent = 'Digite a senha para continuar.';
+                    unlockErr.classList.remove('hidden');
+                }
+                return;
+            }
+
+            if (unlockErr) {
+                unlockErr.textContent = '';
+                unlockErr.classList.add('hidden');
+            }
+            if (unlockBtn) unlockBtn.disabled = true;
+
+            try {
+                if (adminAvNeedsPasscodeSetup) {
+                    const confirmVal = String(confirmInput?.value || '');
+                    if (passcode.length < 6) {
+                        throw new Error('A senha deve ter pelo menos 6 caracteres.');
+                    }
+                    if (passcode !== confirmVal) {
+                        throw new Error('As duas senhas digitadas não coincidem.');
+                    }
+                    await adminApiFetch('/api/admin/av-passcode/claim', {
+                        method: 'POST',
+                        body: JSON.stringify({ passcode })
+                    });
+                    adminAvNeedsPasscodeSetup = false;
+                }
+
+                const roomId = activeInspectedRoom.id;
+                const unlockData = await adminApiFetch(`/api/admin/rooms/${encodeURIComponent(roomId)}/av-unlock`, {
+                    method: 'POST',
+                    body: JSON.stringify({ passcode })
+                });
+
+                const SDK = await getAdminLiveKitSDK();
+                const RoomCtor = SDK?.Room || SDK?.default?.Room;
+                if (!RoomCtor) {
+                    throw new Error('Não foi possível carregar o player de áudio/vídeo ao vivo.');
+                }
+
+                if (adminAvLiveKitRoom) {
+                    try { adminAvLiveKitRoom.disconnect(); } catch (_) {}
+                    adminAvLiveKitRoom = null;
+                }
+
+                const lkRoom = new RoomCtor({ adaptiveStream: true, dynacast: true });
+                adminAvLiveKitRoom = lkRoom;
+                adminAvConnectedRoomId = roomId;
+                adminAvAudioMuted = false;
+
+                if (videoGrid) videoGrid.innerHTML = '';
+                if (audioSink) audioSink.innerHTML = '';
+
+                const attachMediaTrack = (track, publication, participant) => {
+                    if (!track || isAdminStealthParticipant(participant)) return;
+                    const sid = String(publication?.trackSid || track.sid || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+                    if (track.kind === 'video' && videoGrid) {
+                        const existing = document.getElementById(`adminAvTile_${sid}`);
+                        if (existing) existing.remove();
+
+                        const tile = document.createElement('div');
+                        tile.id = `adminAvTile_${sid}`;
+                        tile.className = 'relative rounded-xl overflow-hidden bg-slate-900 border border-slate-700 aspect-video';
+
+                        const videoEl = track.attach();
+                        videoEl.autoplay = true;
+                        videoEl.playsInline = true;
+                        videoEl.muted = true;
+                        videoEl.className = 'w-full h-full object-cover';
+                        tile.appendChild(videoEl);
+
+                        const badge = document.createElement('div');
+                        badge.className = 'absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-[10px] font-bold text-white truncate max-w-[85%]';
+                        badge.textContent = participant?.name || 'Participante';
+                        tile.appendChild(badge);
+
+                        videoGrid.appendChild(tile);
+                        refreshAdminAvStageLists();
+                    } else if (track.kind === 'audio' && audioSink) {
+                        const existing = document.getElementById(`adminAvAudio_${sid}`);
+                        if (existing) existing.remove();
+
+                        const audioEl = track.attach();
+                        audioEl.id = `adminAvAudio_${sid}`;
+                        audioEl.autoplay = true;
+                        audioEl.muted = adminAvAudioMuted;
+                        audioSink.appendChild(audioEl);
+                        audioEl.play().catch(() => {});
+                        refreshAdminAvStageLists();
+                    }
+                };
+
+                const detachMediaTrack = (track, publication) => {
+                    const sid = String(publication?.trackSid || track?.sid || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+                    if (track) {
+                        try { track.detach(); } catch (_) {}
+                    }
+                    const tile = document.getElementById(`adminAvTile_${sid}`);
+                    if (tile) tile.remove();
+                    const aud = document.getElementById(`adminAvAudio_${sid}`);
+                    if (aud) {
+                        try { aud.srcObject = null; } catch (_) {}
+                        aud.remove();
+                    }
+                    refreshAdminAvStageLists();
+                };
+
+                const RoomEvent = SDK.RoomEvent || SDK?.default?.RoomEvent || {
+                    TrackSubscribed: 'trackSubscribed',
+                    TrackUnsubscribed: 'trackUnsubscribed',
+                    TrackMuted: 'trackMuted',
+                    TrackUnmuted: 'trackUnmuted',
+                    ParticipantDisconnected: 'participantDisconnected',
+                    Disconnected: 'disconnected'
+                };
+
+                lkRoom.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+                    attachMediaTrack(track, pub, participant);
+                });
+                lkRoom.on(RoomEvent.TrackUnsubscribed, (track, pub) => {
+                    detachMediaTrack(track, pub);
+                });
+                lkRoom.on(RoomEvent.TrackMuted, () => refreshAdminAvStageLists());
+                lkRoom.on(RoomEvent.TrackUnmuted, () => refreshAdminAvStageLists());
+                lkRoom.on(RoomEvent.ParticipantDisconnected, (participant) => {
+                    const pubs = Array.from(participant?.trackPublications?.values?.() || []);
+                    pubs.forEach((pub) => detachMediaTrack(pub.track, pub));
+                });
+                lkRoom.on(RoomEvent.Disconnected, () => {
+                    if (adminAvLiveKitRoom === lkRoom) {
+                        adminAvLiveKitRoom = null;
+                        adminAvConnectedRoomId = null;
+                    }
+                });
+
+                await lkRoom.connect(unlockData.url, unlockData.token);
+
+                if (activeInspectedRoom?.id !== roomId) {
+                    try { lkRoom.disconnect(); } catch (_) {}
+                    return;
+                }
+
+                lkRoom.remoteParticipants.forEach((participant) => {
+                    if (isAdminStealthParticipant(participant)) return;
+                    participant.trackPublications.forEach((pub) => {
+                        if (pub?.isSubscribed && pub?.track) {
+                            attachMediaTrack(pub.track, pub, participant);
+                        }
+                    });
+                });
+
+                if (passInput) passInput.value = '';
+                if (confirmInput) confirmInput.value = '';
+                if (unlockPanel) unlockPanel.classList.add('hidden');
+                if (liveStage) liveStage.classList.remove('hidden');
+                if (muteBtn) {
+                    muteBtn.classList.remove('hidden');
+                    muteBtn.innerHTML = '<i class="fas fa-volume-up text-emerald-300"></i> <span>Áudio Ativo</span>';
+                }
+                if (discBtn) discBtn.classList.remove('hidden');
+                refreshAdminAvStageLists();
+            } catch (err) {
+                if (err?.needsPasscodeSetup || /Configure a senha de auditoria/i.test(String(err?.message || ''))) {
+                    adminAvNeedsPasscodeSetup = true;
+                    if (activeInspectedRoom) loadAdminRoomAvStatus(activeInspectedRoom);
+                }
+                if (unlockErr) {
+                    unlockErr.textContent = err?.message || 'Não foi possível validar a senha.';
+                    unlockErr.classList.remove('hidden');
+                }
+            } finally {
+                if (unlockBtn) unlockBtn.disabled = false;
+            }
+        };
 
         window.closeAdminRoomMessagesModal = function() {
+            adminAvStatusSeq += 1;
+            activeInspectedRoom = null;
+            window.disconnectAdminAvMonitor();
             const modal = document.getElementById('adminRoomMessagesModal');
             if (modal) {
                 modal.classList.add('hidden');
                 modal.classList.remove('flex');
             }
-            activeInspectedRoom = null;
         };
 
         window.viewWpRoomMessages = async function(room) {
             if (!requireAdminSession() || !room || !isUuid(room.id)) return;
+            const switchingRooms = activeInspectedRoom && activeInspectedRoom.id !== room.id;
             activeInspectedRoom = room;
+            if (switchingRooms || (adminAvConnectedRoomId && adminAvConnectedRoomId !== room.id)) {
+                window.disconnectAdminAvMonitor();
+            }
 
             const modal = document.getElementById('adminRoomMessagesModal');
             const codeEl = document.getElementById('adminMsgModalCode');
@@ -7711,6 +8215,8 @@ s.textContent = '▼';
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
             }
+
+            loadAdminRoomAvStatus(room);
 
             try {
                 const payload = await adminApiFetch(`/api/admin/rooms/${encodeURIComponent(room.id)}/messages`);
@@ -8407,6 +8913,37 @@ s.textContent = '▼';
             } catch (err) {
                 console.error('Error giving ticket:', err);
                 window.adminToast(`Erro ao dar ingresso: ${err.message || 'falha desconhecida'}`, 'error');
+            }
+        };
+
+        window.giveAllUsersTicket = async function() {
+            if (!requireAdminSession()) return;
+            const confirmed = await window.adminConfirm('Tem certeza que deseja conceder +1 ingresso simultaneamente para TODOS os usuários cadastrados?');
+            if (!confirmed) return;
+
+            const btn = document.getElementById('giveAllUsersTicketBtn');
+            const prevHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Enviando...</span>';
+            }
+
+            try {
+                const payload = await adminApiFetch('/api/admin/users/ticket-all', {
+                    method: 'POST',
+                    body: JSON.stringify({ amount: 1 })
+                });
+                const count = Number(payload?.updatedCount ?? 0);
+                window.adminToast(`Concedido +1 ingresso para ${count.toLocaleString('pt-BR')} usuário${count === 1 ? '' : 's'}!`, 'success');
+                await loadUsers();
+            } catch (err) {
+                console.error('Error giving ticket to all users:', err);
+                window.adminToast(`Erro ao enviar ingressos para todos: ${err.message || 'falha desconhecida'}`, 'error');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = prevHtml || '<i class="fas fa-ticket-alt"></i> <span>Dar +1 Ingresso para Todos</span>';
+                }
             }
         };
 
