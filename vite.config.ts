@@ -50,7 +50,7 @@ function pkCatalogClientPlugin() {
         }
         let scriptsToInject = '';
         if (!html.includes('src="/pkCatalogClient.js"')) {
-          scriptsToInject += `    <script src="/pkCatalogClient.js"></script>\n`;
+          scriptsToInject += `    <script data-cfasync="false" src="/pkCatalogClient.js"></script>\n`;
         }
         if (NOTIF_PAGES.has(pageName) && !html.includes('src="/pkNotificationsClient.js"')) {
           scriptsToInject += `    <script src="/pkNotificationsClient.js" defer></script>\n`;
@@ -226,6 +226,7 @@ function pkShimmerGatePlugin() {
   const gateHeadScript = `        (function () {
             var root = document.documentElement;
             root.classList.add('pk-auth-locked');
+            var LOOP_KEY = 'pk_auth_redirect_loop_v1';
             function getSafeNext() {
                 try {
                     var cleanPath = (window.location.pathname || '').replace(/^\\/+/, '');
@@ -235,13 +236,32 @@ function pkShimmerGatePlugin() {
                         return encodeURIComponent('/' + cleanPath + qs + hash);
                     }
                     var seg = cleanPath.split('/')[0] || 'index.html';
+                    if (seg && seg.indexOf('.') === -1) seg = seg + '.html';
                     var full = seg + qs + hash;
                     return full === 'index.html' ? '' : encodeURIComponent(full);
                 } catch (_) {
                     return '';
                 }
             }
-            function kickOut(target) {
+            function recordHop(direction) {
+                try {
+                    var now = Date.now();
+                    var raw = sessionStorage.getItem(LOOP_KEY);
+                    var st = raw ? JSON.parse(raw) : null;
+                    if (!st || typeof st !== 'object' || !st.windowStart || now - Number(st.windowStart) > 15000) {
+                        st = { count: 0, windowStart: now, lastDirection: '', trippedAt: 0 };
+                    }
+                    st.count = Number(st.count || 0) + 1;
+                    st.lastDirection = String(direction || 'gate');
+                    var tripped = st.count >= 3;
+                    if (tripped) st.trippedAt = now;
+                    sessionStorage.setItem(LOOP_KEY, JSON.stringify(st));
+                    return tripped;
+                } catch (_) {
+                    return false;
+                }
+            }
+            function purgeAuth() {
                 try {
                     localStorage.removeItem('pkfilmes_supabase_auth');
                     localStorage.removeItem('currentUserProfile');
@@ -261,8 +281,18 @@ function pkShimmerGatePlugin() {
                     }
                     _iptvKeys.forEach(function (k) { localStorage.removeItem(k); });
                 } catch (_) {}
+            }
+            function buildLoginUrl(extraError) {
                 var next = getSafeNext();
-                window.location.replace(target || (next ? ('/login.html?next=' + next) : '/login.html'));
+                var parts = [];
+                if (extraError) parts.push('error=' + encodeURIComponent(extraError));
+                if (next) parts.push('next=' + next);
+                return parts.length ? ('/login?' + parts.join('&')) : '/login';
+            }
+            function kickOut(target, extraError) {
+                purgeAuth();
+                var tripped = recordHop('gate_kick');
+                window.location.replace(target || buildLoginUrl(tripped ? 'loop_detected' : (extraError || '')));
             }
             try {
                 var params = new URLSearchParams(window.location.search);
@@ -313,10 +343,9 @@ function pkShimmerGatePlugin() {
                     var cssEl = document.getElementById('pkAuthGateCss');
                     var overlayEl = document.getElementById('pkAuthGateOverlay');
                     if (overlayEl) overlaySeen = true;
-                    if (!cssEl || ((overlaySeen || document.readyState !== 'loading') && document.body && !overlayEl)) {
+                    if (!cssEl || ((overlaySeen || document.readyState === 'complete') && document.body && !overlayEl)) {
                         try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
-                        var next = getSafeNext();
-                        window.location.replace(next ? ('/login.html?next=' + next) : '/login.html');
+                        kickOut(null, 'gate_error');
                     }
                 });
                 gateObserver.observe(root, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
@@ -421,17 +450,19 @@ function pkShimmerGatePlugin() {
                         },
                         lockAndRedirect: function (target) {
                             isUnlockedByModule = false;
+                            gateObserver.disconnect();
                             root.classList.remove('pk-content-loading');
                             root.classList.add('pk-auth-locked');
                             try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
-                            var nextUrl = target || '/login.html';
-                            if (nextUrl.indexOf('login.html') === 0) nextUrl = '/' + nextUrl;
+                            var nextUrl = target || '/login';
+                            if (nextUrl.indexOf('login.html') === 0) nextUrl = '/login' + nextUrl.slice(10);
+                            else if (nextUrl.indexOf('/login.html') === 0) nextUrl = '/login' + nextUrl.slice(11);
                             window.location.replace(nextUrl);
                         }
                     };
                 };
             } catch (_) {
-                kickOut();
+                kickOut(null, 'gate_error');
             }
         })();`;
 
@@ -578,8 +609,8 @@ ${posterCards6}
         const shimmerBody = buildShimmerBody(pageName);
         return html
           .replace(
-            /<style id="pkAuthGateCss">[\s\S]*?<\/style>\s*<script>[\s\S]*?window\.__pkClaimGateControl[\s\S]*?<\/script>/,
-            `<style id="pkAuthGateCss">\n${shimmerCss}\n    </style>\n    <script>\n${gateHeadScript}\n    </script>`
+            /<style id="pkAuthGateCss">[\s\S]*?<\/style>\s*<script(?:\s[^>]*)?>[\s\S]*?window\.__pkClaimGateControl[\s\S]*?<\/script>/,
+            `<style id="pkAuthGateCss">\n${shimmerCss}\n    </style>\n    <script data-cfasync="false">\n${gateHeadScript}\n    </script>`
           )
           .replace(
             /<div id="pkAuthGateOverlay"[^>]*>\s*<div class="pk-gate-brand">PK FILMES<\/div>\s*<div class="pk-gate-spinner"><\/div>\s*<\/div>/,

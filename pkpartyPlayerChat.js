@@ -2294,7 +2294,8 @@ export function resetPlayerAndChatState() {
     videoPlayer.style.display = 'none';
   }
   if (iframePlayer) {
-    iframePlayer.src = '';
+    try { iframePlayer.src = 'about:blank'; } catch (_) {}
+    iframePlayer.removeAttribute('src');
     iframePlayer.style.display = 'none';
   }
   if (playerPlaceholder) playerPlaceholder.classList.remove('hidden');

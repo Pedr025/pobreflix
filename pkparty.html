@@ -4,7 +4,195 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
     <title>PK FILMES - PK PARTY</title>
-    
+    <noscript>
+        <style>
+            body > *:not(#pkAuthGateOverlay) { display: none !important; visibility: hidden !important; }
+        </style>
+    </noscript>
+    <style id="pkAuthGateCss">
+        html.pk-auth-locked,
+        html.pk-auth-locked body {
+            overflow: hidden !important;
+            background: #000000 !important;
+            min-height: 100vh !important;
+        }
+        html.pk-auth-locked body > *:not(#pkAuthGateOverlay) {
+            display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+        }
+        #pkAuthGateOverlay {
+            position: fixed;
+            inset: 0;
+            z-index: 2147483647;
+            background: #000000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: clamp(14px, 2.5vh, 22px);
+            padding: 20px;
+        }
+        .pk-gate-brand {
+            font-family: 'Antonio', 'Plus Jakarta Sans', sans-serif;
+            font-weight: 700;
+            font-size: clamp(22px, 3vw, 34px);
+            letter-spacing: 0.8px;
+            color: #ffffff;
+            border: 1px solid rgba(161, 161, 170, 0.45);
+            padding: clamp(5px, 0.8vw, 8px) clamp(11px, 1.4vw, 18px);
+            border-radius: 6px;
+            text-transform: uppercase;
+            line-height: 1;
+        }
+        .pk-gate-spinner {
+            width: clamp(26px, 3vw, 38px);
+            height: clamp(26px, 3vw, 38px);
+            border-radius: 9999px;
+            border: 2.5px solid rgba(255, 255, 255, 0.16);
+            border-top-color: #e50914;
+            animation: pkGateSpin 0.8s linear infinite;
+        }
+        @keyframes pkGateSpin {
+            to { transform: rotate(360deg); }
+        }
+        html:not(.pk-auth-locked) #pkAuthGateOverlay {
+            display: none !important;
+        }
+    </style>
+    <script data-cfasync="false">
+        (function () {
+            var root = document.documentElement;
+            root.classList.add('pk-auth-locked');
+            var LOOP_KEY = 'pk_auth_redirect_loop_v1';
+            function getSafeNext() {
+                try {
+                    var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0] || 'index.html';
+                    if (seg && seg.indexOf('.') === -1) seg = seg + '.html';
+                    var qs = window.location.search || '';
+                    var hash = window.location.hash || '';
+                    var full = seg + qs + hash;
+                    return full === 'index.html' ? '' : encodeURIComponent(full);
+                } catch (_) {
+                    return '';
+                }
+            }
+            function recordHop(direction) {
+                try {
+                    var now = Date.now();
+                    var raw = sessionStorage.getItem(LOOP_KEY);
+                    var st = raw ? JSON.parse(raw) : null;
+                    if (!st || typeof st !== 'object' || !st.windowStart || now - Number(st.windowStart) > 15000) {
+                        st = { count: 0, windowStart: now, lastDirection: '', trippedAt: 0 };
+                    }
+                    st.count = Number(st.count || 0) + 1;
+                    st.lastDirection = String(direction || 'gate');
+                    var tripped = st.count >= 3;
+                    if (tripped) st.trippedAt = now;
+                    sessionStorage.setItem(LOOP_KEY, JSON.stringify(st));
+                    return tripped;
+                } catch (_) {
+                    return false;
+                }
+            }
+            function purgeAuth() {
+                try {
+                    localStorage.removeItem('pkfilmes_supabase_auth');
+                    localStorage.removeItem('currentUserProfile');
+                    localStorage.removeItem('pk_device_onboarded');
+                    localStorage.removeItem('pk_profile_gate_seen_uid');
+                    sessionStorage.removeItem('pk_profile_gate_done');
+                    sessionStorage.removeItem('pk_profile_gate_uid');
+                    sessionStorage.removeItem('pk_verified_uid');
+                    sessionStorage.removeItem('pk_verified_token');
+                    sessionStorage.removeItem('pk_verified_at');
+                } catch (_) {}
+            }
+            function buildLoginUrl(extraError) {
+                var next = getSafeNext();
+                var parts = [];
+                if (extraError) parts.push('error=' + encodeURIComponent(extraError));
+                if (next) parts.push('next=' + next);
+                return parts.length ? ('/login?' + parts.join('&')) : '/login';
+            }
+            function kickOut(target, extraError) {
+                purgeAuth();
+                var tripped = recordHop('gate_kick');
+                window.location.replace(target || buildLoginUrl(tripped ? 'loop_detected' : (extraError || '')));
+            }
+            try {
+                var params = new URLSearchParams(window.location.search);
+                var isAuthCallback = /(?:#|&)(?:access_token|refresh_token|type=recovery|error_description)=/i.test(window.location.hash || '') ||
+                    params.has('code') ||
+                    params.get('type') === 'recovery';
+                if (isAuthCallback) {
+                    root.classList.remove('pk-auth-locked');
+                    return;
+                }
+                var rawAuth = localStorage.getItem('pkfilmes_supabase_auth');
+                if (!rawAuth) { kickOut(); return; }
+                var parsed = JSON.parse(rawAuth);
+                var sessionObj = (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
+                var accessToken = sessionObj && typeof sessionObj.access_token === 'string' ? sessionObj.access_token.trim() : '';
+                var refreshToken = sessionObj && typeof sessionObj.refresh_token === 'string' ? sessionObj.refresh_token.trim() : '';
+                var userObj = (sessionObj && sessionObj.user) || (parsed && parsed.user) || null;
+                var jwtRegex = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+                if (!accessToken || !jwtRegex.test(accessToken) || !userObj || !userObj.id) {
+                    kickOut();
+                    return;
+                }
+                try {
+                    var payloadB64 = accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+                    var payload = JSON.parse(atob(payloadB64));
+                    if (!payload || !payload.sub || (payload.exp && payload.exp * 1000 < Date.now() && !refreshToken)) {
+                        kickOut();
+                        return;
+                    }
+                } catch (_) {
+                    kickOut();
+                    return;
+                }
+                var isUnlockedByModule = false;
+                var overlaySeen = false;
+                var gateObserver = new MutationObserver(function () {
+                    if (isUnlockedByModule) return;
+                    if (!root.classList.contains('pk-auth-locked')) {
+                        root.classList.add('pk-auth-locked');
+                    }
+                    var cssEl = document.getElementById('pkAuthGateCss');
+                    var overlayEl = document.getElementById('pkAuthGateOverlay');
+                    if (overlayEl) overlaySeen = true;
+                    if (!cssEl || ((overlaySeen || document.readyState === 'complete') && document.body && !overlayEl)) {
+                        try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
+                        kickOut(null, 'gate_error');
+                    }
+                });
+                gateObserver.observe(root, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+                window.__pkClaimGateControl = function () {
+                    delete window.__pkClaimGateControl;
+                    return {
+                        unlock: function () {
+                            isUnlockedByModule = true;
+                            gateObserver.disconnect();
+                            root.classList.remove('pk-auth-locked');
+                            var overlayEl = document.getElementById('pkAuthGateOverlay');
+                            if (overlayEl) overlayEl.remove();
+                        },
+                        lockAndRedirect: function (target) {
+                            isUnlockedByModule = false;
+                            gateObserver.disconnect();
+                            root.classList.add('pk-auth-locked');
+                            try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
+                            window.location.replace(target || '/login');
+                        }
+                    };
+                };
+            } catch (_) {
+                kickOut(null, 'gate_error');
+            }
+        })();
+    </script>
+
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Antonio:wght@700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
@@ -1218,165 +1406,7 @@
         }
         button.nav-item { background: transparent; border: none; border-left: 3px solid transparent; cursor: pointer; text-align: left; font-family: inherit; }
     </style>
-    <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.21.0/dist/livekit-client.umd.min.js"></script>
-    <noscript>
-        <style>
-            body > *:not(#pkAuthGateOverlay) { display: none !important; visibility: hidden !important; }
-        </style>
-    </noscript>
-    <style id="pkAuthGateCss">
-        html.pk-auth-locked,
-        html.pk-auth-locked body {
-            overflow: hidden !important;
-            background: #000000 !important;
-            min-height: 100vh !important;
-        }
-        html.pk-auth-locked body > *:not(#pkAuthGateOverlay) {
-            display: none !important;
-            visibility: hidden !important;
-            pointer-events: none !important;
-        }
-        #pkAuthGateOverlay {
-            position: fixed;
-            inset: 0;
-            z-index: 2147483647;
-            background: #000000;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: clamp(14px, 2.5vh, 22px);
-            padding: 20px;
-        }
-        .pk-gate-brand {
-            font-family: 'Antonio', 'Plus Jakarta Sans', sans-serif;
-            font-weight: 700;
-            font-size: clamp(22px, 3vw, 34px);
-            letter-spacing: 0.8px;
-            color: #ffffff;
-            border: 1px solid rgba(161, 161, 170, 0.45);
-            padding: clamp(5px, 0.8vw, 8px) clamp(11px, 1.4vw, 18px);
-            border-radius: 6px;
-            text-transform: uppercase;
-            line-height: 1;
-        }
-        .pk-gate-spinner {
-            width: clamp(26px, 3vw, 38px);
-            height: clamp(26px, 3vw, 38px);
-            border-radius: 9999px;
-            border: 2.5px solid rgba(255, 255, 255, 0.16);
-            border-top-color: #e50914;
-            animation: pkGateSpin 0.8s linear infinite;
-        }
-        @keyframes pkGateSpin {
-            to { transform: rotate(360deg); }
-        }
-        html:not(.pk-auth-locked) #pkAuthGateOverlay {
-            display: none !important;
-        }
-    </style>
-    <script>
-        (function () {
-            var root = document.documentElement;
-            root.classList.add('pk-auth-locked');
-            function getSafeNext() {
-                try {
-                    var seg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0] || 'index.html';
-                    var qs = window.location.search || '';
-                    var hash = window.location.hash || '';
-                    var full = seg + qs + hash;
-                    return full === 'index.html' ? '' : encodeURIComponent(full);
-                } catch (_) {
-                    return '';
-                }
-            }
-            function kickOut(target) {
-                try {
-                    localStorage.removeItem('pkfilmes_supabase_auth');
-                    localStorage.removeItem('currentUserProfile');
-                    localStorage.removeItem('pk_device_onboarded');
-                    localStorage.removeItem('pk_profile_gate_seen_uid');
-                    sessionStorage.removeItem('pk_profile_gate_done');
-                    sessionStorage.removeItem('pk_profile_gate_uid');
-                    sessionStorage.removeItem('pk_verified_uid');
-                    sessionStorage.removeItem('pk_verified_token');
-                    sessionStorage.removeItem('pk_verified_at');
-                } catch (_) {}
-                var next = getSafeNext();
-                window.location.replace(target || (next ? ('login.html?next=' + next) : 'login.html'));
-            }
-            try {
-                var params = new URLSearchParams(window.location.search);
-                var isAuthCallback = /(?:#|&)(?:access_token|refresh_token|type=recovery|error_description)=/i.test(window.location.hash || '') ||
-                    params.has('code') ||
-                    params.get('type') === 'recovery';
-                if (isAuthCallback) {
-                    root.classList.remove('pk-auth-locked');
-                    return;
-                }
-                var rawAuth = localStorage.getItem('pkfilmes_supabase_auth');
-                if (!rawAuth) { kickOut(); return; }
-                var parsed = JSON.parse(rawAuth);
-                var sessionObj = (parsed && parsed.currentSession) ? parsed.currentSession : parsed;
-                var accessToken = sessionObj && typeof sessionObj.access_token === 'string' ? sessionObj.access_token.trim() : '';
-                var refreshToken = sessionObj && typeof sessionObj.refresh_token === 'string' ? sessionObj.refresh_token.trim() : '';
-                var userObj = (sessionObj && sessionObj.user) || (parsed && parsed.user) || null;
-                var jwtRegex = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-                if (!accessToken || !jwtRegex.test(accessToken) || !userObj || !userObj.id) {
-                    kickOut();
-                    return;
-                }
-                try {
-                    var payloadB64 = accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-                    var payload = JSON.parse(atob(payloadB64));
-                    if (!payload || !payload.sub || (payload.exp && payload.exp * 1000 < Date.now() && !refreshToken)) {
-                        kickOut();
-                        return;
-                    }
-                } catch (_) {
-                    kickOut();
-                    return;
-                }
-                var isUnlockedByModule = false;
-                var overlaySeen = false;
-                var gateObserver = new MutationObserver(function () {
-                    if (isUnlockedByModule) return;
-                    if (!root.classList.contains('pk-auth-locked')) {
-                        root.classList.add('pk-auth-locked');
-                    }
-                    var cssEl = document.getElementById('pkAuthGateCss');
-                    var overlayEl = document.getElementById('pkAuthGateOverlay');
-                    if (overlayEl) overlaySeen = true;
-                    if (!cssEl || ((overlaySeen || document.readyState !== 'loading') && document.body && !overlayEl)) {
-                        try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
-                        var next = getSafeNext();
-                        window.location.replace(next ? ('login.html?next=' + next) : 'login.html');
-                    }
-                });
-                gateObserver.observe(root, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
-                window.__pkClaimGateControl = function () {
-                    delete window.__pkClaimGateControl;
-                    return {
-                        unlock: function () {
-                            isUnlockedByModule = true;
-                            gateObserver.disconnect();
-                            root.classList.remove('pk-auth-locked');
-                            var overlayEl = document.getElementById('pkAuthGateOverlay');
-                            if (overlayEl) overlayEl.remove();
-                        },
-                        lockAndRedirect: function (target) {
-                            isUnlockedByModule = false;
-                            root.classList.add('pk-auth-locked');
-                            try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
-                            window.location.replace(target || 'login.html');
-                        }
-                    };
-                };
-            } catch (_) {
-                kickOut();
-            }
-        })();
-    </script>
+    <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.21.0/dist/livekit-client.umd.min.js" defer></script>
 </head>
 <body class="bg-[#000000] text-white">
     <div id="pkAuthGateOverlay" aria-hidden="true">
@@ -1717,7 +1747,7 @@
                             <video id="nativeVideo" preload="auto" playsinline webkit-playsinline referrerpolicy="no-referrer" controlslist="nodownload" class="w-full h-full object-contain" style="display: none;"></video>
                             
                             <!-- Embed Iframe Element -->
-                            <iframe id="mainIframe" src="" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" class="w-full h-full border-0" style="display: none;"></iframe>
+                            <iframe id="mainIframe" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" class="w-full h-full border-0" style="display: none;"></iframe>
                             
                             <!-- YouTube Player Container -->
                             <div id="youtubePlayerWrapper" class="w-full h-full" style="display: none;">
@@ -2918,15 +2948,10 @@
         } from "./pkpartyPlayerChat.js";
         import { initPetWatchTracker } from "./mascoteService.js";
         import { voiceChat } from "./voiceChat.js";
-        import { enforceProtectedAppPage, forceSignOutAndRedirect, markProfileGatePassed } from "./authGuard.js";
+        import { enforceProtectedAppPage, forceSignOutAndRedirect, markProfileGatePassed, clearAuthRedirectLoop } from "./authGuard.js";
         
 
-    
-        
-        const userProfilePopupBgEl = document.getElementById("userProfilePopupBg");
-        if (userProfilePopupBgEl && pkPartyDefaultCover) {
-            userProfilePopupBgEl.style.backgroundImage = `url("${pkPartyDefaultCover}")`;
-        }
+
 
         // Global Voice Chat Reference
         voiceChat.init(supabase);
@@ -4307,6 +4332,19 @@
             setupMobileChatFocusLock();
             setupSidebarScrollIndicator();
 
+            const urlSearch = new URLSearchParams(window.location.search);
+            const isAuthCallbackUrl = /(?:#|&)(?:access_token|refresh_token|type=recovery|error_description)=/i.test(window.location.hash || "") ||
+                urlSearch.has("code") ||
+                urlSearch.get("type") === "recovery";
+
+            let preVerifiedAuth = null;
+            if (!isAuthCallbackUrl) {
+                preVerifiedAuth = await enforceProtectedAppPage();
+                if (!preVerifiedAuth || !preVerifiedAuth.authenticated || !preVerifiedAuth.user) {
+                    return;
+                }
+            }
+
             initPlayerAndChat({
                 isAdmin: () => isCurrentUserAdmin,
                 getCurrentRoomUuid: () => currentRoomUuid,
@@ -4365,13 +4403,11 @@
                 }
             );
 
-            const urlSearch = new URLSearchParams(window.location.search);
-            const isAuthCallbackUrl = /(?:#|&)(?:access_token|refresh_token|type=recovery|error_description)=/i.test(window.location.hash || "") ||
-                urlSearch.has("code") ||
-                urlSearch.get("type") === "recovery";
-
             async function enterAuthenticatedParty(user, fallbackProfile = null) {
-                const profile = (await loadUserProfile(user.id).catch(() => null)) || fallbackProfile;
+                const profile = fallbackProfile || (await Promise.race([
+                    loadUserProfile(user.id).catch(() => null),
+                    new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+                ]));
                 if (profile?.banned) {
                     await forceSignOutAndRedirect("banned", "pkparty.html");
                     return false;
@@ -4381,6 +4417,7 @@
                 currentUserProfile = profile;
                 window.currentUser = user;
                 markProfileGatePassed(user.id);
+                clearAuthRedirectLoop();
 
                 updateUserHeaderAndOverlays();
                 if (profile) updateFloatingPetUI(profile);
@@ -4398,9 +4435,12 @@
                     authLoadingSection?.classList.remove("hidden");
                     mainSection?.classList.add("hidden");
 
-                    await handleJoinRoom(urlRoomCode).catch((err) => {
-                        console.warn("Erro ao entrar na sala via URL:", err);
-                    });
+                    await Promise.race([
+                        handleJoinRoom(urlRoomCode).catch((err) => {
+                            console.warn("Erro ao entrar na sala via URL:", err);
+                        }),
+                        new Promise((resolve) => setTimeout(resolve, 10000))
+                    ]);
 
                     authLoadingSection?.classList.add("hidden");
                     mainSection?.classList.remove("hidden");
@@ -4421,11 +4461,8 @@
                 return true;
             }
 
-            if (!isAuthCallbackUrl) {
-                const authResult = await enforceProtectedAppPage();
-                if (!authResult || !authResult.authenticated || !authResult.user) {
-                    return;
-                }
+            if (!isAuthCallbackUrl && preVerifiedAuth) {
+                const authResult = preVerifiedAuth;
 
                 initGlobalAvatarSync({
                     waitForAuth: Promise.resolve(authResult),

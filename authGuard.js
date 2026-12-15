@@ -7,6 +7,25 @@ import {
   invalidatePendingFriendRequestsCache
 } from './supabaseClient.js';
 import { purgeAllLocalIptvStorage, syncUserIptvFromAuthUser } from './iptvConfig.js';
+import {
+  ALLOWED_RETURN_PAGES,
+  isProfileSlugPathname,
+  extractPageSegment,
+  normalizePageFilename,
+  sanitizeNextPath as sanitizeNextPathBase,
+  toCleanAppUrl,
+  recordAuthRedirectHop,
+  isRedirectLoopTripped,
+  clearAuthRedirectLoop as clearAuthRedirectLoopInStorage,
+  shouldBlockLoginAutoRedirect
+} from './authRedirectUtils.js';
+
+export {
+  toCleanAppUrl,
+  recordAuthRedirectHop,
+  isRedirectLoopTripped,
+  shouldBlockLoginAutoRedirect
+};
 
 const AUTH_STORAGE_KEY = 'pkfilmes_supabase_auth';
 const PROFILE_GATE_KEY = 'pk_profile_gate_done';
@@ -19,82 +38,17 @@ const SOFT_VERIFY_TTL_MS = 25000;
 const JWT_REGEX = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 let inFlightStrictVerifyPromise = null;
 
-const ALLOWED_RETURN_PAGES = new Set([
-  'index.html',
-  'catalogo.html',
-  'detalhes.html',
-  'pesquisar.html',
-  'infantil.html',
-  'vip.html',
-  'perfil.html',
-  'pkparty.html',
-  'player.html',
-  'amigos.html'
-]);
-
-const CLEAN_URL_MAP = {
-  '': 'index.html',
-  'index': 'index.html',
-  'catalogo': 'catalogo.html',
-  'detalhes': 'detalhes.html',
-  'pesquisar': 'pesquisar.html',
-  'search': 'pesquisar.html',
-  'infantil': 'infantil.html',
-  'vip': 'vip.html',
-  'perfil': 'perfil.html',
-  'pkparty': 'pkparty.html',
-  'player': 'player.html',
-  'amigos': 'amigos.html',
-  'tv': 'tv.html',
-  'voice': 'voice.html',
-  'onboarding': 'onboarding.html',
-  'rave': 'rave.html',
-  'admin': 'admin.html',
-  'login': 'login.html',
-  'sitegrazy': 'sitegrazy.html'
-};
-
-const PROFILE_SLUG_PATH_RE = /^\/profile\/([^/]+)\/?$/i;
-const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|cjs|css|scss|map|png|jpe?g|gif|webp|avif|svg|ico|json|woff2?|ttf|eot|html?)$/i;
-
-function isProfileSlugPathname(pathname) {
-  const clean = String(pathname || '').trim();
-  const match = PROFILE_SLUG_PATH_RE.exec(clean);
-  if (!match) return false;
-  return !STATIC_ASSET_EXT_RE.test(match[1]);
-}
-
-function extractPageSegment(pathname) {
-  const parts = String(pathname || '').split('/').filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : '';
-}
-
-function normalizePageFilename(rawSegment) {
-  const seg = String(rawSegment || '').trim().toLowerCase();
-  if (!seg) return 'index.html';
-  if (CLEAN_URL_MAP[seg]) return CLEAN_URL_MAP[seg];
-  return seg;
-}
-
 export function sanitizeNextPath(rawNext, fallback = 'index.html') {
-  if (!rawNext || typeof rawNext !== 'string') return fallback;
-  const trimmed = rawNext.trim();
-  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return fallback;
-  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return fallback;
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://pkfilmes.app';
+  return sanitizeNextPathBase(rawNext, fallback, origin);
+}
 
+export function clearAuthRedirectLoop() {
   try {
-    const parsed = new URL(trimmed, window.location.origin);
-    if (parsed.origin !== window.location.origin) return fallback;
-    if (isProfileSlugPathname(parsed.pathname)) {
-      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    if (typeof sessionStorage !== 'undefined') {
+      clearAuthRedirectLoopInStorage(sessionStorage);
     }
-    const rawSeg = extractPageSegment(parsed.pathname);
-    const page = normalizePageFilename(rawSeg);
-    if (!ALLOWED_RETURN_PAGES.has(page)) return fallback;
-    return `${page}${parsed.search}${parsed.hash}`;
-  } catch (_) {
-    return fallback;
-  }
+  } catch (_) {}
 }
 
 export function getCurrentSafeNextPath() {
@@ -179,16 +133,28 @@ export function purgeLocalAuthState() {
   } catch (_) {}
 }
 
-export function buildLoginRedirectUrl({ view = '', reason = '', next = '' } = {}) {
+const REDIRECT_ERROR_REASONS = new Set([
+  'banned',
+  'verification_error',
+  'verification_timeout',
+  'profile_check_failed',
+  'gate_error',
+  'loop_detected'
+]);
+
+export function buildLoginRedirectUrl({ view = '', reason = '', next = '', loopTripped = false } = {}) {
   const params = new URLSearchParams();
   if (view) params.set('view', view);
-  if (reason === 'banned') params.set('error', 'banned');
+  const effectiveReason = loopTripped ? 'loop_detected' : String(reason || '').trim().toLowerCase();
+  if (REDIRECT_ERROR_REASONS.has(effectiveReason)) {
+    params.set('error', effectiveReason);
+  }
   const safeNext = sanitizeNextPath(next, '');
   if (safeNext && safeNext !== 'index.html') {
     params.set('next', safeNext);
   }
   const qs = params.toString();
-  return qs ? `/login.html?${qs}` : '/login.html';
+  return qs ? `/login?${qs}` : '/login';
 }
 
 export async function forceSignOutAndRedirect(reason = '', nextPath = '') {
@@ -469,19 +435,48 @@ export function enforceProtectedAppPage() {
         { authenticated: false, reason: 'verification_timeout' }
       );
       if (!authResult.authenticated) {
-        const target = buildLoginRedirectUrl({ reason: authResult.reason, next: currentNext });
+        const hop = recordAuthRedirectHop(
+          typeof sessionStorage !== 'undefined' ? sessionStorage : null,
+          { direction: 'to_login_unauth' }
+        );
+        const effectiveReason = hop.allowed ? authResult.reason : 'loop_detected';
+        const target = buildLoginRedirectUrl({
+          reason: effectiveReason,
+          next: currentNext,
+          loopTripped: !hop.allowed
+        });
         if (gateControl) {
           purgeLocalAuthState();
           await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
           gateControl.lockAndRedirect(target);
         } else {
-          await forceSignOutAndRedirect(authResult.reason, currentNext);
+          await forceSignOutAndRedirect(effectiveReason, currentNext);
         }
         return null;
       }
 
       const passedGate = hasPassedProfileGate(authResult.user.id);
       if (!passedGate) {
+        const hop = recordAuthRedirectHop(
+          typeof sessionStorage !== 'undefined' ? sessionStorage : null,
+          { direction: 'to_profile_gate' }
+        );
+        if (!hop.allowed) {
+          purgeLocalAuthState();
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+          const loopTarget = buildLoginRedirectUrl({
+            reason: 'loop_detected',
+            next: currentNext,
+            loopTripped: true
+          });
+          if (gateControl) {
+            gateControl.lockAndRedirect(loopTarget);
+          } else {
+            try { if (document.body) document.body.innerHTML = ''; } catch (_) {}
+            window.location.replace(loopTarget);
+          }
+          return null;
+        }
         const target = buildLoginRedirectUrl({ view: 'profiles', next: currentNext });
         if (gateControl) {
           gateControl.lockAndRedirect(target);
@@ -491,6 +486,8 @@ export function enforceProtectedAppPage() {
         }
         return null;
       }
+
+      clearAuthRedirectLoop();
 
       if (gateControl) {
         gateControl.unlock();
@@ -508,11 +505,22 @@ export function enforceProtectedAppPage() {
 
       return authResult;
     } catch (_) {
-      const target = buildLoginRedirectUrl({ reason: 'verification_error', next: currentNext });
+      const hop = recordAuthRedirectHop(
+        typeof sessionStorage !== 'undefined' ? sessionStorage : null,
+        { direction: 'to_login_catch' }
+      );
+      const effectiveReason = hop.allowed ? 'verification_error' : 'loop_detected';
+      purgeLocalAuthState();
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      const target = buildLoginRedirectUrl({
+        reason: effectiveReason,
+        next: currentNext,
+        loopTripped: !hop.allowed
+      });
       if (gateControl) {
         gateControl.lockAndRedirect(target);
       } else {
-        await forceSignOutAndRedirect('verification_error', currentNext);
+        await forceSignOutAndRedirect(effectiveReason, currentNext);
       }
       return null;
     }

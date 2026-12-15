@@ -3676,22 +3676,28 @@ export async function serveCleanStaticAsset(
   const pathname = reqUrl.pathname || "/";
   const lowerPath = pathname.toLowerCase();
 
+  async function fetchCleanThenHtml(cleanTarget: string, htmlTarget: string): Promise<Response> {
+    const cleanUrl = new URL(reqUrl.toString());
+    cleanUrl.pathname = cleanTarget;
+    const cleanRes = await fetchAsset(new Request(cleanUrl.toString(), request));
+    if (cleanRes.status !== 404 && !(cleanRes.status >= 300 && cleanRes.status < 400)) {
+      return cleanRes;
+    }
+    const htmlUrl = new URL(reqUrl.toString());
+    htmlUrl.pathname = htmlTarget;
+    return fetchAsset(new Request(htmlUrl.toString(), request));
+  }
+
   if (/^\/profile\/[^/]+\/?$/i.test(pathname)) {
-    const profileUrl = new URL(reqUrl.toString());
-    profileUrl.pathname = "/perfil.html";
-    return fetchAsset(new Request(profileUrl.toString(), request));
+    return fetchCleanThenHtml("/perfil", "/perfil.html");
   }
 
   if (lowerPath === "/search" || lowerPath === "/search/") {
-    const searchUrl = new URL(reqUrl.toString());
-    searchUrl.pathname = "/pesquisar.html";
-    return fetchAsset(new Request(searchUrl.toString(), request));
+    return fetchCleanThenHtml("/pesquisar", "/pesquisar.html");
   }
 
   if (lowerPath === "/index" || lowerPath === "/index/") {
-    const indexUrl = new URL(reqUrl.toString());
-    indexUrl.pathname = "/index.html";
-    return fetchAsset(new Request(indexUrl.toString(), request));
+    return fetchCleanThenHtml("/", "/index.html");
   }
 
   const directRes = await fetchAsset(request);
