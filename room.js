@@ -161,8 +161,8 @@ function resolveRoomMediaUrl(media) {
   return raw;
 }
 
-export async function createRoom(user, { name = '', isPrivate = false, media = null, useTicket = false } = {}) {
-  const code = generateRoomCode();
+export async function createRoom(user, { name = '', isPrivate = false, media = null, useTicket = false, mode = 'normal' } = {}) {
+  const code = generateRoomCode(mode);
   const resolvedEmbedUrl = resolveRoomMediaUrl(media);
   const payloadMedia = media
     ? {

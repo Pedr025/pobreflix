@@ -160,6 +160,7 @@ function executeConfirmedLeave() {
   const btn =
     (targetId && document.getElementById(targetId)) ||
     document.getElementById('playerLeaveRoomBtn') ||
+    document.getElementById('cvLeaveRoomBtn') ||
     document.getElementById('popupLeaveRoomBtn');
 
   if (btn) {
@@ -202,7 +203,7 @@ function setupLeaveInterception() {
     (e) => {
       if (bypassLeaveConfirmOnce) return;
       const leaveBtn = e.target.closest(
-        '#playerLeaveRoomBtn, #popupLeaveRoomBtn, #privateWaitingRoomOverlay button'
+        '#playerLeaveRoomBtn, #popupLeaveRoomBtn, #cvLeaveRoomBtn, #privateWaitingRoomOverlay button'
       );
       if (!leaveBtn) return;
       if (!isInsideRoomView()) return;

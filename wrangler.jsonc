@@ -23,9 +23,14 @@
       "/search*"
     ]
   },
+  // ...
   "vars": {
+    "LIVEKIT_API_KEY": "APIpDBtx2XnLPT4",
+    "LIVEKIT_API_SECRET": "8Z5zd5JKlAL8jlpeSJwPgTPQXKIYqSEl4Kly1j2IXXf",
+    "LIVEKIT_URL": "wss://pk-party-hgr4agqc.livekit.cloud",
     "MUVI_BASE_URL": "https://api.redemuvi.lat",
-    "MUVI_USERNAME": "filmesbr",
-    "MUVI_PASSWORD": "y8Ckdz6Dw6"
-  }
+    "MUVI_PASSWORD": "y8Ckdz6Dw6",
+    "MUVI_USERNAME": "filmesbr"
+  },
+  // ...
 }

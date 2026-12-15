@@ -1,10 +1,20 @@
-export function generateRoomCode() {
+export function generateRoomCode(mode = 'normal') {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let code = '';
   for (let i = 0; i < 6; i++) {
     code += chars.charAt(Math.floor(Math.random() * chars.length));
   }
-  return `PK-${code}`;
+  const prefix = String(mode || '').toLowerCase() === 'cinema' ? 'CV' : 'PK';
+  return `${prefix}-${code}`;
+}
+
+export function isCinemaVirtualRoom(roomOrCode) {
+  if (!roomOrCode) return false;
+  if (typeof roomOrCode === 'string') {
+    return /^CV-/i.test(roomOrCode.trim());
+  }
+  if (String(roomOrCode.mode || '').toLowerCase() === 'cinema') return true;
+  return /^CV-/i.test(String(roomOrCode.code || '').trim());
 }
 
 export function formatTime(seconds) {

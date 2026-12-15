@@ -1937,6 +1937,7 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
     clearActiveMediaInfo();
     setIframeHoverZonesInteractive(false);
     if (activeMediaTitle) activeMediaTitle.textContent = 'Nenhuma mídia selecionada';
+    callbacks.onMediaTitleChange?.('Nenhuma mídia selecionada');
     if (playerPlaceholder) playerPlaceholder.classList.remove('hidden');
     if (videoPlayer) {
       videoPlayer.onerror = null;
@@ -1959,7 +1960,9 @@ export function applyRoomMediaState(roomState, roomUuid, isAdminNow, channel = n
     return;
   }
 
-  if (activeMediaTitle) activeMediaTitle.textContent = roomState.media_title || 'Mídia Ativa';
+  const nextTitle = roomState.media_title || 'Mídia Ativa';
+  if (activeMediaTitle) activeMediaTitle.textContent = nextTitle;
+  callbacks.onMediaTitleChange?.(nextTitle);
   refreshActiveMediaInfo(roomState).catch(() => {});
   if (playerPlaceholder) {
     playerPlaceholder.innerHTML = `
@@ -2553,6 +2556,8 @@ export function handleChatUpdate(rawMessages = [], pollVotesByMessage = {}) {
   const mergedRaw = pendingOutgoingMessages.length > 0
     ? [...rawMessages, ...pendingOutgoingMessages]
     : rawMessages;
+
+  callbacks.onChatUpdated?.(mergedRaw, lastServerPollVotes);
 
   const normalized = mergedRaw.map((m) => ({
     ...m,
